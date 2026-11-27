@@ -132,12 +132,30 @@ def prepare(repo, base, candidate, files, criteria):
     return materials
 
 
-def prepare_pr(repo, url, files, criteria):
+def pr_coordinates(url):
     match = re.fullmatch(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)/pull/([1-9][0-9]*)/?", url)
     require(match and match[2] not in (".", ".."), "Indica una URL de pull request de github.com")
+    return match.groups()
+
+
+def common_ancestor(repo, environment, branch_base, candidate):
+    raw = git(repo, environment, "merge-base", "--all", branch_base, candidate, empty_status=1)
+    require(raw, f"Los commits {branch_base} y {candidate} no tienen ancestro común")
+    ancestors = raw.decode().splitlines()
+    require(len(ancestors) == 1, "La PR tiene varios ancestros comunes óptimos")
+    return ancestors[0]
+
+
+def check_pr_commits(repo, environment, commits):
+    for commit in commits:
+        require(git(repo, environment, "cat-file", "-t", commit) == b"commit\n",
+                f"{commit} debe ser un commit")
+
+
+def prepare_pr(repo, url, files, criteria):
+    owner, project, number = pr_coordinates(url)
     validate_selection(files, criteria, SOURCE,
                        "Solo se admiten rutas relativas explícitas de archivos .py")
-    owner, project, number = match.groups()
     with local_git_environment() as environment:
         fetch = ["git", "-C", str(repo), "fetch"]
         if git(repo, environment, "rev-parse", "--is-shallow-repository").strip() == b"true":
@@ -154,16 +172,10 @@ def prepare_pr(repo, url, files, criteria):
                 "gh no devolvió los SHA completos de base y candidato")
         branch_base, candidate = commits
         try:
-            for commit in commits:
-                require(git(repo, environment, "cat-file", "-t", commit) == b"commit\n",
-                        f"{commit} debe ser un commit")
+            check_pr_commits(repo, environment, commits)
             # Si ya están ambas puntas, una descarga negociada puede omitir árboles o blobs pendientes.
             fetch.append("--refetch")
-            raw = git(repo, environment, "merge-base", "--all", branch_base, candidate, empty_status=1)
-            require(raw, f"Los commits {branch_base} y {candidate} no tienen ancestro común")
-            ancestors = raw.decode().splitlines()
-            require(len(ancestors) == 1, "La PR tiene varios ancestros comunes óptimos")
-            ancestor = ancestors[0]
+            ancestor = common_ancestor(repo, environment, branch_base, candidate)
             changed = git(repo, environment, "diff-tree", "-r", "--no-commit-id", "--no-renames",
                           "--name-only", "-z", ancestor, candidate, "--", *files).split(b"\0")
             outside = [path for path in files if path.encode() not in changed]
@@ -322,16 +334,52 @@ def preview_command(repo, pr, args, reviewer_options):
     return command
 
 
+def preview_document(materials):
+    return {"estado": "vista_previa_sin_modelo", "materiales": materials,
+            "instrucciones": review_prompt(materials), "esquema": response_schema(materials)}
+
+
+def from_preview(repo, path):
+    saved = parse_json(path.read_bytes())
+    require(isinstance(saved, dict) and saved.get("estado") == "vista_previa_sin_modelo",
+            "Se requiere una vista previa de PR generada con --pr-url")
+    pr = saved.get("pull_request")
+    require(isinstance(pr, dict) and isinstance(pr.get("url"), str)
+            and all(isinstance(pr.get(k), str) and OID.fullmatch(pr[k])
+                    for k in ("base_rama", "ancestro_comun", "candidato")),
+            "Metadatos de pull_request inválidos")
+    pr_coordinates(pr["url"])
+    stored = saved.get("materiales")
+    require(isinstance(stored, dict) and isinstance(stored.get("archivos"), list)
+            and all(isinstance(f, dict) and isinstance(f.get("archivo"), str) for f in stored["archivos"])
+            and isinstance(stored.get("criterios"), list) and all(isinstance(c, str) for c in stored["criterios"]),
+            "Selección de archivos o criterios inválida en materiales")
+    selected = (reviewer_config.validate_frozen(saved["seleccion_revisor"])
+                if "seleccion_revisor" in saved else reviewer_config.selection())
+    with local_git_environment() as environment:
+        check_pr_commits(repo, environment, (pr["base_rama"], pr["candidato"], pr["ancestro_comun"]))
+        ancestor = common_ancestor(repo, environment, pr["base_rama"], pr["candidato"])
+        require(ancestor == pr["ancestro_comun"], "El ancestro común no coincide con la vista guardada")
+    files = [f["archivo"] for f in stored["archivos"]]
+    materials = prepare(repo, ancestor, pr["candidato"], files, stored["criterios"])
+    for field, expected in preview_document(materials).items():
+        # Comparar tipos JSON (false y 0 son distintos) sin depender del orden de las claves.
+        require(json.dumps(saved.get(field), sort_keys=True) == json.dumps(expected, sort_keys=True),
+                f"La vista guardada no coincide en {field}")
+    return materials, selected
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base", help="SHA completo de la base del cambio Python")
     mode.add_argument("--pr-url", help="URL de la PR de GitHub para la vista previa Python")
+    mode.add_argument("--from-preview", type=Path, help="JSON de una vista previa generada con --pr-url")
     mode.add_argument("--snapshot", help="SHA completo de la única versión C++")
     parser.add_argument("--candidate", help="SHA completo del candidato Python; requiere --base")
-    parser.add_argument("--file", action="append", required=True)
-    parser.add_argument("--criterion", action="append", required=True)
+    parser.add_argument("--file", action="append")
+    parser.add_argument("--criterion", action="append")
     parser.add_argument("--invoke-model", action="store_true",
                         help="Autoriza enviar los materiales seleccionados a Codex")
     parser.add_argument("--output", type=Path, help="Directorio nuevo para el registro privado")
@@ -339,6 +387,12 @@ def main(argv=None):
     parser.add_argument("--provider", help="ID de proveedor ya configurado en Codex; no admite URLs ni definiciones")
     parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     args = parser.parse_args(argv)
+    if args.from_preview is not None:
+        if any(value is not None for value in (args.candidate, args.file, args.criterion, args.model,
+                                               args.provider, args.reasoning_effort)):
+            parser.error("--from-preview usa los SHA, archivos, criterios y opciones del revisor guardados")
+    elif not args.file or not args.criterion:
+        parser.error("Se requieren --file y --criterion")
     if args.base is not None and args.candidate is None:
         parser.error("--base requiere --candidate")
     if args.snapshot is not None and args.candidate is not None:
@@ -349,20 +403,23 @@ def main(argv=None):
         parser.error("--invoke-model y --output deben usarse juntos")
     try:
         selected = reviewer_config.selection(model=args.model, provider=args.provider,
-                                              reasoning_effort=args.reasoning_effort)
+                                             reasoning_effort=args.reasoning_effort)
         validate_codex_provider(args.provider)
         repo = args.repo.resolve(strict=True)
-        if args.pr_url is not None:
+        if args.from_preview is not None:
+            try:
+                materials, selected = from_preview(repo, args.from_preview)
+            except GitQueryError as exc:
+                raise ValueError(f"{exc}. Comprueba que --repo contiene los objetos Git de la vista previa.") from exc
+            validate_codex_provider(selected["provider"])
+        elif args.pr_url is not None:
             materials, pr = prepare_pr(repo, args.pr_url, args.file, args.criterion)
         elif args.snapshot is not None:
             materials = prepare_snapshot(repo, args.snapshot, args.file, args.criterion)
         else:
             materials = prepare(repo, args.base, args.candidate, args.file, args.criterion)
         if not args.invoke_model:
-            preview = {
-                "estado": "vista_previa_sin_modelo", "materiales": materials,
-                "instrucciones": review_prompt(materials), "esquema": response_schema(materials),
-            }
+            preview = preview_document(materials)
             reviewer_options = reviewer_config.invocation_options(selected)
             if args.pr_url is not None:
                 preview["pull_request"] = pr
@@ -372,7 +429,7 @@ def main(argv=None):
             sys.stdout.buffer.write(json_bytes(preview))
             return 0
         result = run_review(materials, args.output, **reviewer_config.invocation_options(selected))
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
         print(f"review_diff: {exc}", file=sys.stderr)
         return 2
     print(json.dumps({"estado": result["estado"], "registro": str(args.output.absolute())},

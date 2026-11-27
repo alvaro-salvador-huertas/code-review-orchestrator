@@ -68,27 +68,27 @@ vista previa y requiere un historial completo. Si la copia es superficial, ejecu
 manualmente `git fetch --unshallow` en ella y repite la consulta. Si faltan objetos
 locales, el diagnóstico indica el comando para traerlos.
 
-`comando_vista_previa` contiene una lista de argumentos ejecutable desde cualquier
-directorio de la misma máquina. Usa rutas absolutas, fija el ancestro común como
-`--base` y el HEAD consultado como `--candidate`. Conserva los archivos, criterios
-y opciones explícitas del revisor. Para repetir la vista previa sin consultar GitHub,
-pasa la lista directamente a `subprocess.run`. Así se conservan las comillas y los
-espacios de cada criterio.
+Para volver a comprobar la vista guardada, indica el JSON y la copia local
+que contiene sus objetos Git. Puedes usar otro clon. La CLI recupera los SHA,
+los archivos, los criterios y las opciones del revisor. Recalcula el ancestro
+común y coteja los materiales, las instrucciones y el esquema antes de mostrar
+la vista reconstruida.
 
 ```bash
-python3 - <<'PY'
-import json
-import subprocess
-
-with open("vista-pr.json", encoding="utf-8") as entrada:
-    comando = json.load(entrada)["comando_vista_previa"]
-subprocess.run(comando, check=True)
-PY
+python3 -B review_diff.py --repo . --from-preview vista-pr.json
 ```
 
-Tras revisar los materiales, si autorizas enviarlos al modelo, sustituye la última
-línea de Python por `subprocess.run([*comando, "--invoke-model", "--output", "revision-42"], check=True)`.
-El directorio de salida debe ser nuevo. Esta invocación usa el modo con SHA explícitos.
+Tras inspeccionar esa vista, autoriza el envío indicando un directorio nuevo:
+
+```bash
+python3 -B review_diff.py --repo . --from-preview vista-pr.json --invoke-model --output revision-42
+```
+
+Ambos comandos usan Git local y omiten la consulta a GitHub. El campo
+`comando_vista_previa` sigue describiendo cómo repetir el diff con SHA explícitos;
+`--from-preview` ignora sus argumentos. Si falta un objeto o el contenido reconstruido
+difiere, la CLI se detiene antes de crear el registro. Los criterios y la selección
+del revisor proceden del JSON guardado: revísalos junto con el código.
 
 ## Selección explícita y trazabilidad del revisor
 
