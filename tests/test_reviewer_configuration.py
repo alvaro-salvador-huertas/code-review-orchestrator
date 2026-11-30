@@ -18,6 +18,12 @@ import review_case
 import review_diff
 import reviewer_configuration as configuration
 
+# unittest carga este módulo como tests.* por ruta y como módulo suelto con discover -s tests.
+if __package__:
+    from .test_review_diff import shallow_pr_clone
+else:
+    from test_review_diff import shallow_pr_clone
+
 
 PROJECT = Path(__file__).resolve().parents[1]
 HELP = ("--model --config --sandbox read-only --cd --skip-git-repo-check "
@@ -124,6 +130,120 @@ class ReviewerConfigurationTests(unittest.TestCase):
     def run_campaign(self, experiment):
         with patch.object(review_case, "CODEX_EXECUTABLE", str(self.fake)):
             return evaluation.run(experiment, root=self.source)
+
+    def saved_pr(self, *, select_reviewer=False):
+        self.git(self.repo, "checkout", "-qb", "advanced", self.base)
+        (self.repo / "app.py").write_text("base_only = 3\n")
+        advanced = self.commit()
+        return self.pr_preview(advanced, self.head, select_reviewer=select_reviewer)
+
+    def pr_preview(self, branch_base, candidate, *, select_reviewer=False):
+        gh = self.bin / "gh"
+        gh.write_text(f"#!/bin/sh\necho {branch_base}\necho {candidate}\n")
+        gh.chmod(0o700)
+        command = [sys.executable, "-B", str(self.source / "review_diff.py"), "--repo", str(self.repo)]
+        args = ["--pr-url", "https://github.com/example/project/pull/7", "--file", "app.py",
+                "--criterion=--output debe preservar el registro"]
+        if select_reviewer:
+            args += ["--model", SELECTED["model"], "--provider", SELECTED["provider"],
+                     "--reasoning-effort", SELECTED["reasoning_effort"]]
+        saved = json.loads(subprocess.run(command + args, check=True, capture_output=True).stdout)
+        self.assertEqual(saved["materiales"]["commit_base"], self.base)
+        gh.write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        return saved, command + ["--from-preview", str(self.root / "preview.json")]
+
+    def test_from_preview_rejects_misleading_merge_base_and_shallow_history(self):
+        shallow = self.root / "shallow"
+        candidate = shallow_pr_clone(self.repo, self.base, self.head, shallow)
+        self.assertEqual(self.git(self.repo, "diff", self.head, candidate, "--", "app.py"), "")
+        self.assertEqual(self.git(shallow, "merge-base", self.head, candidate).strip(), self.base)
+        saved, _ = self.pr_preview(self.base, candidate)
+        preview = self.root / "preview.json"
+        preview.write_text(json.dumps(saved))
+        command = [sys.executable, "-B", str(self.source / "review_diff.py"), "--from-preview", str(preview)]
+        with self.subTest(vista="válida", repo=shallow.name):
+            inspected = subprocess.run(command + ["--repo", str(shallow)], capture_output=True, timeout=15)
+            self.assertEqual(inspected.returncode, 2, inspected.stderr)
+            self.assertEqual(inspected.stdout, b"")
+            self.assertIn(b"superficial", inspected.stderr)
+            self.assertEqual(self.calls_read(), [])
+
+        saved["pull_request"]["base_rama"] = self.head
+        preview.write_text(json.dumps(saved))
+        for repo, diagnostic in ((self.repo, "ancestro común"), (shallow, "superficial")):
+            with self.subTest(repo=repo.name):
+                output = self.root / f"registro-{repo.name}"
+                result = subprocess.run(command + ["--repo", str(repo), "--invoke-model", "--output", str(output)],
+                                        capture_output=True, timeout=15)
+                self.assertEqual((result.returncode, output.exists(), self.calls_read()), (2, False, []), result.stderr)
+                self.assertIn(diagnostic, result.stderr.decode())
+
+        self.assertFalse((self.bin / "gh.called").exists())
+        self.assertFalse((shallow / ".git" / "FETCH_HEAD").exists())
+
+    def test_from_preview_rebuilds_and_reviews_offline_using_saved_selection(self):
+        saved, command = self.saved_pr(select_reviewer=True)
+        saved["comando_vista_previa"] = [str(self.bin / "gh"), "--invoke-model"]
+        (self.root / "preview.json").write_text(json.dumps(saved))
+        repeated = json.loads(subprocess.run(command, check=True, capture_output=True).stdout)
+        for key in ("materiales", "instrucciones", "esquema", "seleccion_revisor"):
+            self.assertEqual(repeated[key], saved[key])
+        self.assertEqual(self.calls_read(), [])
+
+        output = self.root / "registro nuevo"
+        invoke = command + ["--invoke-model", "--output", str(output)]
+        subprocess.run(invoke, check=True, capture_output=True)
+        self.assertEqual(evaluation.read_json(output / "materiales.json"), saved["materiales"])
+        self.assertEqual(evaluation.read_json(output / "respuesta.schema.json"), saved["esquema"])
+        self.assertEqual((output / "instrucciones.txt").read_text(), saved["instrucciones"])
+        result = evaluation.read_json(output / "resultado.json")
+        self.assertEqual(result["estado"], "informe_disponible")
+        self.assertEqual(result["configuracion_revisor"]["argumentos_cli"], review_case.codex_model_options(**SELECTED))
+        calls = self.calls_read()
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(subprocess.run(invoke, capture_output=True).returncode, 2)
+        self.assertEqual(self.calls_read(), calls)
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_from_preview_rejects_mismatches_and_missing_objects_before_invoking(self):
+        saved, command = self.saved_pr()
+        output = self.root / "run"
+        cases = [
+            ("materiales", "pruebas_ejecutadas", 0, "materiales"),
+            ("materiales", "commit_candidato", self.base, "materiales"),
+            ("esquema", "required", [], "esquema"),
+            ("pull_request", "ancestro_comun", self.head, "ancestro común"),
+            ("pull_request", "candidato", "a" * 40, "a" * 40),
+            (None, "instrucciones", "Otras instrucciones", "instrucciones"),
+            (None, "seleccion_revisor", {}, "selección congelada"),
+        ]
+        for section, key, value, diagnostic in cases:
+            with self.subTest(key=key):
+                altered = copy.deepcopy(saved)
+                (altered if section is None else altered[section])[key] = value
+                (self.root / "preview.json").write_text(json.dumps(altered))
+                result = subprocess.run(command + ["--invoke-model", "--output", str(output)], capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(diagnostic, result.stderr.decode())
+                self.assertFalse(output.exists())
+                self.assertEqual(self.calls_read(), [])
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_from_preview_requires_repo_and_explicit_invocation_without_overrides(self):
+        saved, command = self.saved_pr()
+        (self.root / "preview.json").write_text(json.dumps(saved))
+        output = self.root / "run"
+        for options in (["--invoke-model"], ["--output", str(output)], ["--candidate", self.head],
+                        ["--file", "app.py"], ["--criterion", "Otro"], ["--model", "otro"]):
+            with self.subTest(options=options):
+                self.assertEqual(subprocess.run(command + options, capture_output=True).returncode, 2)
+        without_repo = [sys.executable, "-B", str(self.source / "review_diff.py"),
+                        "--from-preview", str(self.root / "preview.json")]
+        rejected = subprocess.run(without_repo, cwd=self.repo, capture_output=True)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn(b"--repo", rejected.stderr)
+        self.assertFalse(output.exists())
+        self.assertEqual(self.calls_read(), [])
 
     def test_review_cli_transmits_all_options_through_preflights_and_execution(self):
         output = self.root / "review"
