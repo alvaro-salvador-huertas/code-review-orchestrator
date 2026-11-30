@@ -138,6 +138,12 @@ def pr_coordinates(url):
     return match.groups()
 
 
+def require_complete_pr_history(repo, environment):
+    if git(repo, environment, "rev-parse", "--is-shallow-repository").strip() == b"true":
+        command = shlex.join(["git", "-C", str(repo), "fetch", "--unshallow"])
+        raise ValueError(f"La copia local es superficial. Completa el historial manualmente con: {command}")
+
+
 def common_ancestor(repo, environment, branch_base, candidate):
     raw = git(repo, environment, "merge-base", "--all", branch_base, candidate, empty_status=1)
     require(raw, f"Los commits {branch_base} y {candidate} no tienen ancestro común")
@@ -157,10 +163,7 @@ def prepare_pr(repo, url, files, criteria):
     validate_selection(files, criteria, SOURCE,
                        "Solo se admiten rutas relativas explícitas de archivos .py")
     with local_git_environment() as environment:
-        fetch = ["git", "-C", str(repo), "fetch"]
-        if git(repo, environment, "rev-parse", "--is-shallow-repository").strip() == b"true":
-            command = shlex.join([*fetch, "--unshallow"])
-            raise ValueError(f"La copia local es superficial. Completa el historial manualmente con: {command}")
+        require_complete_pr_history(repo, environment)
         metadata = subprocess.run(
             ["gh", "api", "--hostname", "github.com", "--method", "GET",
              f"repos/{owner}/{project}/pulls/{number}", "--jq", ".base.sha, .head.sha"],
@@ -171,6 +174,7 @@ def prepare_pr(repo, url, files, criteria):
         require(len(commits) == 2 and all(OID.fullmatch(oid) for oid in commits),
                 "gh no devolvió los SHA completos de base y candidato")
         branch_base, candidate = commits
+        fetch = ["git", "-C", str(repo), "fetch"]
         try:
             check_pr_commits(repo, environment, commits)
             # Si ya están ambas puntas, una descarga negociada puede omitir árboles o blobs pendientes.
@@ -357,6 +361,7 @@ def from_preview(repo, path):
     selected = (reviewer_config.validate_frozen(saved["seleccion_revisor"])
                 if "seleccion_revisor" in saved else reviewer_config.selection())
     with local_git_environment() as environment:
+        require_complete_pr_history(repo, environment)
         check_pr_commits(repo, environment, (pr["base_rama"], pr["candidato"], pr["ancestro_comun"]))
         ancestor = common_ancestor(repo, environment, pr["base_rama"], pr["candidato"])
         require(ancestor == pr["ancestro_comun"], "El ancestro común no coincide con la vista guardada")

@@ -10,6 +10,25 @@ from unittest.mock import patch
 from review_diff import json_bytes, prepare, run_review
 
 
+def shallow_pr_clone(repo, base, head, shallow):
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", *args], text=True)
+
+    # La rama candidata incorpora el cambio de app.py por un camino largo.
+    # Al truncarlo solo queda visible el camino corto a una base más antigua.
+    git("checkout", "-qb", "topic", base)
+    git("commit", "--allow-empty", "-qm", "Inicio de topic")
+    git("checkout", "-qb", "long-side", head)
+    for i in range(6):
+        git("commit", "--allow-empty", "-qm", f"Paso {i}")
+    git("checkout", "-q", "topic")
+    git("merge", "-qm", "Incorporar long-side", "long-side")
+    git("clone", "-q", "--depth", "4", "--no-single-branch", repo.as_uri(), str(shallow))
+    return git("rev-parse", "HEAD").strip()
+
+
 class ReviewDiffTests(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
@@ -134,21 +153,11 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD").strip(), advanced)
 
     def test_pr_preview_rejects_shallow_clone_with_misleading_merge_base(self):
-        # La rama candidata incorpora el cambio de app.py por un camino largo.
-        # Al truncarlo solo queda visible el camino corto a una base más antigua.
-        self.git("checkout", "-qb", "topic", self.base)
-        self.git("commit", "--allow-empty", "-qm", "Inicio de topic")
-        self.git("checkout", "-qb", "long-side", self.head)
-        for i in range(6):
-            self.git("commit", "--allow-empty", "-qm", f"Paso {i}")
-        self.git("checkout", "-q", "topic")
-        self.git("merge", "-qm", "Incorporar long-side", "long-side")
-        candidate = self.git("rev-parse", "HEAD").strip()
+        shallow = self.root / "shallow"
+        candidate = shallow_pr_clone(self.repo, self.base, self.head, shallow)
         self.assertEqual(self.git("merge-base", self.head, candidate).strip(), self.head)
         self.assertEqual(self.git("diff", self.head, candidate, "--", "app.py"), "")
 
-        shallow = self.root / "shallow"
-        self.git("clone", "-q", "--depth", "4", "--no-single-branch", self.repo.as_uri(), str(shallow))
         self.repo = shallow
         ancestor = self.git("merge-base", self.head, candidate).strip()
         self.assertEqual(ancestor, self.base)

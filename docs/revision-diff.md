@@ -69,10 +69,11 @@ manualmente `git fetch --unshallow` en ella y repite la consulta. Si faltan obje
 locales, el diagnóstico indica el comando para traerlos.
 
 Para volver a comprobar la vista guardada, indica el JSON y la copia local
-que contiene sus objetos Git. Puedes usar otro clon. La CLI recupera los SHA,
-los archivos, los criterios y las opciones del revisor. Recalcula el ancestro
-común y coteja los materiales, las instrucciones y el esquema antes de mostrar
-la vista reconstruida.
+que contiene sus objetos Git. Puedes usar otro clon. Tanto la inspección como
+la invocación requieren que el clon indicado en `--repo` tenga el historial
+completo. La CLI recupera los SHA, los archivos, los criterios y las opciones
+del revisor. Recalcula el ancestro común y coteja los materiales, las
+instrucciones y el esquema antes de mostrar la vista reconstruida.
 
 ```bash
 python3 -B review_diff.py --repo . --from-preview vista-pr.json
