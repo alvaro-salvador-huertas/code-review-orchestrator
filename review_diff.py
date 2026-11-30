@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 import difflib
 import json
+import os
 from os.path import realpath
 from pathlib import Path
 import re
@@ -56,6 +57,22 @@ Respeta respuesta.schema.json.
 
 def json_bytes(value):
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def save_preview(path, content):
+    """Publicar la vista completa en un nombre nuevo del mismo sistema de archivos."""
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".vista-")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, path)
+        except FileExistsError as exc:
+            raise ValueError(f"El destino de --save-preview ya existe: {path}") from exc
+    finally:
+        os.unlink(temporary)
 
 
 @contextmanager
@@ -381,17 +398,22 @@ def main(argv=None):
     mode.add_argument("--base", help="SHA completo de la base del cambio Python")
     mode.add_argument("--pr-url", help="URL de la PR de GitHub para la vista previa Python")
     mode.add_argument("--from-preview", type=Path, help="JSON de una vista previa generada con --pr-url")
-    mode.add_argument("--snapshot", help="SHA completo de la única versión C++")
+    # Antes de añadir --save-preview, argparse aceptaba --s como abreviatura de --snapshot.
+    mode.add_argument("--snapshot", "--s", help="SHA completo de la única versión C++")
     parser.add_argument("--candidate", help="SHA completo del candidato Python; requiere --base")
     parser.add_argument("--file", action="append")
     parser.add_argument("--criterion", action="append")
     parser.add_argument("--invoke-model", action="store_true",
                         help="Autoriza enviar los materiales seleccionados a Codex")
     parser.add_argument("--output", type=Path, help="Directorio nuevo para el registro privado")
+    parser.add_argument("--save-preview", type=Path, metavar="RUTA",
+                        help="Guarda la vista de --pr-url en un archivo nuevo en vez de imprimirla")
     parser.add_argument("--model", help="Identificador explícito de modelo")
     parser.add_argument("--provider", help="ID de proveedor ya configurado en Codex; no admite URLs ni definiciones")
     parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     args = parser.parse_args(argv)
+    if args.save_preview is not None and args.pr_url is None:
+        parser.error("--save-preview requiere --pr-url")
     if args.from_preview is not None:
         if any(value is not None for value in (args.candidate, args.file, args.criterion, args.model,
                                                args.provider, args.reasoning_effort)):
@@ -431,7 +453,11 @@ def main(argv=None):
                 preview["comando_vista_previa"] = preview_command(repo, pr, args, reviewer_options)
             if reviewer_options:
                 preview["seleccion_revisor"] = reviewer_config.frozen_document(selected)
-            sys.stdout.buffer.write(json_bytes(preview))
+            content = json_bytes(preview)
+            if args.save_preview is None:
+                sys.stdout.buffer.write(content)
+            else:
+                save_preview(args.save_preview, content)
             return 0
         result = run_review(materials, args.output, **reviewer_config.invocation_options(selected))
     except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:

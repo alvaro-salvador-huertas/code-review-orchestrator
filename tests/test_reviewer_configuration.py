@@ -1,11 +1,14 @@
 """CLI y campaña completas con ejecutable local; ninguna llamada a modelos."""
 
 import copy
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
+import errno
 import io
 import json
 import os
 from pathlib import Path
+import resource
 import subprocess
 import sys
 import tempfile
@@ -47,6 +50,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.git(self.source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
         self.repo = self.root / "project"
+        self.cli = [sys.executable, "-B", str(self.source / "review_diff.py"), "--repo", str(self.repo)]
         self.repo.mkdir()
         self.git(self.repo, "init", "-q", "--template=")
         (self.repo / "app.py").write_text("value = 1\n")
@@ -137,20 +141,111 @@ class ReviewerConfigurationTests(unittest.TestCase):
         advanced = self.commit()
         return self.pr_preview(advanced, self.head, select_reviewer=select_reviewer)
 
-    def pr_preview(self, branch_base, candidate, *, select_reviewer=False):
+    def pr_command(self, branch_base, candidate, *, select_reviewer=False):
         gh = self.bin / "gh"
         gh.write_text(f"#!/bin/sh\necho {branch_base}\necho {candidate}\n")
         gh.chmod(0o700)
-        command = [sys.executable, "-B", str(self.source / "review_diff.py"), "--repo", str(self.repo)]
         args = ["--pr-url", "https://github.com/example/project/pull/7", "--file", "app.py",
                 "--criterion=--output debe preservar el registro"]
         if select_reviewer:
             args += ["--model", SELECTED["model"], "--provider", SELECTED["provider"],
                      "--reasoning-effort", SELECTED["reasoning_effort"]]
-        saved = json.loads(subprocess.run(command + args, check=True, capture_output=True).stdout)
+        return self.cli + args
+
+    def pr_preview(self, branch_base, candidate, *, select_reviewer=False):
+        command = self.pr_command(branch_base, candidate, select_reviewer=select_reviewer)
+        saved = json.loads(subprocess.run(command, check=True, capture_output=True).stdout)
         self.assertEqual(saved["materiales"]["commit_base"], self.base)
-        gh.write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
-        return saved, command + ["--from-preview", str(self.root / "preview.json")]
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        return saved, self.cli + ["--from-preview", str(self.root / "preview.json")]
+
+    def test_save_preview_matches_stdout_and_replays_offline(self):
+        command = self.pr_command(self.base, self.head, select_reviewer=True)
+        expected = subprocess.run(command, check=True, capture_output=True).stdout
+        path = self.root / "vista PR.json"
+        result = subprocess.run(command + ["--save-preview", str(path)], check=True, capture_output=True)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(path.read_bytes(), expected)
+
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        result = subprocess.run(self.cli + ["--from-preview", str(path)], check=True, capture_output=True)
+        saved, replay = json.loads(expected), json.loads(result.stdout)
+        for key in ("estado", "materiales", "instrucciones", "esquema", "seleccion_revisor"):
+            self.assertEqual(replay[key], saved[key])
+        self.assertFalse((self.bin / "gh.called").exists())
+        self.assertEqual(self.calls_read(), [])
+
+    def test_save_preview_preserves_existing_file_and_dangling_symlink(self):
+        command = self.pr_command(self.base, self.head)
+        path = self.root / "vista.json"
+        subprocess.run(command + ["--save-preview", str(path)], check=True, capture_output=True)
+        original = path.read_bytes()
+        dangling = self.root / "enlace"
+        dangling.symlink_to(self.root / "ausente")
+        for target in (path, dangling):
+            with self.subTest(target=target.name):
+                result = subprocess.run(command + ["--criterion", "Otro criterio", "--save-preview", str(target)],
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(b"ya existe", result.stderr)
+                self.assertEqual(result.stdout, b"")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(dangling.readlink(), self.root / "ausente")
+        self.assertFalse(dangling.exists())
+
+    def test_save_preview_two_cli_writers_publish_only_the_winner(self):
+        command = self.pr_command(self.base, self.head)
+        path = self.root / "compartida.json"
+        criteria = ["Primero", "Segundo"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writers = [pool.submit(subprocess.run, command + ["--criterion", criterion, "--save-preview", str(path)],
+                                   capture_output=True, timeout=15) for criterion in criteria]
+            results = [writer.result() for writer in writers]
+        codes = [result.returncode for result in results]
+        self.assertCountEqual(codes, [0, 2])
+        self.assertTrue(all(result.stdout == b"" for result in results))
+        winner = command + ["--criterion", criteria[codes.index(0)]]
+        self.assertEqual(path.read_bytes(), subprocess.run(winner, check=True, capture_output=True).stdout)
+
+    def test_save_preview_generation_and_write_failures_leave_no_output(self):
+        directory = self.root / "salida"
+        directory.mkdir()
+        save = ["--save-preview", str(directory / "vista.json")]
+        missing = self.pr_command(self.base, "a" * 40)
+        result = subprocess.run(missing + save, capture_output=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(b"a" * 40, result.stderr)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(list(directory.iterdir()), [])
+
+        def limit_file_size():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (128, 128))
+
+        command = self.pr_command(self.base, self.head)
+        result = subprocess.run(command + save, preexec_fn=limit_file_size, capture_output=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(os.strerror(errno.EFBIG).encode(), result.stderr)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(list(directory.iterdir()), [])
+
+    def test_save_preview_rejects_other_modes_and_review_options_before_gh(self):
+        self.pr_command(self.base, self.head)
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        path = self.root / "vista.json"
+        args = self.cli + ["--file", "app.py", "--criterion", "Comprobar", "--save-preview", str(path)]
+        pr = ["--pr-url", "https://github.com/example/project/pull/7"]
+        output = self.root / "registro"
+        for options in (["--base", self.base, "--candidate", self.head], ["--snapshot", self.head],
+                        ["--from-preview", str(path)], pr + ["--invoke-model"], pr + ["--output", str(output)],
+                        pr + ["--invoke-model", "--output", str(output)], pr + ["--candidate", self.head]):
+            with self.subTest(options=options):
+                result = subprocess.run(args + options, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b"")
+        self.assertFalse(path.exists())
+        self.assertFalse(output.exists())
+        self.assertFalse((self.bin / "gh.called").exists())
+        self.assertEqual(self.calls_read(), [])
 
     def test_from_preview_rejects_misleading_merge_base_and_shallow_history(self):
         shallow = self.root / "shallow"
