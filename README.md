@@ -10,8 +10,10 @@ planificador de borradores y herramientas para consultar registros. Trabaja con
 copias y conserva candidatos, informes y fallos. La incorporación al producto
 requiere autorización humana; superar el flujo no aplica el cambio automáticamente.
 
-La última release publicada es **[v1.3.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.3.0)**.
-Consulta sus [notas](docs/notas-v1.3.0.md). Para [v1.2.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.2.0)
+La última release publicada es **[v1.4.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.4.0)**.
+Consulta las [notas de v1.4.0](docs/notas-v1.4.0.md). La [release v1.3.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.3.0)
+y sus [notas](docs/notas-v1.3.0.md) documentan la revisión de PR con SHA fijados.
+Para [v1.2.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.2.0)
 se conservan las [notas](docs/notas-v1.2.0.md) y el [procedimiento de publicación](docs/publicacion-v1.2.0.md).
 El [cierre de la v1](docs/cierre-v1.md), las [notas de v1.0.0](docs/notas-v1.0.0.md)
 y su [release](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.0.0)
@@ -62,10 +64,15 @@ python3 -B review_diff.py --pr-url https://github.com/alvaro-salvador-huertas/co
   --repo . --file review_diff.py --criterion 'Preservar la ruta del registro.' > vista-pr.json
 ```
 
-Inspecciona los textos completos y el diff en `vista-pr.json`. La
-[guía de revisión](docs/revision-diff.md#vista-previa-de-una-pull-request-de-github)
-explica cómo repetir la vista con los SHA fijados y, si autorizas el envío de
-esos materiales, guardar el informe en un directorio nuevo.
+Para inspeccionar los textos y el diff, reconstruye la vista con el historial
+completo del clon, sin consultar GitHub ni llamar al revisor.
+
+```bash
+python3 -B review_diff.py --repo . --from-preview vista-pr.json
+```
+
+Para autorizar después el envío de los materiales y guardar el informe en un
+directorio nuevo, consulta la [guía de revisión](docs/revision-diff.md#vista-previa-de-una-pull-request-de-github).
 
 ## Preparar el evaluador aislado
 
