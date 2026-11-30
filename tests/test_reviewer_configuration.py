@@ -17,7 +17,12 @@ import evaluate_review_diff as evaluation
 import review_case
 import review_diff
 import reviewer_configuration as configuration
-from test_review_diff import shallow_pr_clone
+
+# unittest carga este módulo como tests.* por ruta y como módulo suelto con discover -s tests.
+if __package__:
+    from .test_review_diff import shallow_pr_clone
+else:
+    from test_review_diff import shallow_pr_clone
 
 
 PROJECT = Path(__file__).resolve().parents[1]
