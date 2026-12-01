@@ -172,7 +172,9 @@ elegibles, junto con instrucciones y un esquema de respuesta. Trabaja en un
 directorio temporal de solo lectura fuera del clon. Los textos y diffs se
 preparan al generar la vista. El inventario filtra por ruta admitida, tipo
 regular, cambio de contenido (incluidas altas y bajas) y tamaño de cada blob.
-La preparación posterior comprueba también el texto UTF-8 y el tamaño combinado.
+Si un archivo pasa a ser un directorio o viceversa, el controlador excluye esa
+ruta y evalúa cada archivo hijo por separado. La preparación posterior comprueba
+también el texto UTF-8 y el tamaño combinado.
 
 El controlador incorpora a `pull_request` la URL y los tres SHA obtenidos.
 Conserva esos metadatos. Puedes editar `plan.archivos` (de una a tres rutas

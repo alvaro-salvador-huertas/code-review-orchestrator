@@ -303,6 +303,57 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(self.calls_read(), [])
         self.assertFalse(proposal.exists())
 
+    def test_planner_skips_file_replaced_by_directory_before_invocation(self):
+        path = self.repo / "app.py"
+        path.unlink()
+        path.mkdir()
+        (path / "notas.txt").write_text("Notas del cambio\n")
+        candidate = self.commit()
+
+        propose, _, proposal, _ = self.planning_commands(self.head, candidate, "Revisa app.py")
+        self.configure_fake(plan={"archivos": ["app.py"], "criterios": ["Comprueba el cambio."], "pregunta": None})
+        result = subprocess.run(propose + ["--invoke-planner"], capture_output=True)
+        calls = sum("--output-last-message" in args for args in self.calls_read())
+        self.assertEqual((calls, result.returncode, proposal.exists()), (0, 2, False))
+        self.assertIn(b"no contiene archivos compatibles", result.stderr)
+        self.assertEqual(self.calls_read(), [])
+
+    def test_planner_checks_both_file_directory_transitions_and_their_children(self):
+        legacy = self.repo / "legado.py"
+        legacy.mkdir()
+        (legacy / "viejo.py").write_text("anterior = 1\n")
+        module = self.repo / "gestor.py"
+        module.write_text("valor = 1\n")
+        base = self.commit()
+        (legacy / "viejo.py").unlink()
+        legacy.rmdir()
+        legacy.write_text("sustituto = 1\n")
+        app = self.repo / "app.py"
+        app.unlink()
+        app.mkdir()
+        (app / "nuevo.py").write_text("nuevo = 1\n")
+        module.write_text("valor = 2\n")
+        candidate = self.commit()
+
+        full = [{"ruta": path, "estado": state} for path, state in (
+            ("app.py", "eliminado"), ("app.py/nuevo.py", "añadido"), ("gestor.py", "modificado"),
+            ("legado.py", "añadido"), ("legado.py/viejo.py", "eliminado"))]
+        listing = subprocess.check_output(self.pr_cli(base, candidate) + ["--list-files"])
+        self.assertEqual(json.loads(listing)["archivos"], full)
+        eligible = [entry for entry in full if entry["ruta"] not in ("app.py", "legado.py")]
+        selected = [entry["ruta"] for entry in eligible]
+        self.configure_fake(plan={"archivos": selected, "criterios": ["Comprueba el cambio."], "pregunta": None})
+        propose, prepare, _, preview = self.planning_commands(base, candidate, "Revisa los módulos")
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        received = json.loads((self.root / "planificador.json").read_bytes())
+        self.assertEqual(received["prompt"]["archivos"], eligible)
+        subprocess.run(prepare, check=True, capture_output=True)
+        entries = json.loads(preview.read_bytes())["materiales"]["archivos"]
+        self.assertEqual([entry["archivo"] for entry in entries], selected)
+        self.assertIsNone(entries[0]["base"])
+        self.assertIsNone(entries[2]["candidato"])
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 1)
+
     def test_pending_question_and_invented_path_do_not_create_a_preview(self):
         propose, prepare, proposal, preview = self.planning_commands(self.base, self.head, "Revísalo")
         question = {"pregunta": "¿Qué comportamiento de la aplicación quieres revisar?", "archivos": [], "criterios": []}

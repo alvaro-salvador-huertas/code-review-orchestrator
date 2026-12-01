@@ -102,8 +102,12 @@ def git(repo, environment, *args, empty_status=None, input_bytes=None):
     return process.stdout
 
 
+def tree_entry_at(repo, environment, commit, path):
+    return git(repo, environment, "ls-tree", "--full-tree", "-z", commit, "--", ":(literal)" + path)
+
+
 def source_at(repo, environment, commit, path):
-    raw = git(repo, environment, "ls-tree", "--full-tree", "-z", commit, "--", ":(literal)" + path)
+    raw = tree_entry_at(repo, environment, commit, path)
     if not raw:
         return None
     prefix, _, name = raw.partition(b"\t")
@@ -272,6 +276,11 @@ def changed_files(repo, environment, pr, *, reviewable_only=False):
             if (old_mode not in regular_or_absent or new_mode not in regular_or_absent
                     or old_oid == new_oid or not supported_path(name, DIFF_LANGUAGES)):
                 continue
+            if status in (b"A", b"D"):
+                # El diff recursivo omite los directorios. Confirmar la ausencia en el otro árbol.
+                other_commit = pr["ancestro_comun"] if status == b"A" else pr["candidato"]
+                if tree_entry_at(repo, environment, other_commit, name):
+                    continue
             blobs_by_path[name] = [oid for mode, oid in ((old_mode, old_oid), (new_mode, new_oid))
                                    if mode != b"000000"]
         files.append({"ruta": name, "estado": state})
