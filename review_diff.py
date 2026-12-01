@@ -198,10 +198,9 @@ def check_pr_commits(repo, environment, commits):
                 f"{commit} debe ser un commit")
 
 
-def prepare_pr(repo, url, files, criteria):
+@contextmanager
+def resolved_pr(repo, url):
     owner, project, number = pr_coordinates(url)
-    validate_selection(files, criteria, SOURCE,
-                       "Solo se admiten rutas relativas explícitas de archivos .py")
     with local_git_environment() as environment:
         require_complete_pr_history(repo, environment)
         metadata = subprocess.run(
@@ -220,16 +219,41 @@ def prepare_pr(repo, url, files, criteria):
             # Si ya están ambas puntas, una descarga negociada puede omitir árboles o blobs pendientes.
             fetch.append("--refetch")
             ancestor = common_ancestor(repo, environment, branch_base, candidate)
-            changed = git(repo, environment, "diff-tree", "-r", "--no-commit-id", "--no-renames",
-                          "--name-only", "-z", ancestor, candidate, "--", *files).split(b"\0")
-            outside = [path for path in files if path.encode() not in changed]
-            require(not outside, f"Fuera del diff de la PR: {', '.join(outside)}")
-            materials = prepare(repo, ancestor, candidate, files, criteria)
+            yield environment, {"url": url, "base_rama": branch_base, "ancestro_comun": ancestor,
+                                "candidato": candidate}
         except GitQueryError as exc:
             fetch.extend([f"https://github.com/{owner}/{project}.git", branch_base, f"refs/pull/{number}/head"])
             raise ValueError(f"{exc}. Para traer los objetos e historial de la PR: {shlex.join(fetch)}") from exc
-    return materials, {"url": url, "base_rama": branch_base, "ancestro_comun": ancestor,
-                       "candidato": candidate}
+
+
+def prepare_pr(repo, url, files, criteria):
+    validate_selection(files, criteria, SOURCE,
+                       "Solo se admiten rutas relativas explícitas de archivos .py")
+    with resolved_pr(repo, url) as (environment, pr):
+        ancestor, candidate = pr["ancestro_comun"], pr["candidato"]
+        changed = git(repo, environment, "diff-tree", "-r", "--no-commit-id", "--no-renames",
+                      "--name-only", "-z", ancestor, candidate, "--", *files).split(b"\0")
+        outside = [path for path in files if path.encode() not in changed]
+        require(not outside, f"Fuera del diff de la PR: {', '.join(outside)}")
+        return prepare(repo, ancestor, candidate, files, criteria), pr
+
+
+def list_pr_files(repo, url):
+    with resolved_pr(repo, url) as (environment, pr):
+        raw = git(repo, environment, "diff-tree", "-r", "--raw", "-z", "--no-commit-id",
+                  "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none",
+                  pr["ancestro_comun"], pr["candidato"], "--")
+    # Sin renombres, cada registro contiene una cabecera y una sola ruta, ambas terminadas en NUL.
+    fields = iter(raw.split(b"\0")[:-1])
+    states = {b"A": "añadido", b"D": "eliminado", b"M": "modificado", b"T": "cambio_de_tipo"}
+    files = []
+    for header, path in zip(fields, fields, strict=True):
+        old_mode, new_mode, old_oid, new_oid, status = header.removeprefix(b":").split()
+        state = states[status]
+        if status == b"M" and old_mode != new_mode:
+            state = "cambio_de_modo" if old_oid == new_oid else "cambio_de_modo_y_contenido"
+        files.append({"ruta": path.decode("utf-8", "surrogateescape"), "estado": state})
+    return {**pr, "archivos": sorted(files, key=lambda entry: entry["ruta"])}
 
 
 def prepare_snapshot(repo, snapshot, files, criteria):
@@ -421,13 +445,15 @@ def main(argv=None):
     parser.add_argument("--repo", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base", help="SHA completo de la base del cambio Python")
-    mode.add_argument("--pr-url", help="URL de la PR de GitHub para la vista previa Python")
+    mode.add_argument("--pr-url", help="URL de la PR de GitHub para listar cambios o generar la vista previa")
     mode.add_argument("--from-preview", type=Path, help="JSON de una vista previa generada con --pr-url")
     # Antes de añadir --save-preview, argparse aceptaba --s como abreviatura de --snapshot.
     mode.add_argument("--snapshot", "--s", help="SHA completo de la única versión C++")
     parser.add_argument("--candidate", help="SHA completo del candidato Python; requiere --base")
     parser.add_argument("--file", action="append")
     parser.add_argument("--criterion", action="append")
+    parser.add_argument("--list-files", action="store_true",
+                        help="Lista las rutas cambiadas en la PR y su estado")
     parser.add_argument("--invoke-model", action="store_true",
                         help="Autoriza enviar los materiales seleccionados a Codex")
     parser.add_argument("--output", type=Path, help="Directorio nuevo para el registro privado")
@@ -439,7 +465,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.save_preview is not None and args.pr_url is None:
         parser.error("--save-preview requiere --pr-url")
-    if args.from_preview is not None:
+    if args.list_files:
+        if (args.pr_url is None or args.invoke_model or
+                any(value is not None for value in (args.file, args.criterion, args.candidate, args.output,
+                                                    args.save_preview, args.model, args.provider,
+                                                    args.reasoning_effort))):
+            parser.error("--list-files solo admite --repo y --pr-url")
+    elif args.from_preview is not None:
         if any(value is not None for value in (args.candidate, args.file, args.criterion, args.model,
                                                args.provider, args.reasoning_effort)):
             parser.error("--from-preview usa los SHA, archivos, criterios y opciones del revisor guardados")
@@ -454,6 +486,10 @@ def main(argv=None):
     if args.invoke_model != (args.output is not None):
         parser.error("--invoke-model y --output deben usarse juntos")
     try:
+        if args.list_files:
+            # Los escapes JSON conservan también los bytes de rutas Git ajenas a UTF-8.
+            print(json.dumps(list_pr_files(args.repo.resolve(strict=True), args.pr_url), indent=2))
+            return 0
         selected = reviewer_config.selection(model=args.model, provider=args.provider,
                                              reasoning_effort=args.reasoning_effort)
         validate_codex_provider(args.provider)

@@ -52,19 +52,32 @@ entrada u operación inválida y un 130 indica interrupción del revisor.
 
 ## Vista previa de una pull request de GitHub
 
-Desde la raíz del orquestador, este ejemplo prepara la revisión de la PR #42.
+Desde la raíz del orquestador, lista primero las rutas cambiadas en la PR #42.
+Después de consultar el listado, elige `review_diff.py` y guarda su vista en
+un archivo nuevo.
 
 ```bash
-python3 -B review_diff.py --repo . \
-  --pr-url https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/42 \
-  --file review_diff.py --criterion 'Preservar la ruta del registro.' --save-preview vista-pr.json
+pr=https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/42
+python3 -B review_diff.py --repo . --pr-url "$pr" --list-files
+python3 -B review_diff.py --repo . --pr-url "$pr" --file review_diff.py \
+  --criterion 'Preservar la ruta del registro.' --save-preview vista-pr.json
 ```
+
+El listado imprime en stdout un JSON con `url`, `base_rama`, `ancestro_comun`,
+`candidato` y `archivos`. Este último contiene pares de `ruta` y `estado`
+ordenados por ruta, de cualquier tipo de archivo. Si los árboles coinciden,
+`archivos` es una lista vacía. Los estados son `añadido`, `eliminado`,
+`modificado`, `cambio_de_tipo`, `cambio_de_modo` y `cambio_de_modo_y_contenido`.
+Un cambio del bit ejecutable cuenta como cambio de modo. Un traslado figura
+como baja de la ruta anterior y alta de la nueva. La consulta lee los
+metadatos de los árboles Git. Para revisar el contenido, elige después hasta
+tres rutas Python que cumplan las condiciones del piloto.
 
 Con `gh` configurado para leer la PR, `pull_request` muestra el SHA de la rama base,
 el del candidato y su ancestro común. El diff compara ese ancestro con el candidato,
 incluso si la rama base ha avanzado. Repite `--file` y `--criterion` para ampliar
-la selección. Se aplican los límites del piloto Python. Esta opción solo genera la
-vista previa y requiere un historial completo. Si la copia es superficial, ejecuta
+la selección. Se aplican los límites del piloto Python. Tanto el listado como
+la vista previa requieren un historial completo. Si la copia es superficial, ejecuta
 manualmente `git fetch --unshallow` en ella y repite la consulta. Si faltan objetos
 locales, el diagnóstico indica el comando para traerlos.
 
