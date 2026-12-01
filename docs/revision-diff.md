@@ -29,7 +29,7 @@ python3 -B review_diff.py "${revision[@]}"
 ```
 
 La vista previa imprime los materiales, las instrucciones y el esquema.
-Incluye las dos versiones completas de cada archivo seleccionado, sus hashes,
+Incluye cada versión presente de los archivos seleccionados, sus hashes,
 el diff y los criterios; no invoca Codex, no ejecuta los archivos y no crea un
 registro. Revisa esas versiones completas: enviar un diff también implica
 enviar contexto que no cambió.
@@ -57,7 +57,7 @@ Desde la raíz del orquestador, este ejemplo prepara la revisión de la PR #42.
 ```bash
 python3 -B review_diff.py --repo . \
   --pr-url https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/42 \
-  --file review_diff.py --criterion 'Preservar la ruta del registro.' > vista-pr.json
+  --file review_diff.py --criterion 'Preservar la ruta del registro.' --save-preview vista-pr.json
 ```
 
 Con `gh` configurado para leer la PR, `pull_request` muestra el SHA de la rama base,
@@ -67,6 +67,26 @@ la selección. Se aplican los límites del piloto Python. Esta opción solo gene
 vista previa y requiere un historial completo. Si la copia es superficial, ejecuta
 manualmente `git fetch --unshallow` en ella y repite la consulta. Si faltan objetos
 locales, el diagnóstico indica el comando para traerlos.
+
+La versión v1.4.0 permitía seleccionar módulos Python modificados que existían
+en ambos commits. A partir de este cambio también puedes seleccionar módulos
+añadidos o eliminados, tanto con `--pr-url` como con `--base` y `--candidate`.
+Por ejemplo, si tu PR incorpora `src/calculo.py`, elimina `src/legado.py` y
+adapta `src/cli.py`, puedes revisar los tres juntos. Usa la URL de tu PR y
+una ruta nueva para la vista.
+
+```bash
+python3 -B review_diff.py --repo . --pr-url "$PR_URL" \
+  --file src/calculo.py --file src/legado.py --file src/cli.py \
+  --criterion 'Comprobar que la CLI usa el módulo nuevo y conserva el cálculo anterior.' \
+  --save-preview vista-pr.json
+```
+
+En cada entrada de `materiales.archivos`, `base: null` indica un alta y
+`candidato: null` una baja. El diff marca el lado ausente con `/dev/null`.
+Cada lado presente conserva su blob Git, SHA-256 y texto completo, incluso si
+el archivo tiene cero bytes. Cada cita debe corresponder a una línea del
+archivo y del lado indicados. Un archivo vacío carece de líneas citables.
 
 Para volver a comprobar la vista guardada, indica el JSON y la copia local
 que contiene sus objetos Git. Puedes usar otro clon. Tanto la inspección como
@@ -248,10 +268,11 @@ exacta no valida el impacto del hallazgo. Clasifica cada propuesta como
 Si no hay hallazgos, solo significa que el revisor no informó de ninguno.
 La herramienta no ejecuta ni acredita pruebas del cambio.
 
-El piloto admite de uno a tres archivos Python UTF-8 modificados, presentes
-como archivos regulares en ambos commits, y un máximo de 24 KiB por versión y
-160 KiB de material combinado. Aún no admite altas, bajas, renombres, ramas
-por nombre, cambios sin commit ni dependencias seleccionadas automáticamente.
+Selecciona de uno a tres archivos Python UTF-8 añadidos, eliminados o
+modificados. Cada versión presente debe ser un archivo regular de hasta
+24 KiB. El límite de material combinado es de 160 KiB. La comparación usa
+rutas explícitas y commits identificados por su SHA completo. Si se mueve un
+módulo, puedes seleccionar la ruta antigua como baja y la nueva como alta.
 
 El modo de solo lectura no es una garantía de confidencialidad ni un
 aislamiento para repositorios no confiables. Usa repositorios locales de

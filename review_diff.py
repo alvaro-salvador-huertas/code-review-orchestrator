@@ -102,6 +102,8 @@ def git(repo, environment, *args, empty_status=None):
 
 def source_at(repo, environment, commit, path):
     raw = git(repo, environment, "ls-tree", "--full-tree", "-z", commit, "--", ":(literal)" + path)
+    if not raw:
+        return None
     prefix, _, name = raw.partition(b"\t")
     fields = prefix.split()
     require(len(fields) == 3 and name == path.encode() + b"\0"
@@ -123,6 +125,31 @@ def validate_selection(files, criteria, pattern, message):
             "Indica entre 1 y 5 criterios de hasta 500 caracteres")
 
 
+def source_lines(text):
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def source_diff(path, before, after):
+    old_name, new_name = f"a/{path}", f"b/{path}"
+    if before is None:
+        require(after is not None, f"{path} no existe en ninguno de los dos commits")
+        old_name = "/dev/null"
+        old_lines, new_lines = [], source_lines(after["texto"])
+    elif after is None:
+        new_name = "/dev/null"
+        old_lines, new_lines = source_lines(before["texto"]), []
+    else:
+        require(before["blob"] != after["blob"], f"No hay cambio de contenido en {path}")
+        # Conservar el diff exacto de las vistas guardadas de archivos modificados.
+        old_lines, new_lines = before["texto"].split("\n"), after["texto"].split("\n")
+    diff = difflib.unified_diff(old_lines, new_lines, fromfile=old_name, tofile=new_name, lineterm="")
+    # El alta o la baja de un archivo vacío solo cambia la ruta.
+    return "\n".join(diff) or f"--- {old_name}\n+++ {new_name}"
+
+
 def prepare(repo, base, candidate, files, criteria):
     require(OID.fullmatch(base) and OID.fullmatch(candidate) and base != candidate,
             "Indica dos SHA completos y distintos de commits locales")
@@ -136,11 +163,7 @@ def prepare(repo, base, candidate, files, criteria):
         for path in files:
             before = source_at(repo, environment, base, path)
             after = source_at(repo, environment, candidate, path)
-            require(before["blob"] != after["blob"], f"No hay cambio de contenido en {path}")
-            diff = "\n".join(difflib.unified_diff(
-                before["texto"].split("\n"), after["texto"].split("\n"),
-                fromfile=f"a/{path}", tofile=f"b/{path}", lineterm="",
-            ))
+            diff = source_diff(path, before, after)
             selected.append({"archivo": path, "base": before, "candidato": after, "diff": diff})
     materials = {"version": 1, "commit_base": base, "commit_candidato": candidate,
                  "criterios": [x.strip() for x in criteria], "archivos": selected,
@@ -218,7 +241,9 @@ def prepare_snapshot(repo, snapshot, files, criteria):
         require(git(repo, environment, "cat-file", "-t", snapshot) == b"commit\n",
                 "Se requiere un commit, no una etiqueta ni otro objeto")
         for path in files:
-            selected.append({"archivo": path, "snapshot": source_at(repo, environment, snapshot, path)})
+            source = source_at(repo, environment, snapshot, path)
+            require(source is not None, f"{path} no existe en el commit consultado")
+            selected.append({"archivo": path, "snapshot": source})
     materials = {"version": 1, "modo": "snapshot", "commit_snapshot": snapshot,
                  "criterios": [x.strip() for x in criteria], "archivos": selected,
                  "pruebas_ejecutadas": False}
@@ -272,9 +297,9 @@ def validate_response(raw, materials):
         path, side, line = (finding[k] for k in ("archivo", "lado", "linea"))
         require(isinstance(path, str) and path in sources and side in source_sides(materials),
                 "Archivo o lado fuera del alcance")
-        lines = sources[path][side]["texto"].split("\n")
-        if lines[-1] == "":
-            lines.pop()
+        source = sources[path][side]
+        require(source is not None, f"{path} no existe en el lado {side}")
+        lines = source_lines(source["texto"])
         require(type(line) is int and 1 <= line <= len(lines), "Línea fuera de rango")
         for key in ("evidencia", "impacto", "comprobacion"):
             require(isinstance(finding[key], str) and 1 <= len(finding[key].strip()) <= 900,

@@ -91,7 +91,8 @@ class ReviewerConfigurationTests(unittest.TestCase):
                  "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
         return self.git(self.repo, "rev-parse", "HEAD").strip()
 
-    def configure_fake(self, help_text=HELP):
+    def configure_fake(self, help_text=HELP, *, findings=()):
+        response = json.dumps({"resumen": "Fixture sin modelos.", "hallazgos": findings})
         self.fake.write_text(
             f"#!{sys.executable}\n"
             "import json,sys\nfrom pathlib import Path\n"
@@ -108,7 +109,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
             "assert '--ephemeral' in args and '--json' in args\n"
             "sys.stdin.buffer.read()\n"
             "final = Path(args[args.index('--output-last-message')+1])\n"
-            "final.write_text(json.dumps({'resumen':'Fixture sin modelos.','hallazgos':[]}))\n"
+            f"final.write_text({response!r})\n"
             f"for event in json.loads(Path({str(self.events)!r}).read_text()):\n"
             "    print(json.dumps(event),flush=True)\n"
         )
@@ -159,6 +160,59 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(saved["materiales"]["commit_base"], self.base)
         (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
         return saved, self.cli + ["--from-preview", str(self.root / "preview.json")]
+
+    def test_mixed_python_pr_replays_offline_and_reviews_only_present_sides(self):
+        retired = self.repo / "retirado.py"
+        retired.write_bytes(b"old = 1\n")
+        ancestor = self.commit()
+        retired.unlink()
+        (self.repo / "nuevo.py").write_bytes(b"new = 2\n")
+        (self.repo / "app.py").write_bytes(b"value = 3\n")
+        candidate = self.commit()
+        self.git(self.repo, "checkout", "-qb", "advanced", ancestor)
+        (self.repo / "nuevo.py").write_bytes(b"only_on_base_branch = True\n")
+        advanced = self.commit()
+
+        path = self.root / "preview.json"
+        command = self.pr_command(advanced, candidate) + ["--file", "nuevo.py", "--file", "retirado.py"]
+        subprocess.run(command + ["--save-preview", str(path)], check=True, capture_output=True)
+        saved = json.loads(path.read_bytes())
+        self.assertEqual(saved["materiales"]["commit_base"], ancestor)
+        modified, added, deleted = saved["materiales"]["archivos"]
+        self.assertEqual(modified["base"]["texto"], "value = 2\n")
+        self.assertEqual(modified["candidato"]["texto"], "value = 3\n")
+        self.assertIsNone(added["base"])
+        self.assertIsNone(deleted["candidato"])
+        self.assertEqual(added["diff"], "--- /dev/null\n+++ b/nuevo.py\n@@ -0,0 +1 @@\n+new = 2")
+        self.assertEqual(deleted["diff"], "--- a/retirado.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-old = 1")
+        for entry, side, commit, text in ((added, "candidato", candidate, "new = 2\n"),
+                                          (deleted, "base", ancestor, "old = 1\n")):
+            blob = self.git(self.repo, "rev-parse", f"{commit}:{entry['archivo']}").strip()
+            self.assertEqual(entry[side], {"blob": blob, "sha256": digest(text.encode()), "texto": text})
+
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        replay = self.cli + ["--from-preview", str(path)]
+        for args in (saved["comando_vista_previa"], replay):
+            preview = json.loads(subprocess.run(args, check=True, capture_output=True).stdout)
+            for key in ("materiales", "instrucciones", "esquema"):
+                self.assertEqual(preview[key], saved[key])
+        self.assertEqual(self.calls_read(), [])
+
+        findings = [{"archivo": name, "lado": side, "linea": 1, "evidencia": quote,
+                     "impacto": "Cambia el valor exportado.", "comprobacion": "Comparar los módulos."}
+                    for name, side, quote in (("nuevo.py", "candidato", "new = 2"),
+                                              ("retirado.py", "base", "old = 1"))]
+        self.configure_fake(findings=findings)
+        output = self.root / "informe"
+        subprocess.run(replay + ["--invoke-model", "--output", str(output)], check=True, capture_output=True)
+        result = json.loads((output / "resultado.json").read_bytes())
+        self.assertEqual(result["estado"], "informe_disponible")
+        self.assertEqual(result["respuesta"]["hallazgos"], findings)
+        self.assertFalse((self.bin / "gh.called").exists())
+        for finding, wrong_side in zip(findings, ("base", "candidato")):
+            with self.subTest(finding=finding), self.assertRaisesRegex(ValueError, "no existe en el lado"):
+                response = dict(result["respuesta"], hallazgos=[dict(finding, lado=wrong_side)])
+                review_diff.validate_response(review_diff.json_bytes(response), saved["materiales"])
 
     def test_save_preview_matches_stdout_and_replays_offline(self):
         command = self.pr_command(self.base, self.head, select_reviewer=True)
