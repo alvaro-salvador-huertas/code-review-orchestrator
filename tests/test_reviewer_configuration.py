@@ -91,8 +91,8 @@ class ReviewerConfigurationTests(unittest.TestCase):
                  "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
         return self.git(self.repo, "rev-parse", "HEAD").strip()
 
-    def configure_fake(self, help_text=HELP, *, findings=(), capture_inputs=False):
-        response = json.dumps({"resumen": "Fixture sin modelos.", "hallazgos": findings})
+    def configure_fake(self, help_text=HELP, *, findings=(), capture_inputs=False, plan=None):
+        response = json.dumps(plan if plan is not None else {"resumen": "Fixture sin modelos.", "hallazgos": findings})
         self.fake.write_text(
             f"#!{sys.executable}\n"
             "import json,sys\nfrom pathlib import Path\n"
@@ -113,6 +113,11 @@ class ReviewerConfigurationTests(unittest.TestCase):
             " 'materiales': json.loads(Path('materiales.json').read_bytes()),"
             " 'esquema': json.loads(Path('respuesta.schema.json').read_bytes())}\n"
             f"    Path({str(self.root / 'recibido.json')!r}).write_text(json.dumps(inputs))\n"
+            f"if {plan is not None!r}:\n"
+            "    inputs = {'prompt': json.loads(prompt), 'cwd': str(Path.cwd()),"
+            " 'ficheros': sorted(p.name for p in Path.cwd().iterdir()),"
+            " 'esquema': json.loads(Path('respuesta.schema.json').read_bytes())}\n"
+            f"    Path({str(self.root / 'planificador.json')!r}).write_text(json.dumps(inputs))\n"
             "final = Path(args[args.index('--output-last-message')+1])\n"
             f"final.write_text({response!r})\n"
             f"for event in json.loads(Path({str(self.events)!r}).read_text()):\n"
@@ -169,7 +174,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
         return saved, self.cli + ["--from-preview", str(self.root / "preview.json")]
 
-    def test_java_pr_lists_saves_and_reviews_reservas_offline(self):
+    def java_reservas(self):
         manager = self.repo / "GestorReservas.java"
         manager.write_text("class GestorReservas {}\n")
         base = self.commit()
@@ -181,6 +186,10 @@ class ReviewerConfigurationTests(unittest.TestCase):
                            "        return reservas.add(reserva);\n"
                            "    }\n}\n")
         head = self.commit()
+        return base, head, manager, reserva
+
+    def test_java_pr_lists_saves_and_reviews_reservas_offline(self):
+        base, head, manager, reserva = self.java_reservas()
         pr = self.pr_cli(base, head)
         listing = json.loads(subprocess.run(pr + ["--list-files"], check=True, capture_output=True).stdout)
         self.assertEqual(listing["archivos"], [{"ruta": manager.name, "estado": "modificado"},
@@ -217,6 +226,136 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(result["estado"], "informe_disponible")
         self.assertEqual(result["respuesta"]["hallazgos"], [finding])
         self.assertFalse((self.bin / "gh.called").exists())
+
+    def planning_commands(self, base, head, request):
+        url = self.pr_cli(base, head)[-1]
+        proposal, preview = self.root / "propuesta.json", self.root / "vista.json"
+        cli = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py")]
+        repo = ["--repo", str(self.repo)]
+        propose = cli + ["propose", *repo, "--pr-url", url, "--request", request,
+                         "--save-proposal", str(proposal)]
+        prepare = cli + ["preview", *repo, "--from-proposal", str(proposal), "--save-preview", str(preview)]
+        return propose, prepare, proposal, preview
+
+    def test_plan_reservas_then_edit_and_replay_after_pr_advances(self):
+        base, head, manager, _ = self.java_reservas()
+        request = "Comprueba si se puede reservar dos veces el mismo palco para la misma fecha"
+        propose, prepare, proposal, preview = self.planning_commands(base, head, request)
+        plan = {"archivos": [manager.name, "Reserva.java"], "criterios": [request], "pregunta": None}
+        self.configure_fake(plan=plan)
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        saved = json.loads(proposal.read_bytes())
+        self.assertEqual(saved, {"version": 1, "plan": plan, "pull_request": {
+            "url": "https://github.com/example/project/pull/7",
+            "base_rama": base, "ancestro_comun": base, "candidato": head}})
+        inputs = json.loads((self.root / "planificador.json").read_bytes())
+        self.assertFalse(Path(inputs["cwd"]).is_relative_to(self.repo))
+        self.assertEqual(inputs["ficheros"], ["respuesta.schema.json"])
+        self.assertEqual(set(inputs["esquema"]["properties"]), {"pregunta", "criterios", "archivos"})
+        instructions = inputs["prompt"].pop("instrucciones")
+        self.assertNotIn("reservas.add", instructions)
+        self.assertEqual(inputs["prompt"], {"peticion": request, "archivos": [
+            {"ruta": manager.name, "estado": "modificado"}, {"ruta": "Reserva.java", "estado": "añadido"}]})
+        calls = self.calls_read()
+        self.assertEqual(sum("--output-last-message" in args for args in calls), 1)
+        original = manager.read_text()
+        manager.write_text("// Cambio posterior en la PR\n")
+        advanced = self.commit()
+        self.assertNotEqual(head, advanced)
+        self.pr_cli(base, advanced)
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+
+        edited = "Comprueba que rechazar una reserva duplicada conserva la reserva original."
+        saved["plan"]["criterios"] = [edited]
+        proposal.write_bytes(review_diff.json_bytes(saved))
+        subdir = self.repo / "src"
+        subdir.mkdir()
+        prepare[prepare.index("--repo") + 1] = str(subdir)
+        subprocess.run(prepare, check=True, capture_output=True)
+        view = json.loads(preview.read_bytes())
+        self.assertEqual(view["pull_request"], saved["pull_request"])
+        self.assertEqual(view["materiales"]["commit_candidato"], head)
+        self.assertEqual(view["materiales"]["criterios"], [edited])
+        self.assertEqual(view["materiales"]["archivos"][0]["candidato"]["texto"], original)
+        result = subprocess.run(self.cli + ["--from-preview", str(preview)], check=True, capture_output=True)
+        expected = {key: view[key] for key in ("estado", "materiales", "instrucciones", "esquema")}
+        self.assertEqual(json.loads(result.stdout), expected)
+        self.assertEqual(self.calls_read(), calls)
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_planning_requires_authorization_and_eligible_changes(self):
+        (self.repo / "notas.md").write_text("nota\n")
+        (self.repo / "enlace.py").symlink_to("app.py")
+        (self.repo / "grande.py").write_bytes(b"x" * (review_diff.MAX_FILE + 1))
+        (self.repo / "app.py").chmod(0o755)
+        head = self.commit()
+        propose, _, proposal, _ = self.planning_commands(self.head, head, "Revisa los cambios")
+        gh = self.bin / "gh"
+        gh.write_text(gh.read_text().replace("#!/bin/sh\n", '#!/bin/sh\ntouch "$0.called"\n'))
+        result = subprocess.run(propose, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--invoke-planner", result.stderr)
+        self.assertFalse((self.bin / "gh.called").exists())
+        result = subprocess.run(propose + ["--invoke-planner"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"no contiene archivos compatibles", result.stderr)
+        self.assertTrue((self.bin / "gh.called").exists())
+        self.assertEqual(self.calls_read(), [])
+        self.assertFalse(proposal.exists())
+
+    def test_pending_question_and_invented_path_do_not_create_a_preview(self):
+        propose, prepare, proposal, preview = self.planning_commands(self.base, self.head, "Revísalo")
+        question = {"pregunta": "¿Qué comportamiento de la aplicación quieres revisar?", "archivos": [], "criterios": []}
+        self.configure_fake(plan=question)
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        saved = json.loads(proposal.read_bytes())
+        self.assertEqual(saved["plan"], question)
+        result = subprocess.run(prepare, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"Pregunta pendiente", result.stderr)
+        self.assertFalse(preview.exists())
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 1)
+        proposal.unlink()
+        self.configure_fake(plan={"pregunta": None, "archivos": ["inventado.py"], "criterios": ["Comprobar el valor"]})
+        result = subprocess.run(propose + ["--invoke-planner"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"inventado.py", result.stderr)
+        self.assertFalse(proposal.exists())
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 2)
+
+    def test_edited_proposal_checks_shape_scope_and_objects_before_writing(self):
+        propose, prepare, proposal, preview = self.planning_commands(self.base, self.head, "Comprueba el valor")
+        self.configure_fake(plan={"pregunta": None, "archivos": ["app.py"], "criterios": ["Comprueba el valor"]})
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        saved = json.loads(proposal.read_bytes())
+        calls = self.calls_read()
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        for field, key, invalid, diagnostic in (
+            ("plan", "archivos", ["inventado.py"], "Fuera del diff"),
+            ("plan", "archivos", ["app.py"] * 4, "1 a 3"),
+            ("plan", "archivos", ["../app.py"], "rutas relativas"),
+            ("plan", "criterios", ["x"] * 6, "1 y 5"),
+            ("plan", "criterios", [17], "listas de texto"),
+            ("plan", "invoke_model", True, "debe contener"),
+            ("pull_request", "ancestro_comun", self.head, "ancestro común"),
+            ("pull_request", "candidato", "a" * 40, "objetos Git"),
+        ):
+            with self.subTest(field=key, valor=invalid):
+                changed = copy.deepcopy(saved)
+                changed[field][key] = invalid
+                proposal.write_bytes(review_diff.json_bytes(changed))
+                result = subprocess.run(prepare, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(diagnostic, result.stderr.decode())
+                self.assertFalse(preview.exists())
+        proposal.write_bytes(review_diff.json_bytes(saved))
+        preview.write_bytes(b"destino ocupado")
+        self.assertEqual(subprocess.run(prepare, capture_output=True).returncode, 2)
+        self.assertEqual(preview.read_bytes(), b"destino ocupado")
+        self.assertEqual(subprocess.run(propose + ["--invoke-planner"], capture_output=True).returncode, 2)
+        self.assertEqual(json.loads(proposal.read_bytes()), saved)
+        self.assertFalse((self.bin / "gh.called").exists())
+        self.assertEqual(self.calls_read(), calls)
 
     def test_mixed_cpp_python_diff_checks_deleted_header_citations(self):
         header = self.repo / "valor.hpp"

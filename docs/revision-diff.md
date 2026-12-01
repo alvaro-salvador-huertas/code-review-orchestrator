@@ -153,6 +153,48 @@ El simulador comprueba qué materiales, instrucciones y esquema recibe, y
 devuelve un hallazgo con una cita prefijada que el controlador valida. La
 calidad del diagnóstico de un modelo requiere una evaluación aparte.
 
+### Planificar desde una petición en castellano
+
+Para la misma PR Java, define `REPO` y `PR_URL` como en el ejemplo anterior.
+Desde la raíz del orquestador, usa un nombre nuevo para cada salida.
+
+```bash
+python3 -B plan_pr_review.py propose --repo "$REPO" --pr-url "$PR_URL" \
+  --request 'Comprueba si se puede reservar dos veces el mismo palco para la misma fecha' \
+  --invoke-planner --save-proposal propuesta.json
+cat propuesta.json
+```
+
+`--invoke-planner` autoriza una llamada de planificación. El controlador consulta
+la PR con `gh` en lectura y calcula el inventario entre el ancestro común y el
+candidato. El planificador recibe la petición y los pares de ruta y estado
+elegibles, junto con instrucciones y un esquema de respuesta. Trabaja en un
+directorio temporal de solo lectura fuera del clon. Los textos y diffs se
+preparan al generar la vista. El inventario filtra por ruta admitida, tipo
+regular, cambio de contenido (incluidas altas y bajas) y tamaño de cada blob.
+La preparación posterior comprueba también el texto UTF-8 y el tamaño combinado.
+
+El controlador incorpora a `pull_request` la URL y los tres SHA obtenidos.
+Conserva esos metadatos. Puedes editar `plan.archivos` (de una a tres rutas
+del diff) y `plan.criterios` (de uno a cinco textos). Por ejemplo, concreta
+el criterio como «Comprueba que rechazar una reserva duplicada conserva la
+reserva original». Si `plan.pregunta` contiene una pregunta, lee qué falta,
+incorpora tu respuesta a `--request` y repite `propose` con un nombre de salida
+nuevo. Esa nueva llamada requiere su propia autorización.
+
+```bash
+"${EDITOR:-vi}" propuesta.json
+python3 -B plan_pr_review.py preview --repo "$REPO" \
+  --from-proposal propuesta.json --save-preview vista-planificada.json
+python3 -B review_diff.py --repo "$REPO" --from-preview vista-planificada.json
+```
+
+Los dos últimos comandos usan Git local y los SHA de la propuesta, incluso si
+ha avanzado la PR. Inspecciona los archivos completos, los criterios y las
+instrucciones de la vista. **Solo si autorizas una revisión del código**,
+añade `--invoke-model --output revision-reservas` al último comando con un
+directorio de salida nuevo.
+
 ## Selección explícita y trazabilidad del revisor
 
 `--model`, `--provider` y `--reasoning-effort` son opcionales tanto en la vista
