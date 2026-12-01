@@ -72,7 +72,7 @@ def save_preview(path, content):
         try:
             os.link(temporary, path)
         except FileExistsError as exc:
-            raise ValueError(f"El destino de --save-preview ya existe: {path}") from exc
+            raise ValueError(f"El destino ya existe: {path}") from exc
     finally:
         os.unlink(temporary)
 
@@ -89,10 +89,10 @@ class GitQueryError(ValueError):
     pass
 
 
-def git(repo, environment, *args, empty_status=None):
+def git(repo, environment, *args, empty_status=None, input_bytes=None):
     process = subprocess.run(
         ["git", "--no-replace-objects", "-C", str(repo), *args],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL if input_bytes is None else None, input=input_bytes, capture_output=True,
         timeout=10, env=environment, check=False,
     )
     if process.returncode == empty_status and not process.stdout and not process.stderr:
@@ -102,8 +102,12 @@ def git(repo, environment, *args, empty_status=None):
     return process.stdout
 
 
+def tree_entry_at(repo, environment, commit, path):
+    return git(repo, environment, "ls-tree", "--full-tree", "-z", commit, "--", ":(literal)" + path)
+
+
 def source_at(repo, environment, commit, path):
-    raw = git(repo, environment, "ls-tree", "--full-tree", "-z", commit, "--", ":(literal)" + path)
+    raw = tree_entry_at(repo, environment, commit, path)
     if not raw:
         return None
     prefix, _, name = raw.partition(b"\t")
@@ -120,10 +124,13 @@ def source_at(repo, environment, commit, path):
     return {"blob": blob, "sha256": digest(content), "texto": content.decode("utf-8")}
 
 
+def supported_path(path, extensions):
+    return len(path) <= 240 and SOURCE_PATH.fullmatch(path) and Path(path).suffix in extensions
+
+
 def validate_selection(files, criteria, extensions, message):
     require(1 <= len(files) <= 3 and len(set(files)) == len(files), "Selecciona de 1 a 3 archivos distintos")
-    require(all(len(path) <= 240 and SOURCE_PATH.fullmatch(path) and Path(path).suffix in extensions
-                for path in files), message)
+    require(all(supported_path(path, extensions) for path in files), message)
     require(1 <= len(criteria) <= 5 and all(1 <= len(x.strip()) <= 500 for x in criteria),
             "Indica entre 1 y 5 criterios de hasta 500 caracteres")
 
@@ -231,30 +238,62 @@ def resolved_pr(repo, url):
 def prepare_pr(repo, url, files, criteria):
     validate_selection(files, criteria, DIFF_LANGUAGES, DIFF_PATH_MESSAGE)
     with resolved_pr(repo, url) as (environment, pr):
-        ancestor, candidate = pr["ancestro_comun"], pr["candidato"]
-        changed = git(repo, environment, "diff-tree", "-r", "--no-commit-id", "--no-renames",
-                      "--name-only", "-z", ancestor, candidate, "--", *files).split(b"\0")
-        outside = [path for path in files if path.encode() not in changed]
-        require(not outside, f"Fuera del diff de la PR: {', '.join(outside)}")
-        return prepare(repo, ancestor, candidate, files, criteria), pr
+        return prepare_pr_materials(repo, environment, pr, files, criteria), pr
+
+
+def prepare_pr_materials(repo, environment, pr, files, criteria):
+    ancestor, candidate = pr["ancestro_comun"], pr["candidato"]
+    paths = [":(top,literal)" + path for path in files]
+    changed = git(repo, environment, "diff-tree", "-r", "--no-commit-id", "--no-renames",
+                  "--name-only", "--no-relative", "-z", ancestor, candidate, "--", *paths).split(b"\0")
+    outside = [path for path in files if path.encode() not in changed]
+    require(not outside, f"Fuera del diff de la PR: {', '.join(outside)}")
+    return prepare(repo, ancestor, candidate, files, criteria)
 
 
 def list_pr_files(repo, url):
     with resolved_pr(repo, url) as (environment, pr):
-        raw = git(repo, environment, "diff-tree", "-r", "--raw", "-z", "--no-commit-id",
-                  "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none",
-                  pr["ancestro_comun"], pr["candidato"], "--")
+        return {**pr, "archivos": changed_files(repo, environment, pr)}
+
+
+def changed_files(repo, environment, pr, *, reviewable_only=False):
+    raw = git(repo, environment, "diff-tree", "-r", "--raw", "-z", "--no-commit-id",
+              "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none",
+              pr["ancestro_comun"], pr["candidato"], "--")
     # Sin renombres, cada registro contiene una cabecera y una sola ruta, ambas terminadas en NUL.
     fields = iter(raw.split(b"\0")[:-1])
     states = {b"A": "añadido", b"D": "eliminado", b"M": "modificado", b"T": "cambio_de_tipo"}
     files = []
+    blobs_by_path = {}
+    regular_or_absent = (b"000000", b"100644", b"100755")
     for header, path in zip(fields, fields, strict=True):
         old_mode, new_mode, old_oid, new_oid, status = header.removeprefix(b":").split()
         state = states[status]
         if status == b"M" and old_mode != new_mode:
             state = "cambio_de_modo" if old_oid == new_oid else "cambio_de_modo_y_contenido"
-        files.append({"ruta": path.decode("utf-8", "surrogateescape"), "estado": state})
-    return {**pr, "archivos": sorted(files, key=lambda entry: entry["ruta"])}
+        name = path.decode("utf-8", "surrogateescape")
+        if reviewable_only:
+            if (old_mode not in regular_or_absent or new_mode not in regular_or_absent
+                    or old_oid == new_oid or not supported_path(name, DIFF_LANGUAGES)):
+                continue
+            if status in (b"A", b"D"):
+                # El diff recursivo omite los directorios. Confirmar la ausencia en el otro árbol.
+                other_commit = pr["ancestro_comun"] if status == b"A" else pr["candidato"]
+                if tree_entry_at(repo, environment, other_commit, name):
+                    continue
+            blobs_by_path[name] = [oid for mode, oid in ((old_mode, old_oid), (new_mode, new_oid))
+                                   if mode != b"000000"]
+        files.append({"ruta": name, "estado": state})
+    if blobs_by_path:
+        # Una consulta de tamaños para todas las versiones presentes, sin leer sus textos.
+        oids = sorted({oid for versions in blobs_by_path.values() for oid in versions})
+        sizes = git(repo, environment, "cat-file", "--batch-check=%(objectsize)",
+                    input_bytes=b"\n".join(oids) + b"\n").splitlines()
+        if not all(size.isdigit() for size in sizes):
+            raise GitQueryError("No se pudo consultar el tamaño de un blob de la PR")
+        allowed = {oid for oid, size in zip(oids, sizes, strict=True) if int(size) <= MAX_FILE}
+        files = [entry for entry in files if allowed.issuperset(blobs_by_path[entry["ruta"]])]
+    return sorted(files, key=lambda entry: entry["ruta"])
 
 
 def prepare_snapshot(repo, snapshot, files, criteria):
@@ -392,12 +431,12 @@ def run_review(materials, output, *, model=None, provider=None, reasoning_effort
     return result
 
 
-def preview_command(repo, pr, args, reviewer_options):
+def preview_command(repo, pr, files, criteria, reviewer_options):
     command = [sys.executable, "-B", str(Path(__file__).resolve()),
                "--repo", str(repo), "--base", pr["ancestro_comun"], "--candidate", pr["candidato"]]
-    for path in args.file:
+    for path in files:
         command.extend(["--file", path])
-    for criterion in args.criterion:
+    for criterion in criteria:
         if criterion.startswith("-"):
             # argparse necesita la forma con '=' para valores como '--help'.
             command.append("--criterion=" + criterion)
@@ -413,16 +452,27 @@ def preview_document(materials):
             "instrucciones": review_prompt(materials), "esquema": response_schema(materials)}
 
 
-def from_preview(repo, path):
-    saved = parse_json(path.read_bytes())
-    require(isinstance(saved, dict) and saved.get("estado") == "vista_previa_sin_modelo",
-            "Se requiere una vista previa de PR generada con --pr-url")
-    pr = saved.get("pull_request")
+def validate_pr_metadata(pr):
     require(isinstance(pr, dict) and isinstance(pr.get("url"), str)
             and all(isinstance(pr.get(k), str) and OID.fullmatch(pr[k])
                     for k in ("base_rama", "ancestro_comun", "candidato")),
             "Metadatos de pull_request inválidos")
     pr_coordinates(pr["url"])
+
+
+def check_pinned_history(repo, environment, pr):
+    require_complete_pr_history(repo, environment)
+    check_pr_commits(repo, environment, (pr["base_rama"], pr["candidato"], pr["ancestro_comun"]))
+    ancestor = common_ancestor(repo, environment, pr["base_rama"], pr["candidato"])
+    require(ancestor == pr["ancestro_comun"], "El ancestro común no coincide con el ancestro guardado")
+
+
+def from_preview(repo, path):
+    saved = parse_json(path.read_bytes())
+    require(isinstance(saved, dict) and saved.get("estado") == "vista_previa_sin_modelo",
+            "Se requiere una vista previa de PR generada con --pr-url")
+    pr = saved.get("pull_request")
+    validate_pr_metadata(pr)
     stored = saved.get("materiales")
     require(isinstance(stored, dict) and isinstance(stored.get("archivos"), list)
             and all(isinstance(f, dict) and isinstance(f.get("archivo"), str) for f in stored["archivos"])
@@ -431,12 +481,9 @@ def from_preview(repo, path):
     selected = (reviewer_config.validate_frozen(saved["seleccion_revisor"])
                 if "seleccion_revisor" in saved else reviewer_config.selection())
     with local_git_environment() as environment:
-        require_complete_pr_history(repo, environment)
-        check_pr_commits(repo, environment, (pr["base_rama"], pr["candidato"], pr["ancestro_comun"]))
-        ancestor = common_ancestor(repo, environment, pr["base_rama"], pr["candidato"])
-        require(ancestor == pr["ancestro_comun"], "El ancestro común no coincide con la vista guardada")
+        check_pinned_history(repo, environment, pr)
     files = [f["archivo"] for f in stored["archivos"]]
-    materials = prepare(repo, ancestor, pr["candidato"], files, stored["criterios"])
+    materials = prepare(repo, pr["ancestro_comun"], pr["candidato"], files, stored["criterios"])
     for field, expected in preview_document(materials).items():
         # Comparar tipos JSON (false y 0 son distintos) sin depender del orden de las claves.
         require(json.dumps(saved.get(field), sort_keys=True) == json.dumps(expected, sort_keys=True),
@@ -445,7 +492,8 @@ def from_preview(repo, path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Para planificar una revisión desde una petición, usa plan_pr_review.py --help.")
     parser.add_argument("--repo", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base", help="SHA completo de la base del diff")
@@ -516,7 +564,7 @@ def main(argv=None):
             reviewer_options = reviewer_config.invocation_options(selected)
             if args.pr_url is not None:
                 preview["pull_request"] = pr
-                preview["comando_vista_previa"] = preview_command(repo, pr, args, reviewer_options)
+                preview["comando_vista_previa"] = preview_command(repo, pr, args.file, args.criterion, reviewer_options)
             if reviewer_options:
                 preview["seleccion_revisor"] = reviewer_config.frozen_document(selected)
             content = json_bytes(preview)
