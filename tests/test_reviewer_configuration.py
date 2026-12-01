@@ -4,6 +4,7 @@ import copy
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 import errno
+from functools import partial
 import io
 import json
 import os
@@ -206,6 +207,41 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertTrue(all(result.stdout == b"" for result in results))
         winner = command + ["--criterion", criteria[codes.index(0)]]
         self.assertEqual(path.read_bytes(), subprocess.run(winner, check=True, capture_output=True).stdout)
+
+    def test_save_preview_preserves_destination_created_at_publication(self):
+        args = self.pr_command(self.base, self.head)[3:]
+        expected = subprocess.run([sys.executable, "-B", review_diff.__file__, *args],
+                                  check=True, capture_output=True).stdout
+        directory = self.root / "salida"
+        directory.mkdir()
+        target = directory / "vista.json"
+        foreign = directory / ".vista-ajena"
+        foreign.write_bytes(b"temporal ajeno")
+        winner = b"vista del otro escritor\n"
+
+        def publish(operation, staged, destination):
+            self.assertEqual(destination, target)
+            self.assertEqual(Path(staged).parent, directory)
+            self.assertEqual(Path(staged).read_bytes(), expected)
+            with target.open("xb") as writer:
+                writer.write(winner)
+            return operation(staged, destination)
+
+        stderr = io.StringIO()
+        with patch.object(review_diff, "os", wraps=os) as filesystem, redirect_stderr(stderr):
+            # El escritor llega en el mismo punto con publicación exclusiva o con reemplazo.
+            filesystem.link.side_effect = partial(publish, os.link)
+            filesystem.replace.side_effect = partial(publish, os.replace)
+            code = review_diff.main([*args, "--save-preview", str(target)])
+
+        self.assertEqual(filesystem.link.call_count + filesystem.replace.call_count, 1)
+        with self.subTest(contrato="código de salida"):
+            self.assertEqual(code, 2, stderr.getvalue())
+        with self.subTest(contrato="contenido del ganador"):
+            self.assertEqual(target.read_bytes(), winner)
+        self.assertEqual(set(directory.iterdir()), {target, foreign})
+        self.assertEqual(foreign.read_bytes(), b"temporal ajeno")
+        self.assertEqual(self.calls_read(), [])
 
     def test_save_preview_generation_and_write_failures_leave_no_output(self):
         directory = self.root / "salida"
