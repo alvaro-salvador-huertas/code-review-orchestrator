@@ -57,11 +57,11 @@ los canales y la diferencia entre el código de consulta y el de ejecución.
 ## Revisar una PR de GitHub
 
 Desde un clon completo de `main`, guarda la vista previa de la PR #42. Elige el
-archivo Python y el criterio que quieres comprobar.
+archivo Python y el criterio que quieres comprobar. Usa una ruta nueva para la vista.
 
 ```bash
 python3 -B review_diff.py --pr-url https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/42 \
-  --repo . --file review_diff.py --criterion 'Preservar la ruta del registro.' > vista-pr.json
+  --repo . --file review_diff.py --criterion 'Preservar la ruta del registro.' --save-preview vista-pr.json
 ```
 
 Para inspeccionar los textos y el diff, reconstruye la vista con el historial
