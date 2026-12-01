@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from review_diff import json_bytes, prepare, run_review
+from case_evidence import digest
+from review_diff import GitQueryError, json_bytes, prepare, run_review, validate_response
 
 
 def shallow_pr_clone(repo, base, head, shallow):
@@ -204,6 +205,42 @@ class ReviewDiffTests(unittest.TestCase):
         new_head = self.commit()
         with self.assertRaisesRegex(ValueError, "archivo regular"):
             prepare(self.repo, self.base, new_head, ["app.py"], self.criteria)
+
+    def test_empty_file_has_identity_and_no_citable_lines_on_either_revision(self):
+        path = "empty.py"
+        (self.repo / path).touch()
+        with_empty = self.commit()
+        empty_blob = self.git("rev-parse", f"{with_empty}:{path}").strip()
+        for base, head, present, absent, headers in (
+            (self.head, with_empty, "candidato", "base", "--- /dev/null\n+++ b/empty.py"),
+            (with_empty, self.head, "base", "candidato", "--- a/empty.py\n+++ /dev/null"),
+        ):
+            with self.subTest(present=present):
+                materials = prepare(self.repo, base, head, [path], self.criteria)
+                entry, = materials["archivos"]
+                self.assertEqual(entry[present], {"blob": empty_blob, "sha256": digest(b""), "texto": ""})
+                self.assertIsNone(entry[absent])
+                self.assertEqual(entry["diff"], headers)
+                finding = {"archivo": path, "lado": present, "linea": 1, "evidencia": "x",
+                           "impacto": "x", "comprobacion": "y"}
+                with self.assertRaisesRegex(ValueError, "Línea fuera de rango"):
+                    validate_response(json_bytes({"resumen": "Fixture", "hallazgos": [finding]}), materials)
+        with self.assertRaisesRegex(ValueError, "no existe en ninguno"):
+            prepare(self.repo, self.base, self.head, [path], self.criteria)
+
+    def test_missing_git_object_is_not_an_absent_side(self):
+        package = self.repo / "pkg"
+        package.mkdir()
+        (package / "module.py").write_text("added = True\n")
+        candidate = self.commit()
+        for name in ("pkg/module.py", "pkg"):
+            oid = self.git("rev-parse", f"{candidate}:{name}").strip()
+            obj = self.repo / ".git" / "objects" / oid[:2] / oid[2:]
+            saved = self.root / oid
+            obj.rename(saved)
+            with self.subTest(missing=name), self.assertRaises(GitQueryError):
+                prepare(self.repo, self.head, candidate, ["pkg/module.py"], self.criteria)
+            saved.rename(obj)
 
     def test_reviewer_gets_only_selected_material_and_reserves_one_attempt(self):
         materials = self.prepare()
