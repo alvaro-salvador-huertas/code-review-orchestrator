@@ -77,10 +77,11 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertEqual((self.repo / ".git" / "index").read_bytes(), index)
         self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.head)
 
-    def pr_preview(self, base, head, *extra):
+    def pr_cli(self, base, head, *options):
         gh = self.root / "gh"
         gh.write_text(
             "#!/bin/sh\n"
+            'touch "$0.queries"\n'
             'test "$*" = "api --hostname github.com --method GET repos/example/project/pulls/7 '
             '--jq .base.sha, .head.sha" || exit 1\n'
             f"echo {base}\necho {head}\n"
@@ -89,11 +90,78 @@ class ReviewDiffTests(unittest.TestCase):
         cli = Path(__file__).resolve().parents[1] / "review_diff.py"
         return subprocess.run(
             [sys.executable, "-B", str(cli), "--repo", str(self.repo),
-             "--pr-url", "https://github.com/example/project/pull/7",
-             "--file", "app.py", "--criterion", self.criteria[0], *extra],
+             "--pr-url", "https://github.com/example/project/pull/7", *options],
             env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"]},
             capture_output=True, timeout=15,
         )
+
+    def pr_preview(self, base, head, *extra):
+        return self.pr_cli(base, head, "--file", "app.py", "--criterion", self.criteria[0], *extra)
+
+    def test_list_pr_files_uses_tree_metadata_and_feeds_selected_path_to_preview(self):
+        tool = self.repo / "tool.sh"
+        script = self.repo / "script.sh"
+        link = self.repo / "link"
+        for path in (tool, script, link):
+            path.write_bytes(b"original\n")
+        ancestor = self.commit()
+        (self.repo / "other.py").rename(self.repo / "nuevo.py")
+        self.file.write_bytes(b"value = 3\n")
+        tool.chmod(0o755)
+        script.write_bytes(b"updated\n")
+        script.chmod(0o755)
+        link.unlink()
+        link.symlink_to("tool.sh")
+        odd_name = "notas con\tespacio\ny salto.bin"
+        (self.repo / odd_name).write_bytes(b"\x00\xff")
+        candidate = self.commit()
+        self.git("checkout", "-qb", "advanced", ancestor)
+        (self.repo / "solo-base.txt").write_text("Cambio exclusivo de la base\n")
+        advanced = self.commit()
+
+        # El árbol contiene la entrada binaria, pero su blob no está disponible en este clon.
+        oid = self.git("rev-parse", f"{candidate}:{odd_name}").strip()
+        (self.repo / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
+        result = self.pr_cli(advanced, candidate, "--list-files")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        listing = json.loads(result.stdout)
+        self.assertEqual(listing, {
+            "url": "https://github.com/example/project/pull/7", "base_rama": advanced,
+            "ancestro_comun": ancestor, "candidato": candidate,
+            "archivos": [{"ruta": name, "estado": state} for name, state in (
+                ("app.py", "modificado"), ("link", "cambio_de_tipo"), (odd_name, "añadido"),
+                ("nuevo.py", "añadido"), ("other.py", "eliminado"),
+                ("script.sh", "cambio_de_modo_y_contenido"), ("tool.sh", "cambio_de_modo"),
+            )],
+        })
+        selected = next(f["ruta"] for f in listing["archivos"]
+                        if f["ruta"].endswith(".py") and f["estado"] == "añadido")
+        saved = self.root / "vista.json"
+        preview = self.pr_cli(advanced, candidate, "--file", selected, "--criterion", self.criteria[0],
+                              "--save-preview", str(saved))
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        entry, = json.loads(saved.read_bytes())["materiales"]["archivos"]
+        self.assertEqual(entry["archivo"], selected)
+        self.assertIsNone(entry["base"])
+        self.assertEqual(entry["candidato"]["texto"], "PRIVATE_FIXTURE = True\n")
+
+    def test_list_pr_files_accepts_empty_diff(self):
+        result = self.pr_cli(self.head, self.head, "--list-files")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["archivos"], [])
+
+    def test_list_pr_files_rejects_review_options_before_gh(self):
+        output = self.root / "salida"
+        for extra in (["--file", "app.py"], ["--criterion", "Revisar"], ["--candidate", self.head],
+                      ["--output", str(output)], ["--invoke-model"], ["--save-preview", str(output)],
+                      ["--model", "ejemplo"], ["--provider", "openai"], ["--reasoning-effort", "high"]):
+            with self.subTest(extra=extra):
+                result = self.pr_cli(self.base, self.head, "--list-files", *extra)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--list-files", result.stderr)
+        self.assertFalse((self.root / "gh.queries").exists())
+        self.assertFalse(output.exists())
 
     def test_pr_preview_reuses_selected_materials(self):
         result = self.pr_preview(self.base, self.head)
