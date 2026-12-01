@@ -25,7 +25,7 @@ Elige un primer recorrido desde la raíz de un clon:
 | Objetivo | Recorrido | Requisitos |
 | --- | --- | --- |
 | Explorar un resultado sin modelo ni ejecutar candidatos. | [Demo del inspector](#demo-sin-modelo). | Python 3 y biblioteca estándar. |
-| Revisar un cambio Python desde una PR de GitHub. | [Vista previa de la PR #42](#revisar-una-pr-de-github). | Python 3, Git, clon completo y `gh` con acceso de lectura. |
+| Revisar un cambio de Python, Java o C++ desde una PR de GitHub. | [Vista previa de la PR #42](#revisar-una-pr-de-github). | Python 3, Git, clon completo y `gh` con acceso de lectura. |
 | Comprobar la frontera que ejecuta pruebas de proyectos. | [Preparar Podman y ejecutar la sonda](#preparar-el-evaluador-aislado). | Linux, Podman rootless y cgroups v2 con delegación. |
 
 ## Demo sin modelo
@@ -56,8 +56,12 @@ los canales y la diferencia entre el código de consulta y el de ejecución.
 
 ## Revisar una PR de GitHub
 
-Desde un clon completo de `main`, guarda la vista previa de la PR #42. Elige el
-archivo Python y el criterio que quieres comprobar. Usa una ruta nueva para la vista.
+La revisión estática compara hasta tres archivos de Python, Java o C++ entre commits.
+Puedes mezclar lenguajes. El modo `--snapshot` inspecciona una sola versión de C++.
+La ejecución de pruebas Python corresponde al evaluador aislado con Podman.
+
+Desde un clon completo de `main`, este ejemplo selecciona un archivo Python
+de la PR #42 y guarda la vista en una ruta nueva.
 
 ```bash
 python3 -B review_diff.py --pr-url https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/42 \
@@ -232,7 +236,7 @@ Empieza por la demo sin modelo. Para otras operaciones, utiliza la guía de su v
 
 - [Planificación, referencias y continuaciones](docs/planificacion-proyectos.md).
 - [Preparación local de tareas desde planes](docs/preparacion-tareas.md).
-- [Revisión de diff Python o snapshot C++](docs/revision-diff.md).
+- [Revisión de diffs de Python, Java y C++, o de un snapshot C++](docs/revision-diff.md).
 - [Evaluación aislada con Podman rootless](docs/aislamiento-evaluador-python.md).
 - [Evaluación, reparación, revisión y orquestación del benchmark](docs/funcionamiento.md).
 - [Orquestación de proyectos](docs/orquestacion-proyectos.md) y [preparación de tareas](docs/tareas-configurables.md).
