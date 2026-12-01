@@ -91,7 +91,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
                  "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
         return self.git(self.repo, "rev-parse", "HEAD").strip()
 
-    def configure_fake(self, help_text=HELP, *, findings=()):
+    def configure_fake(self, help_text=HELP, *, findings=(), capture_inputs=False):
         response = json.dumps({"resumen": "Fixture sin modelos.", "hallazgos": findings})
         self.fake.write_text(
             f"#!{sys.executable}\n"
@@ -107,7 +107,12 @@ class ReviewerConfigurationTests(unittest.TestCase):
             "for required in ('approval_policy=\"never\"','web_search=\"disabled\"','features.multi_agent=false'):\n"
             "    assert required in args\n"
             "assert '--ephemeral' in args and '--json' in args\n"
-            "sys.stdin.buffer.read()\n"
+            "prompt = sys.stdin.buffer.read()\n"
+            f"if {capture_inputs!r}:\n"
+            "    inputs = {'instrucciones': prompt.decode(),"
+            " 'materiales': json.loads(Path('materiales.json').read_bytes()),"
+            " 'esquema': json.loads(Path('respuesta.schema.json').read_bytes())}\n"
+            f"    Path({str(self.root / 'recibido.json')!r}).write_text(json.dumps(inputs))\n"
             "final = Path(args[args.index('--output-last-message')+1])\n"
             f"final.write_text({response!r})\n"
             f"for event in json.loads(Path({str(self.events)!r}).read_text()):\n"
@@ -143,16 +148,19 @@ class ReviewerConfigurationTests(unittest.TestCase):
         advanced = self.commit()
         return self.pr_preview(advanced, self.head, select_reviewer=select_reviewer)
 
-    def pr_command(self, branch_base, candidate, *, select_reviewer=False):
+    def pr_cli(self, branch_base, candidate):
         gh = self.bin / "gh"
         gh.write_text(f"#!/bin/sh\necho {branch_base}\necho {candidate}\n")
         gh.chmod(0o700)
-        args = ["--pr-url", "https://github.com/example/project/pull/7", "--file", "app.py",
-                "--criterion=--output debe preservar el registro"]
+        return self.cli + ["--pr-url", "https://github.com/example/project/pull/7"]
+
+    def pr_command(self, branch_base, candidate, *, select_reviewer=False):
+        args = self.pr_cli(branch_base, candidate)
+        args += ["--file", "app.py", "--criterion=--output debe preservar el registro"]
         if select_reviewer:
             args += ["--model", SELECTED["model"], "--provider", SELECTED["provider"],
                      "--reasoning-effort", SELECTED["reasoning_effort"]]
-        return self.cli + args
+        return args
 
     def pr_preview(self, branch_base, candidate, *, select_reviewer=False):
         command = self.pr_command(branch_base, candidate, select_reviewer=select_reviewer)
@@ -160,6 +168,94 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(saved["materiales"]["commit_base"], self.base)
         (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
         return saved, self.cli + ["--from-preview", str(self.root / "preview.json")]
+
+    def test_java_pr_lists_saves_and_reviews_reservas_offline(self):
+        manager = self.repo / "GestorReservas.java"
+        manager.write_text("class GestorReservas {}\n")
+        base = self.commit()
+        reserva = "record Reserva(String palco, String fecha) {}\n"
+        (self.repo / "Reserva.java").write_text(reserva)
+        manager.write_text("class GestorReservas {\n"
+                           "    private final java.util.List<Reserva> reservas = new java.util.ArrayList<>();\n"
+                           "    boolean reservar(Reserva reserva) {\n"
+                           "        return reservas.add(reserva);\n"
+                           "    }\n}\n")
+        head = self.commit()
+        pr = self.pr_cli(base, head)
+        listing = json.loads(subprocess.run(pr + ["--list-files"], check=True, capture_output=True).stdout)
+        self.assertEqual(listing["archivos"], [{"ruta": manager.name, "estado": "modificado"},
+                                              {"ruta": "Reserva.java", "estado": "añadido"}])
+
+        criterion = "Comprueba si se puede reservar dos veces el mismo palco para la misma fecha"
+        path = self.root / "vista.json"
+        subprocess.run(pr + ["--file", manager.name, "--file", "Reserva.java", "--criterion", criterion,
+                             "--save-preview", str(path)], check=True, capture_output=True)
+        saved = json.loads(path.read_bytes())
+        self.assertTrue(saved["instrucciones"].startswith("Revisa un cambio de Java ya escrito."))
+        self.assertEqual(saved["materiales"]["criterios"], [criterion])
+        modified, added = saved["materiales"]["archivos"]
+        self.assertEqual(modified["base"]["texto"], "class GestorReservas {}\n")
+        self.assertEqual(modified["candidato"]["texto"], manager.read_text())
+        self.assertIsNone(added["base"])
+        self.assertEqual(added["candidato"], {"blob": self.git(self.repo, "rev-parse", head + ":Reserva.java").strip(),
+                                            "sha256": digest(reserva.encode()), "texto": reserva})
+
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        replay = self.cli + ["--from-preview", str(path)]
+        reopened = json.loads(subprocess.run(replay, check=True, capture_output=True).stdout)
+        expected = {key: saved[key] for key in ("materiales", "instrucciones", "esquema")}
+        self.assertEqual({key: reopened[key] for key in expected}, expected)
+        self.assertEqual(self.calls_read(), [])
+        finding = {"archivo": manager.name, "lado": "candidato", "linea": 4, "evidencia": "reservas.add(reserva)",
+                   "impacto": "La lista admite dos reservas iguales.",
+                   "comprobacion": "Reservar el mismo palco y fecha dos veces."}
+        self.configure_fake(findings=[finding], capture_inputs=True)
+        output = self.root / "informe"
+        subprocess.run(replay + ["--invoke-model", "--output", str(output)], check=True, capture_output=True)
+        self.assertEqual(json.loads((self.root / "recibido.json").read_bytes()), expected)
+        result = json.loads((output / "resultado.json").read_bytes())
+        self.assertEqual(result["estado"], "informe_disponible")
+        self.assertEqual(result["respuesta"]["hallazgos"], [finding])
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_mixed_cpp_python_diff_checks_deleted_header_citations(self):
+        header = self.repo / "valor.hpp"
+        header.write_text("int valor();\n")
+        base = self.commit()
+        header.unlink()
+        (self.repo / "valor.cpp").write_text("int valor() { return 7; }\n")
+        (self.repo / "api.h").write_text("int valor();\n")
+        (self.repo / "app.py").write_text("value = 7\n")
+        head = self.commit()
+        criterion = ["--criterion", "Comprobar el valor"]
+        pr_header = self.pr_cli(base, head) + ["--file", "api.h", *criterion]
+        preview = json.loads(subprocess.run(pr_header, check=True, capture_output=True).stdout)
+        self.assertTrue(preview["instrucciones"].startswith("Revisa un cambio de C++ ya escrito."))
+
+        command = self.cli + ["--base", base, "--candidate", head, "--file", "valor.cpp",
+                              "--file", "app.py", "--file", header.name, *criterion]
+        preview = json.loads(subprocess.run(command, check=True, capture_output=True).stdout)
+        self.assertTrue(preview["instrucciones"].startswith("Revisa un cambio de C++ y Python ya escrito."))
+        added, modified, deleted = preview["materiales"]["archivos"]
+        self.assertIsNone(added["base"])
+        self.assertEqual(modified["candidato"]["texto"], "value = 7\n")
+        self.assertEqual(deleted["base"]["texto"], "int valor();\n")
+        self.assertIsNone(deleted["candidato"])
+
+        for side, expected_code in (("base", 0), ("candidato", 1)):
+            with self.subTest(side=side):
+                finding = {"archivo": header.name, "lado": side, "linea": 1, "evidencia": "int valor();",
+                           "impacto": "Se elimina la declaración.", "comprobacion": "Revisar sus usos."}
+                self.configure_fake(findings=[finding])
+                output = self.root / side
+                result = subprocess.run(command + ["--invoke-model", "--output", str(output)], capture_output=True)
+                self.assertEqual(result.returncode, expected_code, result.stderr)
+                report = json.loads((output / "resultado.json").read_bytes())
+                if side == "base":
+                    self.assertEqual(report["respuesta"]["hallazgos"], [finding])
+                else:
+                    self.assertIsNone(report["respuesta"])
+                    self.assertIn("valor.hpp no existe en el lado candidato", report["detalle"])
 
     def test_mixed_python_pr_replays_offline_and_reviews_only_present_sides(self):
         retired = self.repo / "retirado.py"

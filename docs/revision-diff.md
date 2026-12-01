@@ -1,4 +1,4 @@
-# Piloto: revisar un cambio propio de Python
+# Revisión estática de cambios en Python, Java y C++
 
 El [protocolo de evaluación con ocho diffs Python](evaluacion-review-diff.md)
 prepara casos congelados, vistas previas y puntuación con juicio humano. Su modo
@@ -71,12 +71,13 @@ ordenados por ruta, de cualquier tipo de archivo. Si los árboles coinciden,
 Un cambio del bit ejecutable cuenta como cambio de modo. Un traslado figura
 como baja de la ruta anterior y alta de la nueva. La consulta lee los
 metadatos de los árboles Git. Para revisar el contenido, elige después hasta
-tres rutas Python que cumplan las condiciones del piloto.
+tres rutas con extensión `.py`, `.java`, `.cpp`, `.h` o `.hpp`. Puedes mezclar
+lenguajes en la misma revisión. Las instrucciones nombran los de la selección.
 
 Con `gh` configurado para leer la PR, `pull_request` muestra el SHA de la rama base,
 el del candidato y su ancestro común. El diff compara ese ancestro con el candidato,
 incluso si la rama base ha avanzado. Repite `--file` y `--criterion` para ampliar
-la selección. Se aplican los límites del piloto Python. Tanto el listado como
+la selección. Tanto el listado como
 la vista previa requieren un historial completo. Si la copia es superficial, ejecuta
 manualmente `git fetch --unshallow` en ella y repite la consulta. Si faltan objetos
 locales, el diagnóstico indica el comando para traerlos.
@@ -123,6 +124,34 @@ Ambos comandos usan Git local y omiten la consulta a GitHub. El campo
 `--from-preview` ignora sus argumentos. Si falta un objeto o el contenido reconstruido
 difiere, la CLI se detiene antes de crear el registro. Los criterios y la selección
 del revisor proceden del JSON guardado: revísalos junto con el código.
+
+### Ejemplo Java con reservas de palcos
+
+Desde la raíz del orquestador, define `REPO` como la ruta al clon completo
+del proyecto Java y `PR_URL` como la URL de su PR. En este ejemplo la PR
+añade `Reserva.java` y modifica `GestorReservas.java`. Si están dentro de un
+paquete, usa en `--file` las rutas relativas que muestre el primer comando.
+Elige un nombre de vista que esté libre.
+
+```bash
+python3 -B review_diff.py --repo "$REPO" --pr-url "$PR_URL" --list-files
+python3 -B review_diff.py --repo "$REPO" --pr-url "$PR_URL" \
+  --file Reserva.java --file GestorReservas.java \
+  --criterion 'Comprueba si se puede reservar dos veces el mismo palco para la misma fecha' \
+  --save-preview vista-reservas.json
+python3 -B review_diff.py --repo "$REPO" --from-preview vista-reservas.json
+```
+
+El último comando reconstruye la vista con Git local. Para probar el
+recorrido completo en un repositorio temporal con `gh` y revisor simulados:
+
+```bash
+python3 -B -m unittest -v tests.test_reviewer_configuration.ReviewerConfigurationTests.test_java_pr_lists_saves_and_reviews_reservas_offline
+```
+
+El simulador comprueba qué materiales, instrucciones y esquema recibe, y
+devuelve un hallazgo con una cita prefijada que el controlador valida. La
+calidad del diagnóstico de un modelo requiere una evaluación aparte.
 
 ## Selección explícita y trazabilidad del revisor
 
@@ -211,7 +240,7 @@ enviadas sin evidencia de parámetros efectivos:
 
 `run_process()` e `invoke_reviewer()` admiten `timeout_diagnostics=False`.
 Solo `review_diff.py` lo activa para la ejecución principal del revisor,
-tanto en el modo Python como en snapshot. Las comprobaciones previas de la
+tanto en el modo diff como en snapshot. Las comprobaciones previas de la
 CLI y los demás flujos conservan el comportamiento anterior. El límite sigue
 siendo **180 s**, con la misma terminación del grupo de procesos y sin reintentos.
 
@@ -281,7 +310,7 @@ exacta no valida el impacto del hallazgo. Clasifica cada propuesta como
 Si no hay hallazgos, solo significa que el revisor no informó de ninguno.
 La herramienta no ejecuta ni acredita pruebas del cambio.
 
-Selecciona de uno a tres archivos Python UTF-8 añadidos, eliminados o
+Selecciona de uno a tres archivos UTF-8 de Python, Java o C++ añadidos, eliminados o
 modificados. Cada versión presente debe ser un archivo regular de hasta
 24 KiB. El límite de material combinado es de 160 KiB. La comparación usa
 rutas explícitas y commits identificados por su SHA completo. Si se mueve un
@@ -325,7 +354,7 @@ python3 -B review_diff.py \
 Los materiales contienen `modo: snapshot`, `commit_snapshot` y una sola
 versión completa por archivo bajo `snapshot`, con blob y SHA-256. La respuesta
 utiliza `lado: snapshot`; se validan las citas literales contra sus líneas,
-con los mismos límites de archivos, tamaño y hallazgos del piloto Python.
+con los mismos límites de archivos, tamaño y hallazgos que la revisión de diffs.
 Incluye explícitamente las cabeceras propias necesarias: no se recopilan
 dependencias, enunciados ni pruebas automáticamente.
 
