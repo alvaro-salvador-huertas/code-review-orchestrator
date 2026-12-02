@@ -157,6 +157,8 @@ calidad del diagnóstico de un modelo requiere una evaluación aparte.
 
 Para la misma PR Java, define `REPO` y `PR_URL` como en el ejemplo anterior.
 Desde la raíz del orquestador, usa un nombre nuevo para cada salida.
+En `propose` y `answer`, indica en `--save-proposal` la ruta física del
+directorio, sin enlaces simbólicos en sus componentes.
 
 ```bash
 python3 -B plan_pr_review.py propose --repo "$REPO" --pr-url "$PR_URL" \

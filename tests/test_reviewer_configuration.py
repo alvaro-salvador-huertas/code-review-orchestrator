@@ -288,6 +288,66 @@ class ReviewerConfigurationTests(unittest.TestCase):
         return [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "answer", "--repo", str(self.repo),
                 "--from-proposal", str(source), "--answer", answer, "--save-proposal", str(dest), "--invoke-planner"]
 
+    def test_save_proposal_rejects_linked_parents_before_external_calls(self):
+        propose, _, question, _ = self.planning_commands(self.base, self.head, "Revisa el cálculo.")
+        self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": "¿Qué valor?"})
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        plan = {"archivos": ["app.py"], "criterios": ["Comprueba el contador."], "pregunta": None}
+        self.configure_fake(plan=plan)
+        physical = self.root / "fisico"
+        (physical / "subdir").mkdir(parents=True)
+        alias = self.root / "alias"
+        alias.symlink_to(physical, target_is_directory=True)
+        gh = self.bin / "gh"
+        gh.write_text(gh.read_text().replace("#!/bin/sh\n", '#!/bin/sh\ntouch "$0.called"\n'))
+        gh_called = self.bin / "gh.called"
+
+        for action, relative in (("answer", Path("alias/plan.json")),
+                                 ("propose", Path("alias/subdir/plan.json")),
+                                 ("propose", Path("alias/../otro-plan.json"))):
+            with self.subTest(action=action, destination=relative):
+                command = (self.answer_command(question, "El contador.", relative) if action == "answer"
+                           else [*propose[:-1], str(relative), "--invoke-planner"])
+                calls = self.calls_read()
+                result = subprocess.run(command, cwd=self.root, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(self.calls_read(), calls)
+                self.assertFalse(gh_called.exists())
+                self.assertFalse(os.path.lexists(self.root / relative))
+                self.assertFalse(os.path.lexists(physical / relative.relative_to("alias")))
+                self.assertIn(str(alias), result.stderr.decode())
+                self.assertIn("directorio físico", result.stderr.decode())
+
+    def test_answer_physical_destination_reopens_and_preserves_occupied_names(self):
+        propose, prepare, question, preview = self.planning_commands(self.base, self.head, "Revisa el cálculo.")
+        self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": "¿Qué valor?"})
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        plan = {"archivos": ["app.py"], "criterios": ["Comprueba el contador."], "pregunta": None}
+        self.configure_fake(plan=plan)
+        directory = self.root / "fisico"
+        directory.mkdir()
+        destination = directory / "plan.json"
+        answer = self.answer_command(question, "El contador.", destination)
+        destination.symlink_to("ausente.json")
+        calls = self.calls_read()
+        self.assertEqual(subprocess.run(answer, capture_output=True).returncode, 2)
+        self.assertEqual(destination.readlink(), Path("ausente.json"))
+        self.assertFalse((directory / "ausente.json").exists())
+        self.assertEqual(self.calls_read(), calls)
+        destination.unlink()
+        subprocess.run(answer, check=True, capture_output=True)
+        saved = destination.read_bytes()
+        self.assertEqual(json.loads(saved)["plan"], plan)
+        calls = self.calls_read()
+        self.assertEqual(subprocess.run(answer, capture_output=True).returncode, 2)
+        self.assertEqual(destination.read_bytes(), saved)
+        prepare[prepare.index("--from-proposal") + 1] = str(destination)
+        subprocess.run(prepare, check=True, capture_output=True)
+        self.assertEqual(json.loads(preview.read_bytes())["materiales"]["criterios"], plan["criterios"])
+        self.assertEqual(self.calls_read(), calls)
+        self.assertFalse((self.bin / "gh.called").exists())
+
     def test_answer_selects_component_offline_against_inspected_commits(self):
         mail = self.repo / "correo.py"
         mail.write_text("límite = 1\n")

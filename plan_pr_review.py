@@ -148,6 +148,9 @@ def prepare_preview(repo, source):
 
 
 def check_proposal_destination(dest):
+    # Mantener los componentes originales, incluso un enlace seguido de "..".
+    for parent in reversed(dest.absolute().parents):
+        require(not parent.is_symlink(), f"{parent} es un enlace simbólico. Indica el directorio físico.")
     require(dest.parent.is_dir() and os.access(dest.parent, os.W_OK | os.X_OK),
             f"Se requiere un directorio con permiso de escritura: {dest.parent}")
     try:
