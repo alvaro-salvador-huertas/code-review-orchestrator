@@ -180,9 +180,7 @@ El controlador incorpora a `pull_request` la URL y los tres SHA obtenidos.
 Conserva esos metadatos. Puedes editar `plan.archivos` (de una a tres rutas
 del diff) y `plan.criterios` (de uno a cinco textos). Por ejemplo, concreta
 el criterio como «Comprueba que rechazar una reserva duplicada conserva la
-reserva original». Si `plan.pregunta` contiene una pregunta, lee qué falta,
-incorpora tu respuesta a `--request` y repite `propose` con un nombre de salida
-nuevo. Esa nueva llamada requiere su propia autorización.
+reserva original». Para un plan con archivos y criterios, prepara e inspecciona la vista.
 
 ```bash
 "${EDITOR:-vi}" propuesta.json
@@ -191,11 +189,44 @@ python3 -B plan_pr_review.py preview --repo "$REPO" \
 python3 -B review_diff.py --repo "$REPO" --from-preview vista-planificada.json
 ```
 
-Los dos últimos comandos usan Git local y los SHA de la propuesta, incluso si
-ha avanzado la PR. Inspecciona los archivos completos, los criterios y las
-instrucciones de la vista. **Solo si autorizas una revisión del código**,
-añade `--invoke-model --output revision-reservas` al último comando con un
-directorio de salida nuevo.
+### Responder a una pregunta guardada
+
+Si `propose` guardó una pregunta en `pregunta.json`, lee `plan.pregunta`.
+Por ejemplo, si pregunta en qué sentido del intercambio cambia la unidad de
+un plano, puedes responder desde el mismo clon.
+
+```bash
+python3 -B plan_pr_review.py answer --repo "$REPO" \
+  --from-proposal pregunta.json \
+  --answer 'Al exportar. La otra aplicación abre el plano con una unidad distinta.' \
+  --invoke-planner --save-proposal propuesta-aclarada.json
+cat propuesta-aclarada.json
+```
+
+Cada `answer` autoriza una sola llamada. El planificador recibe la petición
+original, las parejas de pregunta y respuesta en orden y el inventario elegible
+reconstruido con Git local. Las preguntas nuevas (v2) guardan ese contexto.
+Para una pregunta antigua (v1), añade `--request 'Petición original completa'`
+al comando anterior. Las peticiones y respuestas del usuario admiten hasta
+16 000 caracteres cada una. La propuesta JSON, incluido el contexto acumulado,
+debe caber en 32 KiB.
+
+Si hay otra pregunta, puedes contestarla con otro `answer` indicando
+`propuesta-aclarada.json` como entrada y un nombre de salida nuevo. Si ya hay
+un plan, inspecciona sus archivos y criterios, edítalos si lo necesitas y
+prepara su vista.
+
+```bash
+python3 -B plan_pr_review.py preview --repo "$REPO" \
+  --from-proposal propuesta-aclarada.json --save-preview vista.json
+python3 -B review_diff.py --repo "$REPO" --from-preview vista.json
+```
+
+`answer` y `preview` usan los SHA guardados aunque avance la PR y funcionan
+con `gh` deshabilitado. Los planes v1 también se pueden abrir con `preview`.
+Inspecciona los archivos completos, los criterios y las instrucciones de la vista.
+**Solo si autorizas una revisión del código**, añade `--invoke-model --output
+revision-reservas` al último comando con un directorio de salida nuevo.
 
 ## Selección explícita y trazabilidad del revisor
 
