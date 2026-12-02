@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 from case_evidence import digest, snapshot_tree
 import evaluate_review_diff as evaluation
+import plan_pr_review
 import review_case
 import review_diff
 import reviewer_configuration as configuration
@@ -281,6 +282,210 @@ class ReviewerConfigurationTests(unittest.TestCase):
         expected = {key: view[key] for key in ("estado", "materiales", "instrucciones", "esquema")}
         self.assertEqual(json.loads(result.stdout), expected)
         self.assertEqual(self.calls_read(), calls)
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def answer_command(self, source, answer, dest):
+        return [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "answer", "--repo", str(self.repo),
+                "--from-proposal", str(source), "--answer", answer, "--save-proposal", str(dest), "--invoke-planner"]
+
+    def test_save_proposal_rejects_linked_parents_before_external_calls(self):
+        propose, _, question, _ = self.planning_commands(self.base, self.head, "Revisa el cálculo.")
+        self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": "¿Qué valor?"})
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        plan = {"archivos": ["app.py"], "criterios": ["Comprueba el contador."], "pregunta": None}
+        self.configure_fake(plan=plan)
+        physical = self.root / "fisico"
+        (physical / "subdir").mkdir(parents=True)
+        alias = self.root / "alias"
+        alias.symlink_to(physical, target_is_directory=True)
+        gh = self.bin / "gh"
+        gh.write_text(gh.read_text().replace("#!/bin/sh\n", '#!/bin/sh\ntouch "$0.called"\n'))
+        gh_called = self.bin / "gh.called"
+
+        for action, relative in (("answer", Path("alias/plan.json")),
+                                 ("propose", Path("alias/subdir/plan.json")),
+                                 ("propose", Path("alias/../otro-plan.json"))):
+            with self.subTest(action=action, destination=relative):
+                command = (self.answer_command(question, "El contador.", relative) if action == "answer"
+                           else [*propose[:-1], str(relative), "--invoke-planner"])
+                calls = self.calls_read()
+                result = subprocess.run(command, cwd=self.root, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(self.calls_read(), calls)
+                self.assertFalse(gh_called.exists())
+                self.assertFalse(os.path.lexists(self.root / relative))
+                self.assertFalse(os.path.lexists(physical / relative.relative_to("alias")))
+                self.assertIn(str(alias), result.stderr.decode())
+                self.assertIn("directorio físico", result.stderr.decode())
+
+    def test_answer_physical_destination_reopens_and_preserves_occupied_names(self):
+        propose, prepare, question, preview = self.planning_commands(self.base, self.head, "Revisa el cálculo.")
+        self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": "¿Qué valor?"})
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        plan = {"archivos": ["app.py"], "criterios": ["Comprueba el contador."], "pregunta": None}
+        self.configure_fake(plan=plan)
+        directory = self.root / "fisico"
+        directory.mkdir()
+        destination = directory / "plan.json"
+        answer = self.answer_command(question, "El contador.", destination)
+        destination.symlink_to("ausente.json")
+        calls = self.calls_read()
+        self.assertEqual(subprocess.run(answer, capture_output=True).returncode, 2)
+        self.assertEqual(destination.readlink(), Path("ausente.json"))
+        self.assertFalse((directory / "ausente.json").exists())
+        self.assertEqual(self.calls_read(), calls)
+        destination.unlink()
+        subprocess.run(answer, check=True, capture_output=True)
+        saved = destination.read_bytes()
+        self.assertEqual(json.loads(saved)["plan"], plan)
+        calls = self.calls_read()
+        self.assertEqual(subprocess.run(answer, capture_output=True).returncode, 2)
+        self.assertEqual(destination.read_bytes(), saved)
+        prepare[prepare.index("--from-proposal") + 1] = str(destination)
+        subprocess.run(prepare, check=True, capture_output=True)
+        self.assertEqual(json.loads(preview.read_bytes())["materiales"]["criterios"], plan["criterios"])
+        self.assertEqual(self.calls_read(), calls)
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_answer_selects_component_offline_against_inspected_commits(self):
+        mail = self.repo / "correo.py"
+        mail.write_text("límite = 1\n")
+        ancestor = self.commit()
+        original = "límite = 3\n"
+        mail.write_text(original)
+        (self.repo / "sms.py").write_text("límite = 2\n")
+        head = self.commit()
+        self.git(self.repo, "checkout", "-qb", "base-adelantada", ancestor)
+        (self.repo / "solo_base.py").write_text("privado = True\n")
+        branch_base = self.commit()
+        request = "Comprueba que al reintentar un envío no se entreguen dos avisos."
+        question = "¿El aviso llega por correo o por SMS?"
+        reply = "Por correo, después de un fallo temporal."
+        propose, _, source, preview = self.planning_commands(branch_base, head, request)
+        self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": question})
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        before = source.read_bytes()
+        pinned = {"url": "https://github.com/example/project/pull/7", "base_rama": branch_base,
+                  "ancestro_comun": ancestor, "candidato": head}
+        self.assertEqual(json.loads(before)["pull_request"], pinned)
+        self.git(self.repo, "checkout", "-q", "--detach", head)
+        mail.write_text("límite = 8\n")
+        (self.repo / "posterior.py").write_text("nuevo = True\n")
+        self.pr_cli(branch_base, self.commit())
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        selected = {"archivos": ["correo.py"], "criterios": ["Comprobar que el reintento no duplica el correo."],
+                    "pregunta": None}
+        self.configure_fake(plan=selected)
+        destination = self.root / "aclarada.json"
+        subprocess.run(self.answer_command(source, reply, destination), check=True, capture_output=True)
+        received = json.loads((self.root / "planificador.json").read_bytes())
+        self.assertEqual(received["ficheros"], ["respuesta.schema.json"])
+        self.assertEqual(received["prompt"], {
+            "instrucciones": plan_pr_review.ANSWER_INSTRUCTIONS, "peticion": request,
+            "aclaraciones": [{"pregunta": question, "respuesta": reply}],
+            "archivos": [{"ruta": "correo.py", "estado": "modificado"}, {"ruta": "sms.py", "estado": "añadido"}],
+        })
+        self.assertEqual(json.loads(destination.read_bytes()), {"version": 1, "pull_request": pinned, "plan": selected})
+        subprocess.run([sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "preview", "--repo", str(self.repo),
+                        "--from-proposal", str(destination), "--save-preview", str(preview)],
+                       check=True, capture_output=True)
+        view = json.loads(preview.read_bytes())
+        self.assertEqual(view["pull_request"], pinned)
+        materials = view["materiales"]
+        self.assertEqual((materials["commit_base"], materials["commit_candidato"]), (ancestor, head))
+        self.assertEqual(materials["criterios"], selected["criterios"])
+        entry, = materials["archivos"]
+        self.assertEqual((entry["archivo"], entry["base"]["texto"], entry["candidato"]["texto"]),
+                         ("correo.py", "límite = 1\n", original))
+        self.assertEqual(source.read_bytes(), before)
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 2)
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_answer_v1_and_follow_up_keep_original_request_and_each_turn(self):
+        source = self.root / "pregunta-v1.json"
+        first, second = "¿Qué valor?", "¿Qué ocurre con cero?"
+        pr = {"url": "https://github.com/example/project/pull/7", "base_rama": self.base,
+              "ancestro_comun": self.base, "candidato": self.head}
+        legacy = review_diff.json_bytes({"version": 1, "pull_request": pr,
+                                         "plan": {"archivos": [], "criterios": [], "pregunta": first}})
+        source.write_bytes(legacy)
+        request, reply = "Comprueba los valores admitidos.", "El contador."
+        following = self.root / "otra-pregunta.json"
+        command = self.answer_command(source, reply, following)
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        (self.bin / "gh").chmod(0o700)
+        missing = subprocess.run(command, capture_output=True)
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn(b"--request", missing.stderr)
+        self.assertEqual(self.calls_read(), [])
+        self.assertFalse(following.exists())
+        self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": second})
+        subprocess.run(command + ["--request", request], check=True, capture_output=True)
+        first_turn = {"pregunta": first, "respuesta": reply}
+        pending = following.read_bytes()
+        doc = json.loads(pending)
+        self.assertEqual((doc["version"], doc["pull_request"], doc["peticion"], doc["aclaraciones"],
+                          doc["plan"]["pregunta"]), (2, pr, request, [first_turn], second))
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 1)
+        self.configure_fake(plan={"archivos": ["app.py"], "criterios": ["Aceptar el cero."], "pregunta": None})
+        final = self.root / "plan.json"
+        subprocess.run(self.answer_command(following, "Se admite.", final), check=True, capture_output=True)
+        prompt = json.loads((self.root / "planificador.json").read_bytes())["prompt"]
+        self.assertEqual(prompt["peticion"], request)
+        self.assertEqual(prompt["aclaraciones"], [first_turn, {"pregunta": second, "respuesta": "Se admite."}])
+        self.assertEqual(json.loads(final.read_bytes())["pull_request"], pr)
+        self.assertEqual(source.read_bytes(), legacy)
+        self.assertEqual(following.read_bytes(), pending)
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 2)
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_answer_refusals_preserve_files_and_invocation_budget(self):
+        self.pr_cli(self.base, self.head)
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        src, dest = self.root / "pregunta.json", self.root / "destino.json"
+        pending = {"version": 2, "peticion": "Revisa el cálculo.", "aclaraciones": [],
+                   "pull_request": {"url": "https://github.com/example/project/pull/7", "base_rama": self.base,
+                                    "ancestro_comun": self.base, "candidato": self.head},
+                   "plan": {"archivos": [], "criterios": [], "pregunta": "¿Qué valor?"}}
+        closed = {"archivos": ["app.py"], "criterios": ["Comprueba el contador."], "pregunta": None}
+        for name, edits, reply, suffix, diagnostic in (
+            ("sin autorización", {}, "El contador.", [], "--invoke-planner"),
+            ("plan cerrado", {"plan": closed}, "El contador.", ["--invoke-planner"], "plan cerrado"),
+            ("respuesta vacía", {}, "   ", ["--invoke-planner"], "--answer"),
+            ("respuesta excesiva", {}, "x" * 16001, ["--invoke-planner"], "--answer"),
+            ("otra petición", {}, "El contador.", ["--invoke-planner", "--request", "Otra"], "--request"),
+            ("historial inválido", {"pull_request": dict(pending["pull_request"], ancestro_comun=self.head)},
+             "El contador.", ["--invoke-planner"], "ancestro"),
+            ("contexto inválido", {"aclaraciones": [{}]}, "El contador.", ["--invoke-planner"], "Aclaración"),
+        ):
+            with self.subTest(name):
+                before = review_diff.json_bytes(dict(pending, **edits))
+                src.write_bytes(before)
+                cmd = self.answer_command(src, reply, dest)[:-1] + suffix
+                result = subprocess.run(cmd, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(diagnostic, result.stderr.decode())
+                self.assertEqual(src.read_bytes(), before)
+                self.assertFalse(dest.exists())
+                self.assertEqual(self.calls_read(), [])
+
+        before = review_diff.json_bytes(pending)
+        src.write_bytes(before)
+        dest.write_bytes(b"ocupado")
+        cmd = self.answer_command(src, "El contador.", dest)
+        result = subprocess.run(cmd, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(dest.read_bytes(), b"ocupado")
+        self.assertEqual(self.calls_read(), [])
+        dest.unlink()
+        self.configure_fake(plan=dict(closed, archivos=["inventado.py"]))
+        invalid = subprocess.run(cmd, capture_output=True)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn(b"inventado.py", invalid.stderr)
+        self.assertEqual(src.read_bytes(), before)
+        self.assertFalse(dest.exists())
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 1)
         self.assertFalse((self.bin / "gh.called").exists())
 
     def test_planning_requires_authorization_and_eligible_changes(self):
