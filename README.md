@@ -10,8 +10,13 @@ planificador de borradores y herramientas para consultar registros. Trabaja con
 copias y conserva candidatos, informes y fallos. La incorporación al producto
 requiere autorización humana; superar el flujo no aplica el cambio automáticamente.
 
-La última release publicada es **[v1.4.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.4.0)**.
-Consulta las [notas de v1.4.0](docs/notas-v1.4.0.md). La [release v1.3.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.3.0)
+La última versión estable es **[v1.5.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.5.0)**.
+Describe en castellano qué quieres revisar en una PR. Puedes responder a una aclaración,
+inspeccionar los archivos y criterios propuestos y preparar una vista local sobre los mismos
+commits antes de autorizar la revisión. Sigue el ejemplo de las [notas de v1.5.0](docs/notas-v1.5.0.md).
+
+La [release v1.4.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.4.0)
+incorporó la [repetición desde una vista guardada](docs/notas-v1.4.0.md). La [release v1.3.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.3.0)
 y sus [notas](docs/notas-v1.3.0.md) documentan la revisión de PR con SHA fijados.
 Para [v1.2.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.2.0)
 se conservan las [notas](docs/notas-v1.2.0.md) y el [procedimiento de publicación](docs/publicacion-v1.2.0.md).
