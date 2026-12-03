@@ -508,6 +508,119 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(self.calls_read(), [])
         self.assertFalse(proposal.exists())
 
+    def test_local_plans_use_both_tips_and_keep_them_across_clarification(self):
+        stock = self.repo / "stock.py"
+        stock.write_text("stock += cantidad\n")
+        ancestor = self.commit()
+        self.git(self.repo, "checkout", "-qb", "base-stock")
+        stock.write_text("stock += 1\n")
+        base = self.commit()
+        self.git(self.repo, "checkout", "-qb", "tema-stock", ancestor)
+        (self.repo / "notas.txt").write_text("Cambio solo en la candidata\n")
+        candidate = self.commit()
+        self.assertEqual(self.git(self.repo, "merge-base", base, candidate).strip(), ancestor)
+        gh = self.bin / "gh"
+        gh.write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        gh.chmod(0o700)
+
+        request = "Revisa si al cancelar un pedido se recupera el stock."
+        criterion = "Al cancelar, devuelve todas las unidades del pedido."
+        selected = {"archivos": ["stock.py"], "criterios": [criterion], "pregunta": None}
+        question, answer = "¿Cuántas unidades se recuperan?", "Todas las unidades."
+        pending = {"archivos": [], "criterios": [], "pregunta": question}
+        pinned = {"base": base, "candidato": candidate}
+        planner = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py")]
+        repo = ["--repo", str(self.repo)]
+        propose = planner + ["propose", *repo, "--base", "base-stock", "--candidate", "tema-stock",
+                             "--request", request, "--invoke-planner", "--save-proposal"]
+        prompt = {"instrucciones": plan_pr_review.INSTRUCTIONS, "peticion": request,
+                  "archivos": [{"ruta": "stock.py", "estado": "modificado"}]}
+        manual = self.cli + ["--base", base, "--candidate", candidate, "--file", "stock.py", "--criterion", criterion]
+        inspected = subprocess.check_output(manual)
+        manual_path = self.root / "manual.json"
+        subprocess.run(manual + ["--save-preview", str(manual_path)], check=True, capture_output=True)
+
+        for reply, name in ((selected, "directa"), (pending, "pregunta")):
+            proposal = self.root / f"{name}.json"
+            self.configure_fake(plan=reply)
+            subprocess.run(propose + [str(proposal)], check=True, capture_output=True)
+            self.assertEqual(json.loads((self.root / "planificador.json").read_bytes())["prompt"], prompt)
+            self.assertEqual(json.loads(proposal.read_bytes())["diff_local"], pinned)
+            if reply == pending:
+                self.git(self.repo, "checkout", "--detach", "-q", ancestor)
+                self.git(self.repo, "branch", "-f", "base-stock", candidate)
+                self.git(self.repo, "branch", "-f", "tema-stock", ancestor)
+                self.configure_fake(plan=selected)
+                closed = self.root / "contestada.json"
+                subprocess.run(self.answer_command(proposal, answer, closed), check=True, capture_output=True)
+                received = json.loads((self.root / "planificador.json").read_bytes())
+                self.assertEqual(received["prompt"], {**prompt, "instrucciones": plan_pr_review.ANSWER_INSTRUCTIONS,
+                                                      "aclaraciones": [{"pregunta": question, "respuesta": answer}]})
+                proposal = closed
+
+            self.assertEqual(json.loads(proposal.read_bytes()), {"version": 1, "diff_local": pinned, "plan": selected})
+            view = self.root / f"vista-{name}.json"
+            subprocess.run(planner + ["preview", *repo, "--from-proposal", str(proposal), "--save-preview", str(view)],
+                           check=True, capture_output=True)
+            self.assertEqual(view.read_bytes(), manual_path.read_bytes())
+            replay = subprocess.check_output(self.cli + ["--from-preview", str(view)])
+            self.assertEqual(replay, inspected)
+            materials = json.loads(replay)["materiales"]
+            self.assertEqual((materials["commit_base"], materials["commit_candidato"], materials["criterios"]),
+                             (base, candidate, [criterion]))
+            entry, = materials["archivos"]
+            self.assertEqual((entry["base"]["texto"], entry["candidato"]["texto"]), ("stock += 1\n", "stock += cantidad\n"))
+        self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 3)
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_invalid_planning_sources_stop_before_external_calls(self):
+        (self.repo / "notas.md").write_text("Sin cambios revisables\n")
+        notes = self.commit()
+        url = self.pr_cli(self.head, notes)[-1]
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        proposal = self.root / "propuesta.json"
+        command = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "propose", "--repo", str(self.repo),
+                   "--request", "Comprueba el stock.", "--save-proposal", str(proposal)]
+        for options, diagnostic in (
+            ([], "--pr-url"), (["--base", self.base], "--candidate"), (["--candidate", self.head], "--base"),
+            (["--pr-url", url, "--candidate", self.head], "--candidate"),
+            (["--pr-url", url, "--base", self.base, "--candidate", self.head], "--pr-url"),
+            (["--base", self.head, "--candidate", notes], "no contiene archivos compatibles"),
+            (["--base", self.base, "--candidate", "0" * len(self.head)], "commit local disponible"),
+        ):
+            with self.subTest(options=options):
+                result = subprocess.run(command + ["--invoke-planner", *options], capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(diagnostic, result.stderr.decode())
+                self.assertFalse(proposal.exists())
+        unauthorized = subprocess.run(command + ["--base", self.base, "--candidate", self.head], capture_output=True)
+        self.assertEqual(unauthorized.returncode, 2)
+        self.assertIn(b"--invoke-planner", unauthorized.stderr)
+        self.assertFalse(proposal.exists())
+        self.assertEqual(self.calls_read(), [])
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_local_proposal_requires_one_pinned_origin_and_a_changed_file(self):
+        source, view = self.root / "propuesta.json", self.root / "vista.json"
+        preview = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "preview", "--repo", str(self.repo),
+                   "--from-proposal", str(source), "--save-preview", str(view)]
+        local = {"base": self.base, "candidato": self.head}
+        plan = {"archivos": ["app.py"], "criterios": ["Comprueba el valor."], "pregunta": None}
+        pr = {"url": "https://github.com/example/project/pull/7", "base_rama": self.base,
+              "ancestro_comun": self.base, "candidato": self.head}
+        for origin, selection in (
+            ({}, plan), ({"diff_local": local, "pull_request": pr}, plan),
+            ({"diff_local": dict(local, base="main")}, plan),
+            ({"diff_local": dict(local, candidato="0" * len(self.head))}, plan),
+            ({"diff_local": local}, dict(plan, archivos=["inventado.py"])),
+        ):
+            with self.subTest(origin=origin, selection=selection):
+                source.write_text(json.dumps({"version": 1, **origin, "plan": selection}))
+                result = subprocess.run(preview, env={**os.environ, "PATH": str(self.root)}, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse(view.exists())
+        self.assertEqual(self.calls_read(), [])
+
     def test_planner_skips_file_replaced_by_directory_before_invocation(self):
         path = self.repo / "app.py"
         path.unlink()

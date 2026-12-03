@@ -313,7 +313,7 @@ def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
         sizes = git(repo, environment, "cat-file", "--batch-check=%(objectsize)",
                     input_bytes=b"\n".join(oids) + b"\n").splitlines()
         if not all(size.isdigit() for size in sizes):
-            raise GitQueryError("No se pudo consultar el tamaño de un blob de la PR")
+            raise GitQueryError("No se pudo consultar el tamaño de un blob del diff")
         allowed = {oid for oid, size in zip(oids, sizes, strict=True) if int(size) <= MAX_FILE}
         files = [entry for entry in files if allowed.issuperset(blobs_by_path[entry["ruta"]])]
     return sorted(files, key=lambda entry: entry["ruta"])
@@ -475,6 +475,12 @@ def preview_document(materials):
             "instrucciones": review_prompt(materials), "esquema": response_schema(materials)}
 
 
+def local_preview_document(materials):
+    return {**preview_document(materials), "diff_local": {
+        "base": materials["commit_base"], "candidato": materials["commit_candidato"],
+        "archivos": [entry["archivo"] for entry in materials["archivos"]], "criterios": materials["criterios"]}}
+
+
 def validate_pr_metadata(pr):
     require(isinstance(pr, dict) and isinstance(pr.get("url"), str)
             and all(isinstance(pr.get(k), str) and OID.fullmatch(pr[k])
@@ -606,14 +612,12 @@ def main(argv=None):
                 base, candidate = pin_local_diff(repo, base, candidate)
             materials = prepare(repo, base, candidate, args.file, args.criterion)
         if not args.invoke_model:
-            preview = preview_document(materials)
+            preview = (local_preview_document(materials) if args.base is not None and args.save_preview is not None
+                       else preview_document(materials))
             reviewer_options = reviewer_config.invocation_options(selected)
             if args.pr_url is not None:
                 preview["pull_request"] = pr
                 preview["comando_vista_previa"] = preview_command(repo, pr, args.file, args.criterion, reviewer_options)
-            elif args.save_preview is not None:
-                preview["diff_local"] = {"base": base, "candidato": candidate,
-                                         "archivos": args.file, "criterios": materials["criterios"]}
             if reviewer_options:
                 preview["seleccion_revisor"] = reviewer_config.frozen_document(selected)
             content = json_bytes(preview)
