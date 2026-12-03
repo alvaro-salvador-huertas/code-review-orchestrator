@@ -58,6 +58,29 @@ Un código 0 en este modo significa informe disponible, incluso si contiene
 hallazgos; no equivale a aprobación. Un 1 indica fallo de revisión, un 2 indica
 entrada u operación inválida y un 130 indica interrupción del revisor.
 
+### Guardar y reabrir el diff local
+
+En la misma terminal, guarda y reabre la selección de `booking_batch.py` del ejemplo anterior.
+
+```bash
+python3 -B review_diff.py "${revision[@]}" --save-preview vista-local.json
+python3 -B review_diff.py --repo . --from-preview vista-local.json
+```
+
+Al guardar, `--base` y `--candidate` admiten tanto SHA completos como nombres
+de ramas locales. El primer comando crea un archivo nuevo y deja stdout vacío.
+En el JSON, `diff_local.base` y `diff_local.candidato` fijan los SHA de los
+dos commits cuyos árboles se comparan directamente. `diff_local` también
+registra los archivos y criterios elegidos. Una vista de PR se identifica por
+`pull_request`, que también conserva la URL y el ancestro común.
+
+El segundo comando usa los objetos de Git local para reconstruir los
+materiales y cotejarlos con la vista, junto con las instrucciones y el esquema.
+Puedes mover las ramas entre ambos pasos. Después de inspeccionar la vista,
+puedes autorizar la revisión añadiendo `--invoke-model --output revision-local`
+al segundo comando. El directorio debe ser nuevo y se usarán las opciones de
+revisor guardadas.
+
 ## Vista previa de una pull request de GitHub
 
 Desde la raíz del orquestador, lista primero las rutas cambiadas en la PR #42.

@@ -161,14 +161,11 @@ def source_diff(path, before, after):
 
 
 def prepare(repo, base, candidate, files, criteria):
-    require(OID.fullmatch(base) and OID.fullmatch(candidate) and base != candidate,
-            "Indica dos SHA completos y distintos de commits locales")
+    require(base != candidate, "Indica dos commits locales distintos")
     validate_selection(files, criteria, DIFF_LANGUAGES, DIFF_PATH_MESSAGE)
     selected = []
     with local_git_environment() as environment:
-        for commit in (base, candidate):
-            require(git(repo, environment, "cat-file", "-t", commit) == b"commit\n",
-                    "Se requieren commits, no etiquetas ni otros objetos")
+        check_local_commits(repo, environment, (base, candidate))
         for path in files:
             before = source_at(repo, environment, base, path)
             after = source_at(repo, environment, candidate, path)
@@ -256,14 +253,28 @@ def list_pr_files(repo, url):
         return {**pr, "archivos": changed_files(repo, environment, pr["ancestro_comun"], pr["candidato"])}
 
 
-def list_local_files(repo, base, candidate):
-    commits = (base, candidate)
+def check_local_commits(repo, environment, commits):
     require(all(OID.fullmatch(commit) for commit in commits), "Indica los SHA completos de los dos commits locales")
+    objects = git(repo, environment, "cat-file", "--batch-check=%(objectname) %(objecttype)",
+                  input_bytes=("\n".join(commits) + "\n").encode("ascii"))
+    for commit, info in zip(commits, objects.decode("ascii").splitlines(), strict=True):
+        require(info == f"{commit} commit", f"{commit} debe ser el SHA completo de un commit local disponible")
+
+
+def pin_local_diff(repo, base, candidate):
     with local_git_environment() as environment:
-        objects = git(repo, environment, "cat-file", "--batch-check=%(objectname) %(objecttype)",
-                      input_bytes=f"{base}\n{candidate}\n".encode("ascii"))
-        for commit, info in zip(commits, objects.decode("ascii").splitlines(), strict=True):
-            require(info == f"{commit} commit", f"{commit} debe ser el SHA completo de un commit local disponible")
+        commits = []
+        for ref in (base, candidate):
+            if not OID.fullmatch(ref):
+                branch = ref.removeprefix("refs/heads/")
+                ref = git(repo, environment, "show-ref", "--verify", "--hash", f"refs/heads/{branch}").decode().strip()
+            commits.append(ref)
+        return commits
+
+
+def list_local_files(repo, base, candidate):
+    with local_git_environment() as environment:
+        check_local_commits(repo, environment, (base, candidate))
         return {"base": base, "candidato": candidate,
                 "archivos": changed_files(repo, environment, base, candidate)}
 
@@ -482,9 +493,20 @@ def check_pinned_history(repo, environment, pr):
 def from_preview(repo, path):
     saved = parse_json(path.read_bytes())
     require(isinstance(saved, dict) and saved.get("estado") == "vista_previa_sin_modelo",
-            "Se requiere una vista previa de PR generada con --pr-url")
-    pr = saved.get("pull_request")
-    validate_pr_metadata(pr)
+            "Se requiere una vista previa de diff")
+    require(("diff_local" in saved) != ("pull_request" in saved),
+            "La vista debe indicar un único origen: diff_local o pull_request")
+    if "pull_request" in saved:
+        pr = saved["pull_request"]
+        validate_pr_metadata(pr)
+        with local_git_environment() as environment:
+            check_pinned_history(repo, environment, pr)
+        base, candidate = pr["ancestro_comun"], pr["candidato"]
+    else:
+        local = saved["diff_local"]
+        require(isinstance(local, dict) and isinstance(local.get("base"), str)
+                and isinstance(local.get("candidato"), str), "Metadatos de diff_local inválidos")
+        base, candidate = local["base"], local["candidato"]
     stored = saved.get("materiales")
     require(isinstance(stored, dict) and isinstance(stored.get("archivos"), list)
             and all(isinstance(f, dict) and isinstance(f.get("archivo"), str) for f in stored["archivos"])
@@ -492,10 +514,11 @@ def from_preview(repo, path):
             "Selección de archivos o criterios inválida en materiales")
     selected = (reviewer_config.validate_frozen(saved["seleccion_revisor"])
                 if "seleccion_revisor" in saved else reviewer_config.selection())
-    with local_git_environment() as environment:
-        check_pinned_history(repo, environment, pr)
     files = [f["archivo"] for f in stored["archivos"]]
-    materials = prepare(repo, pr["ancestro_comun"], pr["candidato"], files, stored["criterios"])
+    if "diff_local" in saved:
+        require(local.get("archivos") == files and local.get("criterios") == stored["criterios"],
+                "La selección de diff_local no coincide con los materiales")
+    materials = prepare(repo, base, candidate, files, stored["criterios"])
     for field, expected in preview_document(materials).items():
         # Comparar tipos JSON (false y 0 son distintos) sin depender del orden de las claves.
         require(json.dumps(saved.get(field), sort_keys=True) == json.dumps(expected, sort_keys=True),
@@ -508,12 +531,12 @@ def main(argv=None):
         description=__doc__, epilog="Para planificar una revisión desde una petición, usa plan_pr_review.py --help.")
     parser.add_argument("--repo", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--base", help="SHA completo de la base del diff")
+    mode.add_argument("--base", help="SHA completo de la base del diff (o rama local con --save-preview)")
     mode.add_argument("--pr-url", help="URL de la PR de GitHub para listar cambios o generar la vista previa")
-    mode.add_argument("--from-preview", type=Path, help="JSON de una vista previa generada con --pr-url")
+    mode.add_argument("--from-preview", type=Path, help="Reconstruye con Git local una vista guardada de diff local o PR")
     # Antes de añadir --save-preview, argparse aceptaba --s como abreviatura de --snapshot.
     mode.add_argument("--snapshot", "--s", help="SHA completo de la única versión C++")
-    parser.add_argument("--candidate", help="SHA completo del candidato del diff; requiere --base")
+    parser.add_argument("--candidate", help="SHA completo del candidato (o rama local con --save-preview); requiere --base")
     parser.add_argument("--file", action="append",
                         help="Ruta explícita (hasta tres): .py, .java, .cpp, .h o .hpp en diff; solo C++ en snapshot")
     parser.add_argument("--criterion", action="append")
@@ -523,13 +546,16 @@ def main(argv=None):
                         help="Autoriza enviar los materiales seleccionados a Codex")
     parser.add_argument("--output", type=Path, help="Directorio nuevo para el registro privado")
     parser.add_argument("--save-preview", type=Path, metavar="RUTA",
-                        help="Guarda la vista de --pr-url en un archivo nuevo en vez de imprimirla")
+                        help="Guarda la vista del diff local o de la PR en un archivo nuevo en vez de imprimirla")
     parser.add_argument("--model", help="Identificador explícito de modelo")
     parser.add_argument("--provider", help="ID de proveedor ya configurado en Codex; no admite URLs ni definiciones")
     parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     args = parser.parse_args(argv)
-    if args.save_preview is not None and args.pr_url is None:
-        parser.error("--save-preview requiere --pr-url")
+    if args.save_preview is not None:
+        if args.pr_url is None and args.base is None:
+            parser.error("--save-preview requiere --pr-url o --base con --candidate")
+        if args.invoke_model or args.output is not None:
+            parser.error("--save-preview no admite --invoke-model ni --output")
     if args.list_files:
         pr_listing = args.pr_url is not None and args.candidate is None
         local_listing = args.base is not None and args.candidate is not None
@@ -575,13 +601,19 @@ def main(argv=None):
         elif args.snapshot is not None:
             materials = prepare_snapshot(repo, args.snapshot, args.file, args.criterion)
         else:
-            materials = prepare(repo, args.base, args.candidate, args.file, args.criterion)
+            base, candidate = args.base, args.candidate
+            if args.save_preview is not None:
+                base, candidate = pin_local_diff(repo, base, candidate)
+            materials = prepare(repo, base, candidate, args.file, args.criterion)
         if not args.invoke_model:
             preview = preview_document(materials)
             reviewer_options = reviewer_config.invocation_options(selected)
             if args.pr_url is not None:
                 preview["pull_request"] = pr
                 preview["comando_vista_previa"] = preview_command(repo, pr, args.file, args.criterion, reviewer_options)
+            elif args.save_preview is not None:
+                preview["diff_local"] = {"base": base, "candidato": candidate,
+                                         "archivos": args.file, "criterios": materials["criterios"]}
             if reviewer_options:
                 preview["seleccion_revisor"] = reviewer_config.frozen_document(selected)
             content = json_bytes(preview)

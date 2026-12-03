@@ -721,6 +721,82 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertFalse((self.bin / "gh.called").exists())
         self.assertEqual(self.calls_read(), [])
 
+    def test_local_preview_pins_diverged_branches_and_reviews_inspected_materials(self):
+        self.git(self.repo, "branch", "candidata", self.head)
+        self.git(self.repo, "checkout", "-qb", "base-local", self.base)
+        (self.repo / "app.py").write_text("value = 19\n")
+        base = self.commit()
+        self.assertEqual(self.git(self.repo, "merge-base", base, self.head).strip(), self.base)
+        criterion = "Conservar el orden de los resultados."
+        path = self.root / "vista-local.json"
+        selection = ["--file", "app.py", "--criterion", criterion, "--model", SELECTED["model"],
+                     "--provider", SELECTED["provider"], "--reasoning-effort", SELECTED["reasoning_effort"]]
+        save = self.cli + ["--base", "base-local", "--candidate", "candidata", *selection, "--save-preview", str(path)]
+        replay = self.cli + ["--from-preview", str(path)]
+        # La inspección solo tiene Git. El simulador se habilita después para la invocación explícita.
+        offline = {**os.environ, "PATH": str(self.root)}
+        result = subprocess.run(save, env=offline, check=True, capture_output=True)
+        self.assertEqual(result.stdout, b"")
+        saved = json.loads(path.read_bytes())
+        self.assertEqual(saved.pop("diff_local"), {"base": base, "candidato": self.head,
+                                                  "archivos": ["app.py"], "criterios": [criterion]})
+        original = subprocess.check_output(self.cli + ["--base", base, "--candidate", self.head, *selection], env=offline)
+        self.assertEqual(saved, json.loads(original))
+
+        self.git(self.repo, "branch", "-f", "candidata", base)
+        inspected = subprocess.check_output(replay, env=offline)
+        self.assertEqual(inspected, original)
+        materials = saved["materiales"]
+        self.assertEqual((materials["commit_base"], materials["commit_candidato"], materials["criterios"]),
+                         (base, self.head, [criterion]))
+        entry, = materials["archivos"]
+        self.assertEqual((entry["base"]["texto"], entry["candidato"]["texto"]), ("value = 19\n", "value = 2\n"))
+        self.assertEqual(self.calls_read(), [])
+
+        self.configure_fake(capture_inputs=True)
+        output = self.root / "revision"
+        subprocess.run(replay + ["--invoke-model", "--output", str(output)], check=True, capture_output=True)
+        received = json.loads((self.root / "recibido.json").read_bytes())
+        self.assertEqual(received, {key: saved[key] for key in ("materiales", "instrucciones", "esquema")})
+        self.assertEqual(configuration.sent_options(["codex", *self.calls_read()[-1]]),
+                         review_case.codex_model_options(**SELECTED))
+
+    def test_local_preview_rejects_occupied_target_tampering_and_missing_blob(self):
+        path = self.root / "vista.json"
+        save = self.review_command() + ["--save-preview", str(path)]
+        subprocess.run(save, check=True, capture_output=True)
+        original = path.read_bytes()
+        occupied = subprocess.run(save + ["--criterion", "Otro criterio"], capture_output=True)
+        self.assertEqual(occupied.returncode, 2, occupied.stderr)
+        self.assertIn(b"ya existe", occupied.stderr)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(list(self.root.glob(".vista-*")))
+
+        output = self.root / "revision"
+        review = self.cli + ["--from-preview", str(path), "--invoke-model", "--output", str(output)]
+        for field in ("materiales", "criterios", "instrucciones", "esquema", "diff_local", "pull_request"):
+            with self.subTest(field=field):
+                altered = json.loads(original)
+                if field == "materiales":
+                    altered[field]["archivos"][0]["base"]["texto"] = "value = 99\n"
+                elif field == "criterios":
+                    altered["materiales"][field] = ["Cambiar el alcance."]
+                else:
+                    altered[field] = {}
+                path.write_bytes(review_diff.json_bytes(altered))
+                result = subprocess.run(review, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("selección" if field == "criterios" else field, result.stderr.decode())
+                self.assertFalse(output.exists())
+        path.write_bytes(original)
+        blob = self.git(self.repo, "rev-parse", f"{self.head}:app.py").strip()
+        (self.repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        result = subprocess.run(review, capture_output=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(blob.encode(), result.stderr)
+        self.assertFalse(output.exists())
+        self.assertEqual(self.calls_read(), [])
+
     def test_save_preview_preserves_existing_file_and_dangling_symlink(self):
         command = self.pr_command(self.base, self.head)
         path = self.root / "vista.json"
@@ -816,8 +892,10 @@ class ReviewerConfigurationTests(unittest.TestCase):
         args = self.cli + ["--file", "app.py", "--criterion", "Comprobar", "--save-preview", str(path)]
         pr = ["--pr-url", "https://github.com/example/project/pull/7"]
         output = self.root / "registro"
-        for options in (["--base", self.base, "--candidate", self.head], ["--snapshot", self.head],
-                        ["--from-preview", str(path)], pr + ["--invoke-model"], pr + ["--output", str(output)],
+        local = ["--base", self.base, "--candidate", self.head]
+        for options in (local + ["--invoke-model", "--output", str(output)], local + ["--list-files"],
+                        ["--snapshot", self.head], ["--from-preview", str(path)],
+                        pr + ["--invoke-model"], pr + ["--output", str(output)],
                         pr + ["--invoke-model", "--output", str(output)], pr + ["--candidate", self.head]):
             with self.subTest(options=options):
                 result = subprocess.run(args + options, capture_output=True)
