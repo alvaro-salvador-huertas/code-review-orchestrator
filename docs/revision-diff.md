@@ -81,6 +81,48 @@ puedes autorizar la revisión añadiendo `--invoke-model --output revision-local
 al segundo comando. El directorio debe ser nuevo y se usarán las opciones de
 revisor guardadas.
 
+### Planificar una revisión local en castellano
+
+Desde la raíz del orquestador, define `REPO` como la ruta al repositorio que
+quieres revisar. Sustituye `main` y `mi-rama` por tus ramas locales o por
+dos SHA completos. Usa nombres nuevos para los JSON y un directorio físico
+para las propuestas.
+
+```bash
+python3 -B plan_pr_review.py propose --repo "$REPO" --base main --candidate mi-rama \
+  --request 'Revisa si al cancelar un pedido se recupera el stock.' \
+  --invoke-planner --save-proposal propuesta.json
+cat propuesta.json
+```
+
+La comparación usa directamente los dos árboles, incluso si las ramas han
+divergido. El planificador recibe la petición y las rutas elegibles con su
+estado. La propuesta fija los SHA en `diff_local.base` y `diff_local.candidato`.
+Puedes seguir trabajando en las ramas mientras inspeccionas la propuesta.
+
+Si hay un plan, revisa sus archivos y criterios, edítalos si hace falta y
+prepara la vista:
+
+```bash
+python3 -B plan_pr_review.py preview --repo "$REPO" \
+  --from-proposal propuesta.json --save-preview vista.json
+python3 -B review_diff.py --repo "$REPO" --from-preview vista.json
+```
+
+Si hay una pregunta pendiente, contéstala antes de preparar la vista:
+
+```bash
+python3 -B plan_pr_review.py answer --repo "$REPO" --from-proposal propuesta.json \
+  --answer 'Al cancelar, deben devolverse todas las unidades del pedido.' \
+  --invoke-planner --save-proposal aclarada.json
+cat aclarada.json
+```
+
+Cuando tengas un plan cerrado, usa `aclarada.json` en `--from-proposal`.
+Cada `--invoke-planner` autoriza una llamada. Todo el recorrido local funciona
+sin `gh`. La vista incorpora los contenidos de los commits fijados. Tanto
+`preview` como `--from-preview` permiten inspeccionarlos sin invocar al revisor.
+
 ## Vista previa de una pull request de GitHub
 
 Desde la raíz del orquestador, lista primero las rutas cambiadas en la PR #42.
