@@ -12,14 +12,22 @@ de orquestación y sus registros anteriores quedan aparte.
 ## Primera revisión: el refactor de booking_batch
 
 Ejecuta desde la raíz del orquestador con Python 3.12 y Git. La base y el
-candidato son los commits de la PR #25; no se lee el árbol de trabajo, el
-índice ni los demás archivos del repositorio que se revisa.
+candidato son los commits de la PR #25. Lista primero las rutas que cambian
+entre sus dos árboles y elige `booking_batch.py` para la vista previa.
+El listado usa únicamente Git local e imprime un JSON con los SHA completos
+en `base` y `candidato` y las rutas de cualquier extensión con su estado en
+`archivos`. Si las ramas han divergido, verás también los cambios exclusivos
+de la base. Si los árboles coinciden, `archivos` estará vacío.
 
 ```bash
 revision=(
   --repo .
   --base 8e6415f117d1056f560801574297890d5ead9e17
   --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
+)
+python3 -B review_diff.py "${revision[@]}" --list-files
+
+revision+=(
   --file booking_batch.py
   --criterion 'Conservar el comportamiento de la CLI y sus diagnósticos.'
   --criterion 'Conservar la lectura UTF-8 estricta y el rechazo de JSON no válido.'

@@ -98,6 +98,62 @@ class ReviewDiffTests(unittest.TestCase):
     def pr_preview(self, base, head, *extra):
         return self.pr_cli(base, head, "--file", "app.py", "--criterion", self.criteria[0], *extra)
 
+    def local_cli(self, *options):
+        cli = Path(__file__).resolve().parents[1] / "review_diff.py"
+        return subprocess.run([sys.executable, "-B", str(cli), "--repo", str(self.repo), *options],
+                              env={**os.environ, "PATH": str(self.root)}, capture_output=True, timeout=15)
+
+    def test_list_local_files_compares_diverged_tips_and_feeds_preview(self):
+        # app.py solo cambió en la rama base, de 1 a 2.
+        self.git("checkout", "-qb", "candidate", self.base)
+        (self.repo / "solo-candidato.txt").write_text("Nuevo\n")
+        candidate = self.commit()
+        self.assertEqual(self.git("merge-base", self.head, candidate).strip(), self.base)
+        self.assertEqual(self.git("diff", "--name-status", self.head, candidate).splitlines(),
+                         ["M\tapp.py", "A\tsolo-candidato.txt"])
+
+        commits = ["--base", self.head, "--candidate", candidate]
+        result = self.local_cli(*commits, "--list-files")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        listing = json.loads(result.stdout)
+        self.assertEqual(listing, {"base": self.head, "candidato": candidate, "archivos": [
+            {"ruta": "app.py", "estado": "modificado"}, {"ruta": "solo-candidato.txt", "estado": "añadido"},
+        ]})
+        selected = next(f["ruta"] for f in listing["archivos"] if f["ruta"].endswith(".py"))
+        preview = self.local_cli(*commits, "--file", selected, "--criterion", self.criteria[0])
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        materials = json.loads(preview.stdout)["materiales"]
+        self.assertEqual((materials["commit_base"], materials["commit_candidato"]), (self.head, candidate))
+        entry, = materials["archivos"]
+        self.assertEqual((entry["archivo"], entry["base"]["texto"], entry["candidato"]["texto"]),
+                         (selected, "value = 2\n", "value = 1\n"))
+
+    def test_list_local_files_accepts_identical_trees(self):
+        self.git("commit", "--allow-empty", "-qm", "Mismo árbol")
+        for candidate in (self.head, self.git("rev-parse", "HEAD").strip()):
+            with self.subTest(candidate=candidate):
+                result = self.local_cli("--base", self.head, "--candidate", candidate, "--list-files")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {"base": self.head, "candidato": candidate, "archivos": []})
+
+    def test_list_local_files_rejects_bad_commits_and_incompatible_options(self):
+        tree = self.git("rev-parse", "HEAD^{tree}").strip()
+        output = self.root / "registro"
+        for args, diagnostic in (
+                (["--base", "HEAD", "--candidate", self.head], "SHA completos"),
+                (["--base", self.base, "--candidate", "0" * len(self.head)], "commit local disponible"),
+                (["--base", tree, "--candidate", self.head], "commit local disponible"),
+                (["--base", self.base], "--candidate"),
+                (["--base", self.base, "--candidate", self.head, "--file", "app.py"], "--list-files"),
+                (["--base", self.base, "--candidate", self.head, "--invoke-model", "--output", str(output)],
+                 "--list-files")):
+            with self.subTest(args=args):
+                result = self.local_cli(*args, "--list-files")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(diagnostic, result.stderr.decode())
+                self.assertEqual(result.stdout, b"")
+        self.assertFalse(output.exists())
+
     def test_list_pr_files_uses_tree_metadata_and_feeds_selected_path_to_preview(self):
         tool = self.repo / "tool.sh"
         script = self.repo / "script.sh"

@@ -253,13 +253,25 @@ def prepare_pr_materials(repo, environment, pr, files, criteria):
 
 def list_pr_files(repo, url):
     with resolved_pr(repo, url) as (environment, pr):
-        return {**pr, "archivos": changed_files(repo, environment, pr)}
+        return {**pr, "archivos": changed_files(repo, environment, pr["ancestro_comun"], pr["candidato"])}
 
 
-def changed_files(repo, environment, pr, *, reviewable_only=False):
+def list_local_files(repo, base, candidate):
+    commits = (base, candidate)
+    require(all(OID.fullmatch(commit) for commit in commits), "Indica los SHA completos de los dos commits locales")
+    with local_git_environment() as environment:
+        objects = git(repo, environment, "cat-file", "--batch-check=%(objectname) %(objecttype)",
+                      input_bytes=f"{base}\n{candidate}\n".encode("ascii"))
+        for commit, info in zip(commits, objects.decode("ascii").splitlines(), strict=True):
+            require(info == f"{commit} commit", f"{commit} debe ser el SHA completo de un commit local disponible")
+        return {"base": base, "candidato": candidate,
+                "archivos": changed_files(repo, environment, base, candidate)}
+
+
+def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
     raw = git(repo, environment, "diff-tree", "-r", "--raw", "-z", "--no-commit-id",
               "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none",
-              pr["ancestro_comun"], pr["candidato"], "--")
+              base, candidate, "--")
     # Sin renombres, cada registro contiene una cabecera y una sola ruta, ambas terminadas en NUL.
     fields = iter(raw.split(b"\0")[:-1])
     states = {b"A": "añadido", b"D": "eliminado", b"M": "modificado", b"T": "cambio_de_tipo"}
@@ -278,7 +290,7 @@ def changed_files(repo, environment, pr, *, reviewable_only=False):
                 continue
             if status in (b"A", b"D"):
                 # El diff recursivo omite los directorios. Confirmar la ausencia en el otro árbol.
-                other_commit = pr["ancestro_comun"] if status == b"A" else pr["candidato"]
+                other_commit = base if status == b"A" else candidate
                 if tree_entry_at(repo, environment, other_commit, name):
                     continue
             blobs_by_path[name] = [oid for mode, oid in ((old_mode, old_oid), (new_mode, new_oid))
@@ -506,7 +518,7 @@ def main(argv=None):
                         help="Ruta explícita (hasta tres): .py, .java, .cpp, .h o .hpp en diff; solo C++ en snapshot")
     parser.add_argument("--criterion", action="append")
     parser.add_argument("--list-files", action="store_true",
-                        help="Lista las rutas cambiadas en la PR y su estado")
+                        help="Lista las rutas cambiadas y su estado en la PR o entre dos commits locales")
     parser.add_argument("--invoke-model", action="store_true",
                         help="Autoriza enviar los materiales seleccionados a Codex")
     parser.add_argument("--output", type=Path, help="Directorio nuevo para el registro privado")
@@ -519,11 +531,13 @@ def main(argv=None):
     if args.save_preview is not None and args.pr_url is None:
         parser.error("--save-preview requiere --pr-url")
     if args.list_files:
-        if (args.pr_url is None or args.invoke_model or
-                any(value is not None for value in (args.file, args.criterion, args.candidate, args.output,
+        pr_listing = args.pr_url is not None and args.candidate is None
+        local_listing = args.base is not None and args.candidate is not None
+        if (not (pr_listing or local_listing) or args.invoke_model or
+                any(value is not None for value in (args.file, args.criterion, args.output,
                                                     args.save_preview, args.model, args.provider,
                                                     args.reasoning_effort))):
-            parser.error("--list-files solo admite --repo y --pr-url")
+            parser.error("--list-files solo admite --repo con --pr-url o con --base y --candidate")
     elif args.from_preview is not None:
         if any(value is not None for value in (args.candidate, args.file, args.criterion, args.model,
                                                args.provider, args.reasoning_effort)):
@@ -540,8 +554,11 @@ def main(argv=None):
         parser.error("--invoke-model y --output deben usarse juntos")
     try:
         if args.list_files:
+            repo = args.repo.resolve(strict=True)
+            listing = (list_pr_files(repo, args.pr_url) if args.pr_url is not None
+                       else list_local_files(repo, args.base, args.candidate))
             # Los escapes JSON conservan también los bytes de rutas Git ajenas a UTF-8.
-            print(json.dumps(list_pr_files(args.repo.resolve(strict=True), args.pr_url), indent=2))
+            print(json.dumps(listing, indent=2))
             return 0
         selected = reviewer_config.selection(model=args.model, provider=args.provider,
                                              reasoning_effort=args.reasoning_effort)

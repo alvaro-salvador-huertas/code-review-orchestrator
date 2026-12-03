@@ -57,7 +57,7 @@ def propose(repo, url, request):
 
 
 def plan_proposal(repo, environment, pr, request, clarifications):
-    inventory = diff.changed_files(repo, environment, pr, reviewable_only=True)
+    inventory = diff.changed_files(repo, environment, pr["ancestro_comun"], pr["candidato"], reviewable_only=True)
     require(inventory, "La PR no contiene archivos compatibles con la revisión de diffs")
     # --repo también puede nombrar un subdirectorio del clon.
     clone = repo
