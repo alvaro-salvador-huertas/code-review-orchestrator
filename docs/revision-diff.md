@@ -19,6 +19,13 @@ en `base` y `candidato` y las rutas de cualquier extensión con su estado en
 `archivos`. Si las ramas han divergido, verás también los cambios exclusivos
 de la base. Si los árboles coinciden, `archivos` estará vacío.
 
+Añade `--reviewable-only` al listado local o al de una PR para ver las mismas
+rutas y estados que recibiría el planificador. El filtro usa metadatos de Git
+y muestra todas las rutas elegibles, aunque haya más de tres. Al preparar la
+vista, copia hasta tres rutas en opciones `--file`. En este ejemplo, copia
+`booking_batch.py` del segundo listado. La vista comprueba además el contenido
+de texto de los archivos elegidos.
+
 ```bash
 revision=(
   --repo .
@@ -26,6 +33,7 @@ revision=(
   --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
 )
 python3 -B review_diff.py "${revision[@]}" --list-files
+python3 -B review_diff.py "${revision[@]}" --list-files --reviewable-only
 
 revision+=(
   --file booking_batch.py

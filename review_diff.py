@@ -248,9 +248,10 @@ def prepare_pr_materials(repo, environment, pr, files, criteria):
     return prepare(repo, ancestor, candidate, files, criteria)
 
 
-def list_pr_files(repo, url):
+def list_pr_files(repo, url, *, reviewable_only=False):
     with resolved_pr(repo, url) as (environment, pr):
-        return {**pr, "archivos": changed_files(repo, environment, pr["ancestro_comun"], pr["candidato"])}
+        files = changed_files(repo, environment, pr["ancestro_comun"], pr["candidato"], reviewable_only=reviewable_only)
+        return {**pr, "archivos": files}
 
 
 def check_local_commits(repo, environment, commits):
@@ -272,11 +273,13 @@ def pin_local_diff(repo, base, candidate):
         return commits
 
 
-def list_local_files(repo, base, candidate):
+def list_local_files(repo, base, candidate, *, reviewable_only=False):
+    if reviewable_only:
+        base, candidate = pin_local_diff(repo, base, candidate)
     with local_git_environment() as environment:
         check_local_commits(repo, environment, (base, candidate))
         return {"base": base, "candidato": candidate,
-                "archivos": changed_files(repo, environment, base, candidate)}
+                "archivos": changed_files(repo, environment, base, candidate, reviewable_only=reviewable_only)}
 
 
 def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
@@ -537,17 +540,19 @@ def main(argv=None):
         description=__doc__, epilog="Para planificar una revisión desde una petición, usa plan_pr_review.py --help.")
     parser.add_argument("--repo", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--base", help="SHA completo de la base del diff (o rama local con --save-preview)")
+    mode.add_argument("--base", help="SHA completo de la base del diff (o rama local con --save-preview o --reviewable-only)")
     mode.add_argument("--pr-url", help="URL de la PR de GitHub para listar cambios o generar la vista previa")
     mode.add_argument("--from-preview", type=Path, help="Reconstruye con Git local una vista guardada de diff local o PR")
     # Antes de añadir --save-preview, argparse aceptaba --s como abreviatura de --snapshot.
     mode.add_argument("--snapshot", "--s", help="SHA completo de la única versión C++")
-    parser.add_argument("--candidate", help="SHA completo del candidato (o rama local con --save-preview); requiere --base")
+    parser.add_argument("--candidate", help="SHA completo del candidato (o rama local con --save-preview o --reviewable-only); requiere --base")
     parser.add_argument("--file", action="append",
                         help="Ruta explícita (hasta tres): .py, .java, .cpp, .h o .hpp en diff; solo C++ en snapshot")
     parser.add_argument("--criterion", action="append")
     parser.add_argument("--list-files", action="store_true",
                         help="Lista las rutas cambiadas y su estado en la PR o entre dos commits locales")
+    parser.add_argument("--reviewable-only", action="store_true",
+                        help="Con --list-files, muestra solo las rutas elegibles para el planificador")
     parser.add_argument("--invoke-model", action="store_true",
                         help="Autoriza enviar los materiales seleccionados a Codex")
     parser.add_argument("--output", type=Path, help="Directorio nuevo para el registro privado")
@@ -557,6 +562,8 @@ def main(argv=None):
     parser.add_argument("--provider", help="ID de proveedor ya configurado en Codex; no admite URLs ni definiciones")
     parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     args = parser.parse_args(argv)
+    if args.reviewable_only and not args.list_files:
+        parser.error("--reviewable-only requiere --list-files")
     if args.save_preview is not None:
         if args.pr_url is None and args.base is None:
             parser.error("--save-preview requiere --pr-url o --base con --candidate")
@@ -587,8 +594,10 @@ def main(argv=None):
     try:
         if args.list_files:
             repo = args.repo.resolve(strict=True)
-            listing = (list_pr_files(repo, args.pr_url) if args.pr_url is not None
-                       else list_local_files(repo, args.base, args.candidate))
+            if args.pr_url is not None:
+                listing = list_pr_files(repo, args.pr_url, reviewable_only=args.reviewable_only)
+            else:
+                listing = list_local_files(repo, args.base, args.candidate, reviewable_only=args.reviewable_only)
             # Los escapes JSON conservan también los bytes de rutas Git ajenas a UTF-8.
             print(json.dumps(listing, indent=2))
             return 0
