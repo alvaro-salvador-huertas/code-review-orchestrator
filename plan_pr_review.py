@@ -1,4 +1,4 @@
-"""Planificar una revisión de PR o de dos commits locales y preparar su vista previa."""
+"""Planificar e inspeccionar una revisión de PR o de dos commits locales y preparar su vista previa."""
 
 import argparse
 import os
@@ -51,6 +51,13 @@ def validate_plan(plan):
         utf8(criterion, 500, "criterio", nonblank=True)
 
 
+def inventory_selection(files, inventory):
+    available = {entry["ruta"]: entry for entry in inventory}
+    for path in files:
+        require(path in available, f"Ruta fuera del diff revisable: {path}")
+    return [available[path] for path in files]
+
+
 def propose(repo, url, request, *, base=None, candidate=None, merge_base=False):
     if url is not None:
         with diff.resolved_pr(repo, url) as (environment, pr):
@@ -95,9 +102,7 @@ def plan_proposal(repo, environment, origin, comparison, request, clarifications
         require(snapshot_tree(work) == initial, "El planificador modificó su directorio de trabajo")
         plan = parse_json(regular_bytes(response, diff.MAX_RESPONSE))
     validate_plan(plan)
-    available = {entry["ruta"] for entry in inventory}
-    for path in plan["archivos"]:
-        require(path in available, f"Ruta fuera del diff revisable: {path}")
+    inventory_selection(plan["archivos"], inventory)
     if plan["pregunta"] is None:
         return {"version": 1, **origin, "plan": plan}
     return {"version": 2, **origin, "plan": plan, "peticion": request,
@@ -155,6 +160,41 @@ def answer_proposal(repo, source, answer, request):
         return plan_proposal(repo, environment, origin, comparison, request, clarifications)
 
 
+def inspect_proposal(repo, source):
+    proposal = read_proposal(source)
+    with diff.local_git_environment() as environment:
+        origin, (base, candidate) = pinned_comparison(repo, environment, proposal)
+        total, inventory = diff.file_inventory(repo, environment, base, candidate, reviewable_only=True)
+
+    if "pull_request" in origin:
+        comparison = "pull_request"
+    elif "ancestro_comun" in origin["diff_local"]:
+        comparison = "ancestro_comun"
+    else:
+        comparison = "puntas"
+
+    plan = proposal["plan"]
+    question = plan["pregunta"]
+    selected = excluded = None
+    if question is None:
+        selected = inventory_selection(plan["archivos"], inventory)
+        names = set(plan["archivos"])
+        excluded = [entry for entry in inventory if entry["ruta"] not in names]
+    return {
+        "version": 1,
+        **origin,
+        "comparacion": {"tipo": comparison, "base_efectiva": base, "candidato": candidate},
+        "estado": "plan_cerrado" if question is None else "pregunta_pendiente",
+        "total_cambiadas": total,
+        "total_elegibles_por_metadatos": len(inventory),
+        "elegibles_por_metadatos": inventory,
+        "seleccionadas": selected,
+        "fuera_de_seleccion": excluded,
+        "criterios": plan["criterios"],
+        "pregunta": question,
+    }
+
+
 def prepare_preview(repo, source):
     proposal = read_proposal(source)
     plan = proposal["plan"]
@@ -208,8 +248,11 @@ def main(argv=None):
     answer.add_argument("--request", type=request_text, help="Petición original, necesaria para preguntas v1")
     preview = actions.add_parser("preview", allow_abbrev=False,
                                  help="Preparar una vista previa local desde la propuesta editada")
-    preview.add_argument("--repo", type=Path, required=True, help="Clon local que contiene los SHA fijados")
-    preview.add_argument("--from-proposal", type=Path, required=True, help="Propuesta JSON inspeccionada")
+    inspect = actions.add_parser("inspect", allow_abbrev=False,
+                                 help="Mostrar el alcance de una propuesta con Git local")
+    for action in (preview, inspect):
+        action.add_argument("--repo", type=Path, required=True, help="Clon local que contiene los SHA fijados")
+        action.add_argument("--from-proposal", type=Path, required=True, help="Propuesta JSON guardada")
     preview.add_argument("--save-preview", type=Path, required=True, help="Archivo JSON nuevo para la vista")
     args = parser.parse_args(argv)
     if args.action == "propose" and (args.base is None) != (args.candidate is None):
@@ -218,6 +261,9 @@ def main(argv=None):
         plan.error("--merge-base requiere --base y --candidate locales")
     try:
         repo = args.repo.resolve(strict=True)
+        if args.action == "inspect":
+            sys.stdout.buffer.write(diff.json_bytes(inspect_proposal(repo, args.from_proposal)))
+            return 0
         if args.action == "preview":
             dest = args.save_preview
             content = diff.json_bytes(prepare_preview(repo, args.from_proposal))

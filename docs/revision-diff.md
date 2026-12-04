@@ -116,26 +116,33 @@ revisor guardadas.
 
 ### Planificar una revisión local en castellano
 
-Desde la raíz del orquestador, define `REPO` como la ruta al repositorio que
-quieres revisar. Sustituye `main` y `mi-rama` por tus ramas locales o por
-dos SHA completos. Usa nombres nuevos para los JSON y un directorio físico
-para las propuestas.
+Desde la raíz del orquestador, define `REPO` como la ruta al clon y `BASE`
+y `CANDIDATO` como ramas locales o SHA completos. Usa nombres nuevos para
+los JSON y un directorio físico para las propuestas. Compara los dos listados
+para elegir el modo. Sin `--merge-base` se comparan las puntas.
 
 ```bash
-python3 -B plan_pr_review.py propose --repo "$REPO" --base main --candidate mi-rama \
+revision=(--repo "$REPO" --base "$BASE" --candidate "$CANDIDATO")
+python3 -B review_diff.py "${revision[@]}" --list-files --reviewable-only
+python3 -B review_diff.py "${revision[@]}" --list-files --reviewable-only --merge-base
+python3 -B plan_pr_review.py propose "${revision[@]}" --merge-base \
   --request 'Revisa si al cancelar un pedido se recupera el stock.' \
   --invoke-planner --save-proposal propuesta.json
-cat propuesta.json
+python3 -B plan_pr_review.py inspect --repo "$REPO" --from-proposal propuesta.json
 ```
 
-Por defecto se comparan directamente los dos árboles, incluso si las ramas han
-divergido. Añade `--merge-base` para comparar el ancestro común con la candidata.
-El planificador recibe la petición y las rutas elegibles con su
-estado. La propuesta fija los SHA en `diff_local.base` y `diff_local.candidato`.
-Puedes seguir trabajando en las ramas mientras inspeccionas la propuesta.
+El planificador recibe la petición y las rutas elegibles con su estado.
+`inspect` usa solo Git local y devuelve JSON con el tipo de comparación, los
+SHA efectivos, el total de rutas cambiadas y el inventario elegible por
+metadatos. Si hay plan cerrado, muestra la selección en el orden guardado,
+las rutas elegibles que quedaron fuera y los criterios tal como se guardaron.
+Si hay una pregunta pendiente, muestra la pregunta y deja ambos campos de
+selección en `null`. También admite propuestas anteriores y propuestas de PR
+cuyos objetos estén en el clon.
 
-Si hay un plan, revisa sus archivos y criterios, edítalos si hace falta y
-prepara la vista:
+Revisa el alcance, edita archivos o criterios si hace falta y prepara la vista.
+En este paso se leen y validan las versiones de texto seleccionadas y se
+incorporan los parches, las instrucciones y el esquema.
 
 ```bash
 python3 -B plan_pr_review.py preview --repo "$REPO" \

@@ -838,6 +838,70 @@ class ReviewerConfigurationTests(unittest.TestCase):
                 self.assertEqual(received["prompt"]["archivos"], listing["archivos"])
                 self.assertFalse((self.bin / "gh.called").exists())
 
+    def test_inspect_scope_preserves_order_and_supports_pinned_origins(self):
+        self.git(self.repo, "checkout", "-qb", "base-inspect", self.base)
+        (self.repo / "solo-base.py").write_text("value = 4\n")
+        branch_base = self.commit()
+        self.git(self.repo, "checkout", "-qb", "candidata-inspect", self.head)
+        for path in ("dos  espacios.py", "uno espacio.py", "omitida.py"):
+            (self.repo / path).write_text("value = 3\n")
+        (self.repo / "texto inválido.txt").write_text("No elegible.\n")
+        # El inventario solo comprueba metadatos. La vista rechazaría este blob.
+        (self.repo / "binario.py").write_bytes(b"\x00")
+        candidate = self.commit()
+        local = {"base": self.base, "candidato": candidate}
+        merge_base = {**local, "base": branch_base, "ancestro_comun": self.base}
+        pr = {"url": "https://github.com/example/project/pull/7", "base_rama": branch_base,
+              "ancestro_comun": self.base, "candidato": candidate}
+        criteria = ["  Comprobar el segundo criterio.  ", "Comprobar el primero."]
+        plan = {"archivos": ["dos  espacios.py", "binario.py"], "criterios": criteria, "pregunta": None}
+        source = self.root / "propuesta.json"
+        inspect = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "inspect",
+                   "--repo", str(self.repo), "--from-proposal", str(source)]
+        env = {**os.environ, "PATH": str(self.root)}
+        for origin, mode in (({"diff_local": local}, "puntas"), ({"diff_local": merge_base}, "ancestro_comun"),
+                             ({"pull_request": pr}, "pull_request")):
+            with self.subTest(mode=mode):
+                source.write_bytes(review_diff.json_bytes({"version": 1, **origin, "plan": plan}))
+                before = source.read_bytes()
+                tree = snapshot_tree(self.repo)
+                first = subprocess.check_output(inspect, env=env)
+                self.assertEqual(subprocess.check_output(inspect, env=env), first)
+                result = json.loads(first)
+                self.assertEqual(result["estado"], "plan_cerrado")
+                self.assertEqual(result["comparacion"],
+                                 {"tipo": mode, "base_efectiva": self.base, "candidato": candidate})
+                self.assertEqual(result["total_cambiadas"], 6)
+                self.assertEqual(result["total_elegibles_por_metadatos"], 5)
+                self.assertEqual(result["seleccionadas"],
+                                 [{"ruta": name, "estado": "añadido"} for name in plan["archivos"]])
+                self.assertEqual(result["fuera_de_seleccion"], [
+                    {"ruta": "app.py", "estado": "modificado"},
+                    {"ruta": "omitida.py", "estado": "añadido"},
+                    {"ruta": "uno espacio.py", "estado": "añadido"},
+                ])
+                self.assertEqual(result["criterios"], criteria)
+                self.assertEqual(source.read_bytes(), before)
+                self.assertEqual(snapshot_tree(self.repo), tree)
+
+        question = {"archivos": [], "criterios": [], "pregunta": "¿Qué valor priorizar?"}
+        source.write_bytes(review_diff.json_bytes({"version": 2, "diff_local": merge_base, "plan": question,
+                                                   "peticion": "Revisa los valores.", "aclaraciones": []}))
+        pending = json.loads(subprocess.check_output(inspect, env=env))
+        self.assertEqual(pending["pregunta"], question["pregunta"])
+        self.assertEqual(pending["estado"], "pregunta_pendiente")
+        self.assertEqual(pending["elegibles_por_metadatos"], result["elegibles_por_metadatos"])
+        self.assertIsNone(pending["seleccionadas"])
+        self.assertIsNone(pending["fuera_de_seleccion"])
+
+        source.write_bytes(review_diff.json_bytes({"version": 1, "diff_local": merge_base,
+                                                   "plan": {**plan, "archivos": ["solo-base.py"]}}))
+        invalid = subprocess.run(inspect, env=env, capture_output=True)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn(b"Ruta fuera del diff revisable: solo-base.py", invalid.stderr)
+        self.assertEqual(invalid.stdout, b"")
+        self.assertEqual(self.calls_read(), [])
+
     def test_planner_skips_file_replaced_by_directory_before_invocation(self):
         path = self.repo / "app.py"
         path.unlink()

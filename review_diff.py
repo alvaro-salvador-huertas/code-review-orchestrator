@@ -311,16 +311,24 @@ def list_local_files(repo, base, candidate, *, reviewable_only=False, merge_base
 
 
 def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
+    _, files = file_inventory(repo, environment, base, candidate, reviewable_only=reviewable_only)
+    return files
+
+
+def file_inventory(repo, environment, base, candidate, *, reviewable_only):
+    """Devuelve el total de rutas cambiadas y el listado según el filtro pedido."""
     raw = git(repo, environment, "diff-tree", "-r", "--raw", "-z", "--no-commit-id",
               "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none",
               base, candidate, "--")
     # Sin renombres, cada registro contiene una cabecera y una sola ruta, ambas terminadas en NUL.
     fields = iter(raw.split(b"\0")[:-1])
     states = {b"A": "añadido", b"D": "eliminado", b"M": "modificado", b"T": "cambio_de_tipo"}
+    total = 0
     files = []
     blobs_by_path = {}
     regular_or_absent = (b"000000", b"100644", b"100755")
     for header, path in zip(fields, fields, strict=True):
+        total += 1
         old_mode, new_mode, old_oid, new_oid, status = header.removeprefix(b":").split()
         state = states[status]
         if status == b"M" and old_mode != new_mode:
@@ -347,7 +355,7 @@ def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
             raise GitQueryError("No se pudo consultar el tamaño de un blob del diff")
         allowed = {oid for oid, size in zip(oids, sizes, strict=True) if int(size) <= MAX_FILE}
         files = [entry for entry in files if allowed.issuperset(blobs_by_path[entry["ruta"]])]
-    return sorted(files, key=lambda entry: entry["ruta"])
+    return total, sorted(files, key=lambda entry: entry["ruta"])
 
 
 def prepare_snapshot(repo, snapshot, files, criteria):
