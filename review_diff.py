@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 from case_evidence import digest, parse_json, require, snapshot_tree
-from process_environment import process_environment
+from process_environment import base_environment, process_environment
 from repair_case import ProcessInterrupted, timestamp
 from review_case import REASONING_EFFORTS, invoke_reviewer, validate_codex_provider
 import reviewer_configuration as reviewer_config
@@ -78,12 +78,27 @@ def save_preview(path, content):
         os.unlink(temporary)
 
 
+# Prohibir transportes, descargas implícitas y bloqueos opcionales.
+LOCAL_GIT_CONTROLS = {
+    "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0",
+}
+
+
 @contextmanager
 def local_git_environment():
     with process_environment("evaluation") as environment:
-        # Prohibir transportes y consultas remotas de objetos en clones parciales.
-        environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+        environment.update(LOCAL_GIT_CONTROLS)
         yield environment
+
+
+def local_git_inspection_environment():
+    # Git solo consulta objetos y metadatos. Anular el hogar sin crearlo
+    # evita resolver inclusiones con "~" en el directorio real del usuario.
+    return {
+        **base_environment(), **LOCAL_GIT_CONTROLS,
+        "HOME": os.devnull, "XDG_CONFIG_HOME": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
+    }
 
 
 class GitQueryError(ValueError):
@@ -185,7 +200,7 @@ def pr_coordinates(url):
     return match.groups()
 
 
-def require_complete_pr_history(repo, environment):
+def require_complete_history(repo, environment):
     if git(repo, environment, "rev-parse", "--is-shallow-repository").strip() == b"true":
         command = shlex.join(["git", "-C", str(repo), "fetch", "--unshallow"])
         raise ValueError(f"La copia local es superficial. Completa el historial manualmente con: {command}")
@@ -195,7 +210,7 @@ def common_ancestor(repo, environment, branch_base, candidate):
     raw = git(repo, environment, "merge-base", "--all", branch_base, candidate, empty_status=1)
     require(raw, f"Los commits {branch_base} y {candidate} no tienen ancestro común")
     ancestors = raw.decode().splitlines()
-    require(len(ancestors) == 1, "La PR tiene varios ancestros comunes óptimos")
+    require(len(ancestors) == 1, "Los commits tienen varios ancestros comunes óptimos")
     return ancestors[0]
 
 
@@ -209,7 +224,7 @@ def check_pr_commits(repo, environment, commits):
 def resolved_pr(repo, url):
     owner, project, number = pr_coordinates(url)
     with local_git_environment() as environment:
-        require_complete_pr_history(repo, environment)
+        require_complete_history(repo, environment)
         metadata = subprocess.run(
             ["gh", "api", "--hostname", "github.com", "--method", "GET",
              f"repos/{owner}/{project}/pulls/{number}", "--jq", ".base.sha, .head.sha"],
@@ -263,37 +278,72 @@ def check_local_commits(repo, environment, commits):
         require(info == f"{commit} commit", f"{commit} debe ser el SHA completo de un commit local disponible")
 
 
-def pin_local_diff(repo, base, candidate):
-    with local_git_environment() as environment:
-        commits = []
-        for ref in (base, candidate):
-            if not OID.fullmatch(ref):
-                branch = ref.removeprefix("refs/heads/")
-                ref = git(repo, environment, "show-ref", "--verify", "--hash", f"refs/heads/{branch}").decode().strip()
-            commits.append(ref)
-        return commits
+def resolve_local_diff(repo, environment, base, candidate, *, allow_branches=False, merge_base=False):
+    commits = []
+    for ref in (base, candidate):
+        if (allow_branches or merge_base) and not OID.fullmatch(ref):
+            branch = ref.removeprefix("refs/heads/")
+            ref = git(repo, environment, "show-ref", "--verify", "--hash", f"refs/heads/{branch}").decode().strip()
+        commits.append(ref)
+    check_local_commits(repo, environment, commits)
+    base, candidate = commits
+    local = {"base": base, "candidato": candidate}
+    if merge_base:
+        require_complete_history(repo, environment)
+        local["ancestro_comun"] = common_ancestor(repo, environment, base, candidate)
+    return local
 
 
-def list_local_files(repo, base, candidate, *, reviewable_only=False):
-    if reviewable_only:
-        base, candidate = pin_local_diff(repo, base, candidate)
+def local_comparison(local):
+    return local.get("ancestro_comun", local["base"]), local["candidato"]
+
+
+def validate_local_metadata(local, *, preview=False):
+    fields = {"base", "candidato"}
+    if preview:
+        fields.update(("archivos", "criterios"))
+    require(isinstance(local, dict) and set(local) in (fields, fields | {"ancestro_comun"})
+            and all(isinstance(local[k], str) and OID.fullmatch(local[k])
+                    for k in ("base", "candidato", "ancestro_comun") if k in local),
+            "Metadatos de diff_local inválidos: se requieren SHA completos")
+
+
+def check_local_history(repo, environment, local):
+    base, candidate = local["base"], local["candidato"]
+    check_local_commits(repo, environment, (base, candidate))
+    if "ancestro_comun" in local:
+        require_complete_history(repo, environment)
+        ancestor = common_ancestor(repo, environment, base, candidate)
+        require(ancestor == local["ancestro_comun"], "El ancestro común no coincide con el ancestro guardado")
+
+
+def list_local_files(repo, base, candidate, *, reviewable_only=False, merge_base=False):
     with local_git_environment() as environment:
-        check_local_commits(repo, environment, (base, candidate))
-        return {"base": base, "candidato": candidate,
-                "archivos": changed_files(repo, environment, base, candidate, reviewable_only=reviewable_only)}
+        local = resolve_local_diff(repo, environment, base, candidate,
+                                   allow_branches=reviewable_only, merge_base=merge_base)
+        files = changed_files(repo, environment, *local_comparison(local), reviewable_only=reviewable_only)
+        return {**local, "archivos": files}
 
 
 def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
+    _, files = file_inventory(repo, environment, base, candidate, reviewable_only=reviewable_only)
+    return files
+
+
+def file_inventory(repo, environment, base, candidate, *, reviewable_only):
+    """Devuelve el total de rutas cambiadas y el listado según el filtro pedido."""
     raw = git(repo, environment, "diff-tree", "-r", "--raw", "-z", "--no-commit-id",
               "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none",
               base, candidate, "--")
     # Sin renombres, cada registro contiene una cabecera y una sola ruta, ambas terminadas en NUL.
     fields = iter(raw.split(b"\0")[:-1])
     states = {b"A": "añadido", b"D": "eliminado", b"M": "modificado", b"T": "cambio_de_tipo"}
+    total = 0
     files = []
     blobs_by_path = {}
     regular_or_absent = (b"000000", b"100644", b"100755")
     for header, path in zip(fields, fields, strict=True):
+        total += 1
         old_mode, new_mode, old_oid, new_oid, status = header.removeprefix(b":").split()
         state = states[status]
         if status == b"M" and old_mode != new_mode:
@@ -320,7 +370,7 @@ def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
             raise GitQueryError("No se pudo consultar el tamaño de un blob del diff")
         allowed = {oid for oid, size in zip(oids, sizes, strict=True) if int(size) <= MAX_FILE}
         files = [entry for entry in files if allowed.issuperset(blobs_by_path[entry["ruta"]])]
-    return sorted(files, key=lambda entry: entry["ruta"])
+    return total, sorted(files, key=lambda entry: entry["ruta"])
 
 
 def prepare_snapshot(repo, snapshot, files, criteria):
@@ -402,7 +452,7 @@ def validate_response(raw, materials):
     return value
 
 
-def run_review(materials, output, *, model=None, provider=None, reasoning_effort=None):
+def run_review(materials, output, *, model=None, provider=None, reasoning_effort=None, local=None):
     selected = reviewer_config.selection(model=model, provider=provider, reasoning_effort=reasoning_effort)
     validate_codex_provider(provider)
     # Resolver solo el padre para que mkdir rechace también un enlace final roto.
@@ -414,6 +464,8 @@ def run_review(materials, output, *, model=None, provider=None, reasoning_effort
               "pruebas_ejecutadas": False, "respuesta": None, "revisor": None,
               "version_registro": 2,
               "configuracion_revisor": reviewer_config.trace(selected, {}, log / "eventos.jsonl")}
+    if local is not None:
+        result["diff_local"] = local
     evidence = {"materiales.json": json_bytes(materials),
                 "respuesta.schema.json": json_bytes(response_schema(materials))}
     prompt = review_prompt(materials)
@@ -479,9 +531,9 @@ def preview_document(materials):
             "instrucciones": review_prompt(materials), "esquema": response_schema(materials)}
 
 
-def local_preview_document(materials):
+def local_preview_document(materials, local):
     return {**preview_document(materials), "diff_local": {
-        "base": materials["commit_base"], "candidato": materials["commit_candidato"],
+        **local,
         "archivos": [entry["archivo"] for entry in materials["archivos"]], "criterios": materials["criterios"]}}
 
 
@@ -494,7 +546,7 @@ def validate_pr_metadata(pr):
 
 
 def check_pinned_history(repo, environment, pr):
-    require_complete_pr_history(repo, environment)
+    require_complete_history(repo, environment)
     check_pr_commits(repo, environment, (pr["base_rama"], pr["candidato"], pr["ancestro_comun"]))
     ancestor = common_ancestor(repo, environment, pr["base_rama"], pr["candidato"])
     require(ancestor == pr["ancestro_comun"], "El ancestro común no coincide con el ancestro guardado")
@@ -506,6 +558,7 @@ def from_preview(repo, path):
             "Se requiere una vista previa de diff")
     require(("diff_local" in saved) != ("pull_request" in saved),
             "La vista debe indicar un único origen: diff_local o pull_request")
+    local = None
     if "pull_request" in saved:
         pr = saved["pull_request"]
         validate_pr_metadata(pr)
@@ -514,9 +567,10 @@ def from_preview(repo, path):
         base, candidate = pr["ancestro_comun"], pr["candidato"]
     else:
         local = saved["diff_local"]
-        require(isinstance(local, dict) and isinstance(local.get("base"), str)
-                and isinstance(local.get("candidato"), str), "Metadatos de diff_local inválidos")
-        base, candidate = local["base"], local["candidato"]
+        validate_local_metadata(local, preview=True)
+        with local_git_environment() as environment:
+            check_local_history(repo, environment, local)
+        base, candidate = local_comparison(local)
     stored = saved.get("materiales")
     require(isinstance(stored, dict) and isinstance(stored.get("archivos"), list)
             and all(isinstance(f, dict) and isinstance(f.get("archivo"), str) for f in stored["archivos"])
@@ -533,7 +587,7 @@ def from_preview(repo, path):
         # Comparar tipos JSON (false y 0 son distintos) sin depender del orden de las claves.
         require(json.dumps(saved.get(field), sort_keys=True) == json.dumps(expected, sort_keys=True),
                 f"La vista guardada no coincide en {field}")
-    return materials, selected
+    return materials, selected, local
 
 
 def main(argv=None):
@@ -541,12 +595,14 @@ def main(argv=None):
         description=__doc__, epilog="Para planificar una revisión desde una petición, usa plan_pr_review.py --help.")
     parser.add_argument("--repo", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--base", help="SHA completo de la base del diff (o rama local con --save-preview o --reviewable-only)")
+    mode.add_argument("--base", help="SHA completo de la base del diff (o rama local con --merge-base, --save-preview o --reviewable-only)")
     mode.add_argument("--pr-url", help="URL de la PR de GitHub para listar cambios o generar la vista previa")
     mode.add_argument("--from-preview", type=Path, help="Reconstruye con Git local una vista guardada de diff local o PR")
     # Antes de añadir --save-preview, argparse aceptaba --s como abreviatura de --snapshot.
     mode.add_argument("--snapshot", "--s", help="SHA completo de la única versión C++")
-    parser.add_argument("--candidate", help="SHA completo del candidato (o rama local con --save-preview o --reviewable-only); requiere --base")
+    parser.add_argument("--candidate", help="SHA completo del candidato (o rama local con --merge-base, --save-preview o --reviewable-only); requiere --base")
+    parser.add_argument("--merge-base", action="store_true",
+                        help="Compara desde el ancestro común único de --base y --candidate locales")
     parser.add_argument("--file", action="append",
                         help="Ruta explícita (hasta tres): .py, .java, .cpp, .h o .hpp en diff; solo C++ en snapshot")
     parser.add_argument("--criterion", action="append")
@@ -560,9 +616,13 @@ def main(argv=None):
     parser.add_argument("--save-preview", type=Path, metavar="RUTA",
                         help="Guarda la vista del diff local o de la PR en un archivo nuevo en vez de imprimirla")
     parser.add_argument("--model", help="Identificador explícito de modelo")
+    # Conservar la abreviatura de --model anterior a --merge-base.
+    parser.add_argument("--m", dest="model", help=argparse.SUPPRESS)
     parser.add_argument("--provider", help="ID de proveedor ya configurado en Codex; no admite URLs ni definiciones")
     parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     args = parser.parse_args(argv)
+    if args.merge_base and (args.base is None or args.candidate is None):
+        parser.error("--merge-base requiere --base y --candidate locales")
     if args.reviewable_only and not args.list_files:
         parser.error("--reviewable-only requiere --list-files")
     if args.save_preview is not None:
@@ -598,7 +658,8 @@ def main(argv=None):
             if args.pr_url is not None:
                 listing = list_pr_files(repo, args.pr_url, reviewable_only=args.reviewable_only)
             else:
-                listing = list_local_files(repo, args.base, args.candidate, reviewable_only=args.reviewable_only)
+                listing = list_local_files(repo, args.base, args.candidate,
+                                           reviewable_only=args.reviewable_only, merge_base=args.merge_base)
             # Los escapes JSON conservan también los bytes de rutas Git ajenas a UTF-8.
             print(json.dumps(listing, indent=2))
             return 0
@@ -606,9 +667,10 @@ def main(argv=None):
                                              reasoning_effort=args.reasoning_effort)
         validate_codex_provider(args.provider)
         repo = args.repo.resolve(strict=True)
+        local = None
         if args.from_preview is not None:
             try:
-                materials, selected = from_preview(repo, args.from_preview)
+                materials, selected, local = from_preview(repo, args.from_preview)
             except GitQueryError as exc:
                 raise ValueError(f"{exc}. Comprueba que --repo contiene los objetos Git de la vista previa.") from exc
             validate_codex_provider(selected["provider"])
@@ -617,13 +679,16 @@ def main(argv=None):
         elif args.snapshot is not None:
             materials = prepare_snapshot(repo, args.snapshot, args.file, args.criterion)
         else:
-            base, candidate = args.base, args.candidate
-            if args.save_preview is not None:
-                base, candidate = pin_local_diff(repo, base, candidate)
-            materials = prepare(repo, base, candidate, args.file, args.criterion)
+            with local_git_environment() as environment:
+                local = resolve_local_diff(repo, environment, args.base, args.candidate,
+                                           allow_branches=args.save_preview is not None, merge_base=args.merge_base)
+            materials = prepare(repo, *local_comparison(local), args.file, args.criterion)
+        uses_ancestor = local is not None and "ancestro_comun" in local
         if not args.invoke_model:
-            preview = (local_preview_document(materials) if args.base is not None and args.save_preview is not None
-                       else preview_document(materials))
+            if uses_ancestor or (args.base is not None and args.save_preview is not None):
+                preview = local_preview_document(materials, local)
+            else:
+                preview = preview_document(materials)
             reviewer_options = reviewer_config.invocation_options(selected)
             if args.pr_url is not None:
                 preview["pull_request"] = pr
@@ -636,7 +701,10 @@ def main(argv=None):
             else:
                 save_preview(args.save_preview, content)
             return 0
-        result = run_review(materials, args.output, **reviewer_config.invocation_options(selected))
+        options = reviewer_config.invocation_options(selected)
+        if uses_ancestor:
+            options["local"] = {key: local[key] for key in ("base", "candidato", "ancestro_comun")}
+        result = run_review(materials, args.output, **options)
     except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
         print(f"review_diff: {exc}", file=sys.stderr)
         return 2
