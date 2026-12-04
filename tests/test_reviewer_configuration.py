@@ -494,6 +494,9 @@ class ReviewerConfigurationTests(unittest.TestCase):
         (self.repo / "grande.py").write_bytes(b"x" * (review_diff.MAX_FILE + 1))
         (self.repo / "app.py").chmod(0o755)
         head = self.commit()
+        listing = subprocess.check_output(self.cli + ["--base", self.head, "--candidate", head,
+                                                      "--list-files", "--reviewable-only"])
+        self.assertEqual(json.loads(listing), {"base": self.head, "candidato": head, "archivos": []})
         propose, _, proposal, _ = self.planning_commands(self.head, head, "Revisa los cambios")
         gh = self.bin / "gh"
         gh.write_text(gh.read_text().replace("#!/bin/sh\n", '#!/bin/sh\ntouch "$0.called"\n'))
@@ -620,6 +623,53 @@ class ReviewerConfigurationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertFalse(view.exists())
         self.assertEqual(self.calls_read(), [])
+
+    def test_reviewable_listing_matches_planner_inventory_for_local_and_pr(self):
+        self.git(self.repo, "checkout", "-qb", "base-revision")
+        (self.repo / "base.hpp").write_text("int stock();\n")
+        base = self.commit()
+        self.git(self.repo, "checkout", "-qb", "tema", self.head)
+        app = self.repo / "app.py"
+        app.unlink()
+        app.mkdir()
+        for path in ("app.py/hijo.py", "uno.cpp", "dos.h", "Tres.java", "notas.md"):
+            (self.repo / path).write_text("/* fixture */\n")
+        (self.repo / "enlace.py").symlink_to("app.py/hijo.py")
+        candidate = self.commit()
+
+        gh = self.bin / "gh"
+        gh.write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        gh.chmod(0o700)
+        self.configure_fake(plan={"archivos": ["dos.h"], "criterios": ["Comprueba la cabecera."], "pregunta": None})
+        for local in (True, False):
+            with self.subTest(local=local):
+                if local:
+                    source = ["--base", "base-revision", "--candidate", "tema"]
+                    full_source = ["--base", base, "--candidate", candidate]
+                    metadata = {"base": base, "candidato": candidate}
+                else:
+                    url = self.pr_cli(base, candidate)[-1]
+                    source = full_source = ["--pr-url", url]
+                    metadata = {"url": url, "base_rama": base, "ancestro_comun": self.head, "candidato": candidate}
+
+                expected = [("Tres.java", "añadido"), ("app.py/hijo.py", "añadido")]
+                if local:
+                    expected.append(("base.hpp", "eliminado"))
+                expected.extend([("dos.h", "añadido"), ("uno.cpp", "añadido")])
+                complete = sorted(expected + [("app.py", "eliminado"), ("enlace.py", "añadido"), ("notas.md", "añadido")])
+                calls = self.calls_read()
+                for args, pairs in ((full_source + ["--list-files"], complete),
+                                    (source + ["--list-files", "--reviewable-only"], expected)):
+                    listing = json.loads(subprocess.check_output(self.cli + args))
+                    self.assertEqual(listing, {**metadata, "archivos": [{"ruta": p, "estado": s} for p, s in pairs]})
+                self.assertEqual(self.calls_read(), calls)
+                proposal = self.root / ("local.json" if local else "pr.json")
+                subprocess.run([sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "propose",
+                                "--repo", str(self.repo), *source, "--request", "Revisa las cabeceras.",
+                                "--invoke-planner", "--save-proposal", str(proposal)], check=True, capture_output=True)
+                received = json.loads((self.root / "planificador.json").read_bytes())
+                self.assertEqual(received["prompt"]["archivos"], listing["archivos"])
+                self.assertFalse((self.bin / "gh.called").exists())
 
     def test_planner_skips_file_replaced_by_directory_before_invocation(self):
         path = self.repo / "app.py"

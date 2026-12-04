@@ -219,6 +219,21 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertFalse((self.root / "gh.queries").exists())
         self.assertFalse(output.exists())
 
+    def test_reviewable_only_requires_listing_before_pr_query(self):
+        result = self.pr_cli(self.base, self.head, "--file", "app.py", "--criterion", self.criteria[0],
+                             "--reviewable-only")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--reviewable-only requiere --list-files", result.stderr)
+        self.assertFalse((self.root / "gh.queries").exists())
+
+    def test_reviewable_listing_reports_missing_blob(self):
+        oid = self.git("rev-parse", f"{self.head}:app.py").strip()
+        (self.repo / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
+        result = self.pr_cli(self.base, self.head, "--list-files", "--reviewable-only")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("tamaño de un blob".encode(), result.stderr)
+        self.assertEqual(result.stdout, b"")
+
     def test_pr_preview_reuses_selected_materials(self):
         result = self.pr_preview(self.base, self.head)
         self.assertEqual(result.returncode, 0, result.stderr)
