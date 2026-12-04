@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -642,6 +643,105 @@ class ReviewerConfigurationTests(unittest.TestCase):
             self.assertEqual((entry["base"]["texto"], entry["candidato"]["texto"]), ("stock += 1\n", "stock += cantidad\n"))
         self.assertEqual(sum("--output-last-message" in args for args in self.calls_read()), 3)
         self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_merge_base_pins_manual_review_and_clarification_offline(self):
+        self.git(self.repo, "branch", "candidata", self.head)
+        self.git(self.repo, "checkout", "-qb", "base-local", self.base)
+        (self.repo / "solo base.py").write_text("only_base = True\n")
+        branch_base = self.commit()
+        self.assertEqual(shutil.which(review_case.CODEX_EXECUTABLE), str(self.fake))
+        offline = {**os.environ, "PATH": str(self.root)}
+        pair = ["--base", "base-local", "--candidate", "candidata"]
+        effective = {"base": branch_base, "candidato": self.head, "ancestro_comun": self.base}
+        app = {"ruta": "app.py", "estado": "modificado"}
+        listing = self.cli + pair + ["--list-files", "--reviewable-only"]
+        self.assertEqual(json.loads(subprocess.check_output(listing, env=offline))["archivos"],
+                         [app, {"ruta": "solo base.py", "estado": "eliminado"}])
+        for options in (["--list-files"], ["--list-files", "--reviewable-only"]):
+            self.assertEqual(json.loads(subprocess.check_output(
+                self.cli + pair + options + ["--merge-base"], env=offline)), {**effective, "archivos": [app]})
+
+        criterion = "Conservar el valor previo."
+        manual = self.cli + pair + ["--merge-base", "--file", "app.py", "--criterion", criterion]
+        manual_view, proposal, closed, view = (self.root / name for name in
+                                               ("manual.json", "pregunta.json", "plan.json", "vista.json"))
+        baseline = subprocess.check_output(manual, env=offline)
+        subprocess.run(manual + ["--save-preview", str(manual_view)], env=offline, check=True)
+        self.assertEqual(manual_view.read_bytes(), baseline)
+        replay = self.cli + ["--from-preview", str(view)]
+        self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": "¿Qué valor?"})
+        planner = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py")]
+        repo = ["--repo", str(self.repo)]
+        subprocess.run(planner + ["propose", *repo, *pair, "--merge-base", "--request", "Comprueba el valor.",
+                                  "--invoke-planner", "--save-proposal", str(proposal)], check=True)
+        self.assertEqual(json.loads(proposal.read_bytes())["diff_local"], effective)
+        self.assertEqual(json.loads((self.root / "planificador.json").read_bytes())["prompt"]["archivos"], [app])
+
+        self.git(self.repo, "checkout", "--detach", "-q", self.base)
+        self.git(self.repo, "branch", "-f", "base-local", self.head)
+        self.git(self.repo, "branch", "-f", "candidata", branch_base)
+        self.configure_fake(plan={"archivos": ["app.py"], "criterios": [criterion], "pregunta": None})
+        answer = self.answer_command(proposal, "El valor anterior.", closed)
+        subprocess.run(answer, check=True)
+        self.assertEqual(json.loads(closed.read_bytes())["diff_local"], effective)
+        self.assertEqual(json.loads((self.root / "planificador.json").read_bytes())["prompt"]["archivos"], [app])
+        prepare = planner + ["preview", *repo, "--from-proposal", str(closed), "--save-preview", str(view)]
+        subprocess.run(prepare, env=offline, check=True)
+        self.assertEqual(view.read_bytes(), baseline)
+        self.assertEqual(subprocess.check_output(replay, env=offline), baseline)
+        selected = json.loads(baseline)["materiales"]
+        self.assertEqual(selected["commit_base"], self.base)
+        self.assertEqual(selected["archivos"][0]["base"]["texto"], "value = 1\n")
+
+        calls = self.calls_read()
+        self.assertEqual(sum("--output-last-message" in args for args in calls), 2)
+        for path in (proposal, closed, view):
+            document = json.loads(path.read_bytes())
+            document["diff_local"]["ancestro_comun"] = branch_base
+            path.write_bytes(review_diff.json_bytes(document))
+        invalid_answer = self.root / "incorrecta.json"
+        invalid_view = self.root / "incorrecta-vista.json"
+        output = self.root / "revision"
+        for command, destination in ((self.answer_command(proposal, "El valor anterior.", invalid_answer), invalid_answer),
+                                     (prepare[:-1] + [str(invalid_view)], invalid_view),
+                                     (replay + ["--invoke-model", "--output", str(output)], output)):
+            result = subprocess.run(command, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(b"no coincide con el ancestro guardado", result.stderr)
+            self.assertFalse(destination.exists())
+        self.assertEqual(self.calls_read(), calls)
+
+    def test_merge_base_rejects_missing_or_multiple_ancestors_before_outputs(self):
+        def commit_with_parents(*parents):
+            tree = self.git(self.repo, "rev-parse", f"{self.head}^{{tree}}").strip()
+            args = [arg for parent in parents for arg in ("-p", parent)]
+            return self.git(self.repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                            "-c", "commit.gpgsign=false", "commit-tree", tree, *args, "-m", "Ancestro de prueba").strip()
+
+        other = commit_with_parents(self.base)
+        left = commit_with_parents(self.head, other)
+        right = commit_with_parents(other, self.head)
+        independent = commit_with_parents()
+        self.assertEqual(shutil.which(review_case.CODEX_EXECUTABLE), str(self.fake))
+        proposal, view = self.root / "plan.json", self.root / "vista.json"
+        for base, candidate, diagnostic in ((left, right, "varios ancestros comunes"),
+                                            (self.head, independent, "no tienen ancestro común")):
+            pair = ["--base", base, "--candidate", candidate, "--merge-base"]
+            planner = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "propose",
+                       "--repo", str(self.repo), *pair, "--request", "Revisa el cambio.",
+                       "--invoke-planner", "--save-proposal", str(proposal)]
+            review = self.cli + pair + ["--file", "app.py", "--criterion", "Revisa el cambio.",
+                                        "--save-preview", str(view)]
+            for command in (planner, review, self.cli + pair + ["--list-files"]):
+                with self.subTest(diagnostic=diagnostic, command=command):
+                    result = subprocess.run(command, capture_output=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(diagnostic, result.stderr.decode())
+                    self.assertEqual(result.stdout, b"")
+                    self.assertFalse(proposal.exists())
+                    self.assertFalse(view.exists())
+                    self.assertFalse(list(self.root.glob(".vista-*")))
+        self.assertEqual(self.calls_read(), [])
 
     def test_invalid_planning_sources_stop_before_external_calls(self):
         (self.repo / "notas.md").write_text("Sin cambios revisables\n")

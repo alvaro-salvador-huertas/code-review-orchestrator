@@ -93,10 +93,19 @@ python3 -B review_diff.py --repo . --from-preview vista-local.json
 
 Al guardar, `--base` y `--candidate` admiten tanto SHA completos como nombres
 de ramas locales. El primer comando crea un archivo nuevo y deja stdout vacío.
-En el JSON, `diff_local.base` y `diff_local.candidato` fijan los SHA de los
-dos commits cuyos árboles se comparan directamente. `diff_local` también
-registra los archivos y criterios elegidos. Una vista de PR se identifica por
-`pull_request`, que también conserva la URL y el ancestro común.
+En el JSON, `diff_local.base` y `diff_local.candidato` fijan las dos puntas
+solicitadas. `diff_local` también registra los archivos y criterios elegidos.
+Una vista de PR se identifica por `pull_request`, que también conserva la URL
+y el ancestro común.
+
+Usa `--merge-base` con `--base` y `--candidate` para ver qué cambió en la
+candidata desde el ancestro común. Admite ramas locales y SHA completos en
+listados, selección manual y `propose`. El historial debe estar completo y
+tener un único mejor ancestro común. En este modo, el listado y `diff_local`
+incluyen `ancestro_comun` y `materiales.commit_base` identifica ese commit.
+Los artefactos anteriores, sin `ancestro_comun` en `diff_local`, comparan
+directamente las dos puntas. Para una propuesta o vista ya guardada, la CLI
+comprueba la procedencia con Git local y recupera de ella la pareja efectiva.
 
 El segundo comando usa los objetos de Git local para reconstruir los
 materiales y cotejarlos con la vista, junto con las instrucciones y el esquema.
@@ -119,8 +128,9 @@ python3 -B plan_pr_review.py propose --repo "$REPO" --base main --candidate mi-r
 cat propuesta.json
 ```
 
-La comparación usa directamente los dos árboles, incluso si las ramas han
-divergido. El planificador recibe la petición y las rutas elegibles con su
+Por defecto se comparan directamente los dos árboles, incluso si las ramas han
+divergido. Añade `--merge-base` para comparar el ancestro común con la candidata.
+El planificador recibe la petición y las rutas elegibles con su
 estado. La propuesta fija los SHA en `diff_local.base` y `diff_local.candidato`.
 Puedes seguir trabajando en las ramas mientras inspeccionas la propuesta.
 

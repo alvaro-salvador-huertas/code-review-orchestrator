@@ -51,24 +51,20 @@ def validate_plan(plan):
         utf8(criterion, 500, "criterio", nonblank=True)
 
 
-def propose(repo, url, request, *, base=None, candidate=None):
+def propose(repo, url, request, *, base=None, candidate=None, merge_base=False):
     if url is not None:
         with diff.resolved_pr(repo, url) as (environment, pr):
-            return plan_proposal(repo, environment, {"pull_request": pr}, request, [])
-    base, candidate = diff.pin_local_diff(repo, base, candidate)
+            return plan_proposal(repo, environment, {"pull_request": pr},
+                                 (pr["ancestro_comun"], pr["candidato"]), request, [])
     with diff.local_git_environment() as environment:
-        return plan_proposal(repo, environment, {"diff_local": {"base": base, "candidato": candidate}}, request, [])
+        local = diff.resolve_local_diff(repo, environment, base, candidate,
+                                       allow_branches=True, merge_base=merge_base)
+        return plan_proposal(repo, environment, {"diff_local": local},
+                             diff.local_comparison(local), request, [])
 
 
-def plan_proposal(repo, environment, origin, request, clarifications):
-    if "pull_request" in origin:
-        pr = origin["pull_request"]
-        base, candidate = pr["ancestro_comun"], pr["candidato"]
-    else:
-        local = origin["diff_local"]
-        base, candidate = local["base"], local["candidato"]
-        diff.check_local_commits(repo, environment, (base, candidate))
-    inventory = diff.changed_files(repo, environment, base, candidate, reviewable_only=True)
+def plan_proposal(repo, environment, origin, comparison, request, clarifications):
+    inventory = diff.changed_files(repo, environment, *comparison, reviewable_only=True)
     require(inventory, "La comparación no contiene archivos compatibles con la revisión de diffs")
     # --repo también puede nombrar un subdirectorio del clon.
     clone = repo
@@ -122,10 +118,7 @@ def read_proposal(source):
         diff.validate_pr_metadata(pr)
         require(set(pr) == {"url", "base_rama", "ancestro_comun", "candidato"}, "Metadatos de PR inesperados")
     else:
-        local = proposal["diff_local"]
-        require(isinstance(local, dict) and set(local) == {"base", "candidato"}
-                and all(isinstance(oid, str) and diff.OID.fullmatch(oid) for oid in local.values()),
-                "diff_local debe contener los SHA completos de base y candidato")
+        diff.validate_local_metadata(proposal["diff_local"])
     validate_plan(proposal["plan"])
     if proposal["version"] == 2:
         utf8(proposal["peticion"], MAX_REQUEST, "petición original", nonblank=True)
@@ -135,6 +128,16 @@ def read_proposal(source):
             utf8(turn["pregunta"], 500, "pregunta", nonblank=True)
             utf8(turn["respuesta"], MAX_REQUEST, "respuesta", nonblank=True)
     return proposal
+
+
+def pinned_comparison(repo, environment, proposal):
+    if "pull_request" in proposal:
+        pr = proposal["pull_request"]
+        diff.check_pinned_history(repo, environment, pr)
+        return {"pull_request": pr}, (pr["ancestro_comun"], pr["candidato"])
+    local = proposal["diff_local"]
+    diff.check_local_history(repo, environment, local)
+    return {"diff_local": local}, diff.local_comparison(local)
 
 
 def answer_proposal(repo, source, answer, request):
@@ -148,13 +151,8 @@ def answer_proposal(repo, source, answer, request):
         request = proposal["peticion"]
     clarifications = [*proposal.get("aclaraciones", []), {"pregunta": question, "respuesta": answer}]
     with diff.local_git_environment() as environment:
-        if "pull_request" in proposal:
-            pr = proposal["pull_request"]
-            diff.check_pinned_history(repo, environment, pr)
-            origin = {"pull_request": pr}
-        else:
-            origin = {"diff_local": proposal["diff_local"]}
-        return plan_proposal(repo, environment, origin, request, clarifications)
+        origin, comparison = pinned_comparison(repo, environment, proposal)
+        return plan_proposal(repo, environment, origin, comparison, request, clarifications)
 
 
 def prepare_preview(repo, source):
@@ -162,13 +160,12 @@ def prepare_preview(repo, source):
     plan = proposal["plan"]
     require(plan["pregunta"] is None, "Pregunta pendiente: usa answer para responder antes de preparar la vista")
     files, criteria = plan["archivos"], plan["criterios"]
-    if "diff_local" in proposal:
-        local = proposal["diff_local"]
-        materials = diff.prepare(repo, local["base"], local["candidato"], files, criteria)
-        return diff.local_preview_document(materials)
-    pr = proposal["pull_request"]
     with diff.local_git_environment() as environment:
-        diff.check_pinned_history(repo, environment, pr)
+        origin, comparison = pinned_comparison(repo, environment, proposal)
+        if "diff_local" in origin:
+            materials = diff.prepare(repo, *comparison, files, criteria)
+            return diff.local_preview_document(materials, origin["diff_local"])
+        pr = origin["pull_request"]
         materials = diff.prepare_pr_materials(repo, environment, pr, files, criteria)
     return {**diff.preview_document(materials), "pull_request": pr,
             "comando_vista_previa": diff.preview_command(repo, pr, files, criteria, {})}
@@ -203,6 +200,8 @@ def main(argv=None):
     source.add_argument("--pr-url", help="URL de la PR de GitHub")
     source.add_argument("--base", help="Rama local o SHA completo de la base; requiere --candidate")
     plan.add_argument("--candidate", help="Rama local o SHA completo del candidato; requiere --base")
+    plan.add_argument("--merge-base", action="store_true",
+                      help="Compara desde el ancestro común único de --base y --candidate locales")
     plan.add_argument("--request", type=request_text, required=True, help="Petición de revisión en castellano")
     answer.add_argument("--from-proposal", type=Path, required=True, help="Propuesta JSON con pregunta pendiente")
     answer.add_argument("--answer", type=request_text, required=True, help="Respuesta del usuario en castellano")
@@ -215,6 +214,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.action == "propose" and (args.base is None) != (args.candidate is None):
         plan.error("--base y --candidate deben usarse juntos y sin --pr-url")
+    if args.action == "propose" and args.merge_base and args.base is None:
+        plan.error("--merge-base requiere --base y --candidate locales")
     try:
         repo = args.repo.resolve(strict=True)
         if args.action == "preview":
@@ -226,7 +227,8 @@ def main(argv=None):
             if args.action == "answer":
                 document = answer_proposal(repo, args.from_proposal, args.answer, args.request)
             else:
-                document = propose(repo, args.pr_url, args.request, base=args.base, candidate=args.candidate)
+                document = propose(repo, args.pr_url, args.request, base=args.base, candidate=args.candidate,
+                                   merge_base=args.merge_base)
             content = diff.json_bytes(document)
             require(len(content) <= diff.MAX_RESPONSE, "La propuesta con su contexto supera el límite de 32 KiB")
         diff.save_preview(dest, content)
