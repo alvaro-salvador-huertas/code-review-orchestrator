@@ -68,7 +68,23 @@ entrada u operación inválida y un 130 indica interrupción del revisor.
 
 ### Guardar y reabrir el diff local
 
-En la misma terminal, guarda y reabre la selección de `booking_batch.py` del ejemplo anterior.
+Si un nombre contiene espacios interiores, copia la ruta tal como aparece en
+el listado y pásala entre comillas. Por ejemplo, con `REPO` apuntando al clon
+y `BASE` y `CANDIDATO` a los SHA completos que quieres comparar:
+
+```bash
+python3 -B review_diff.py --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" --list-files --reviewable-only
+python3 -B review_diff.py --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" \
+  --file 'src diario/informe final.py' --criterion 'Comprueba el valor del informe.' \
+  --save-preview vista-informe.json
+python3 -B review_diff.py --repo "$REPO" --from-preview vista-informe.json
+```
+
+Los diffs locales y de PR conservan cada espacio ASCII interior. Por ejemplo,
+`informe final.py` e `informe  final.py` pueden identificar archivos distintos.
+
+Para guardar y reabrir la selección de `booking_batch.py`, usa la variable
+`revision` del primer ejemplo en la misma terminal.
 
 ```bash
 python3 -B review_diff.py "${revision[@]}" --save-preview vista-local.json

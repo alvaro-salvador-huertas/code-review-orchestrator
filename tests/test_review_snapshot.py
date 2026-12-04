@@ -97,6 +97,8 @@ class ReviewSnapshotTests(unittest.TestCase):
                 self.assertEqual(process.stdout, b"")
 
     def test_rejects_unselected_types_unsafe_paths_and_symlinks(self):
+        with self.assertRaisesRegex(ValueError, "rutas relativas explícitas"):
+            prepare_snapshot(self.repo, self.commit, ["src diario/app final.cpp"], self.criteria)
         for files in ([], ["other.py"], ["../app.cpp"], ["/tmp/app.cpp"],
                       [":(glob)*.cpp"], ["src/app.cpp"] * 2, ["missing.h"],
                       list(self.sources) + ["private.cpp"]):

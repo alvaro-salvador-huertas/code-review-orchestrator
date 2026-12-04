@@ -21,7 +21,8 @@ import reviewer_configuration as reviewer_config
 
 
 OID = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
-SOURCE_PATH = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*")
+SOURCE_COMPONENT = r"[A-Za-z0-9_](?: *[A-Za-z0-9_.-])*"
+SOURCE_PATH = re.compile(rf"{SOURCE_COMPONENT}(?:/{SOURCE_COMPONENT})*")
 CXX_EXTENSIONS = (".cpp", ".h", ".hpp")
 DIFF_LANGUAGES = {".py": "Python", ".java": "Java", **dict.fromkeys(CXX_EXTENSIONS, "C++")}
 DIFF_PATH_MESSAGE = "Solo se admiten rutas relativas explícitas de archivos .py, .java, .cpp, .h o .hpp"
@@ -128,9 +129,9 @@ def supported_path(path, extensions):
     return len(path) <= 240 and SOURCE_PATH.fullmatch(path) and Path(path).suffix in extensions
 
 
-def validate_selection(files, criteria, extensions, message):
+def validate_selection(files, criteria, extensions, message, *, allow_spaces=True):
     require(1 <= len(files) <= 3 and len(set(files)) == len(files), "Selecciona de 1 a 3 archivos distintos")
-    require(all(supported_path(path, extensions) for path in files), message)
+    require(all(supported_path(path, extensions) and (allow_spaces or " " not in path) for path in files), message)
     require(1 <= len(criteria) <= 5 and all(1 <= len(x.strip()) <= 500 for x in criteria),
             "Indica entre 1 y 5 criterios de hasta 500 caracteres")
 
@@ -325,7 +326,7 @@ def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
 def prepare_snapshot(repo, snapshot, files, criteria):
     require(OID.fullmatch(snapshot), "Indica un SHA completo de un commit local")
     validate_selection(files, criteria, CXX_EXTENSIONS,
-                       "Solo se admiten rutas relativas explícitas de archivos .cpp, .h o .hpp")
+                       "Solo se admiten rutas relativas explícitas de archivos .cpp, .h o .hpp", allow_spaces=False)
     selected = []
     with local_git_environment() as environment:
         require(git(repo, environment, "cat-file", "-t", snapshot) == b"commit\n",

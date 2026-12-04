@@ -335,6 +335,12 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertIn(b"--pr-url solo genera la vista previa", result.stderr)
         self.assertFalse(output.exists())
 
+    def test_rejects_whitespace_other_than_interior_ascii_spaces(self):
+        for path in (" src diario/app.py", "src diario /app.py", "src diario/ app.py", "src diario/app.py ",
+                     "src\tdiario/app.py", "src diario/informe\nfinal.py", "src diario/informe\u00a0final.py"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "rutas relativas explícitas"):
+                prepare(self.repo, self.base, self.head, [path], self.criteria)
+
     def test_rejects_path_escape_unchanged_file_and_symlink(self):
         for path in ("../app.py", ":(glob)*.py", "other.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
