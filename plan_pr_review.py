@@ -162,9 +162,9 @@ def answer_proposal(repo, source, answer, request):
 
 def inspect_proposal(repo, source):
     proposal = read_proposal(source)
-    with diff.local_git_environment() as environment:
-        origin, (base, candidate) = pinned_comparison(repo, environment, proposal)
-        total, inventory = diff.file_inventory(repo, environment, base, candidate, reviewable_only=True)
+    environment = diff.local_git_inspection_environment()
+    origin, (base, candidate) = pinned_comparison(repo, environment, proposal)
+    total, inventory = diff.file_inventory(repo, environment, base, candidate, reviewable_only=True)
 
     if "pull_request" in origin:
         comparison = "pull_request"

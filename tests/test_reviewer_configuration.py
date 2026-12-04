@@ -902,6 +902,47 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(invalid.stdout, b"")
         self.assertEqual(self.calls_read(), [])
 
+    def test_inspect_works_without_a_temporary_directory(self):
+        # Un archivo regular impide crear cualquier hijo, también al ejecutar como root.
+        blocked_temp = self.root / "no-es-directorio"
+        blocked_temp.write_text("Sin temporales.")
+        invalid_config = self.root / "config-invalida"
+        invalid_config.write_text("[seccion sin cerrar\n")
+        trace = self.root / "git.trace"
+        launcher = (
+            "import runpy, sys, tempfile; "
+            "tempfile.tempdir = sys.argv.pop(1); del sys.argv[0]; "
+            "runpy.run_path(sys.argv[0], run_name='__main__')"
+        )
+        proposal = self.root / "propuesta-sin-temporales.json"
+        command = [sys.executable, "-B", "-c", launcher, str(blocked_temp),
+                   str(PROJECT / "plan_pr_review.py"), "inspect", "--repo", str(self.repo),
+                   "--from-proposal", str(proposal)]
+        environment = {**os.environ, "PATH": str(self.root),
+                       "GIT_CONFIG_GLOBAL": str(invalid_config), "GIT_CONFIG_SYSTEM": str(invalid_config),
+                       "GIT_TRACE": str(trace)}
+        origin = {"diff_local": {"base": self.base, "candidato": self.head, "ancestro_comun": self.base}}
+        selected = [{"ruta": "app.py", "estado": "modificado"}]
+        criteria = ["  Conserva el valor.  ", "Mantén el orden."]
+        for question in (None, "¿Qué valor priorizar?"):
+            with self.subTest(question=question):
+                closed = question is None
+                plan = {"archivos": ["app.py"] if closed else [],
+                        "criterios": criteria if closed else [], "pregunta": question}
+                proposal.write_bytes(review_diff.json_bytes({"version": 1, **origin, "plan": plan}))
+                inspected = subprocess.run(command, env=environment, capture_output=True)
+                self.assertEqual(inspected.returncode, 0, inspected.stderr)
+                result = json.loads(inspected.stdout)
+                self.assertEqual(result["diff_local"], origin["diff_local"])
+                self.assertEqual(result["estado"], "plan_cerrado" if closed else "pregunta_pendiente")
+                self.assertEqual(result["elegibles_por_metadatos"], selected)
+                self.assertEqual(result["seleccionadas"], selected if closed else None)
+                self.assertEqual(result["fuera_de_seleccion"], [] if closed else None)
+                self.assertEqual(result["criterios"], plan["criterios"])
+                self.assertEqual(result["pregunta"], question)
+        self.assertFalse(trace.exists())
+        self.assertEqual(self.calls_read(), [])
+
     def test_planner_skips_file_replaced_by_directory_before_invocation(self):
         path = self.repo / "app.py"
         path.unlink()

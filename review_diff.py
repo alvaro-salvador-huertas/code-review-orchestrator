@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 from case_evidence import digest, parse_json, require, snapshot_tree
-from process_environment import process_environment
+from process_environment import base_environment, process_environment
 from repair_case import ProcessInterrupted, timestamp
 from review_case import REASONING_EFFORTS, invoke_reviewer, validate_codex_provider
 import reviewer_configuration as reviewer_config
@@ -78,12 +78,27 @@ def save_preview(path, content):
         os.unlink(temporary)
 
 
+# Prohibir transportes, descargas implícitas y bloqueos opcionales.
+LOCAL_GIT_CONTROLS = {
+    "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0",
+}
+
+
 @contextmanager
 def local_git_environment():
     with process_environment("evaluation") as environment:
-        # Prohibir transportes y consultas remotas de objetos en clones parciales.
-        environment.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+        environment.update(LOCAL_GIT_CONTROLS)
         yield environment
+
+
+def local_git_inspection_environment():
+    # Git solo consulta objetos y metadatos. Anular el hogar sin crearlo
+    # evita resolver inclusiones con "~" en el directorio real del usuario.
+    return {
+        **base_environment(), **LOCAL_GIT_CONTROLS,
+        "HOME": os.devnull, "XDG_CONFIG_HOME": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
+    }
 
 
 class GitQueryError(ValueError):

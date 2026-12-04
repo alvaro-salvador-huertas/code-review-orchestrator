@@ -132,13 +132,14 @@ python3 -B plan_pr_review.py inspect --repo "$REPO" --from-proposal propuesta.js
 ```
 
 El planificador recibe la petición y las rutas elegibles con su estado.
-`inspect` usa solo Git local y devuelve JSON con el tipo de comparación, los
-SHA efectivos, el total de rutas cambiadas y el inventario elegible por
-metadatos. Si hay plan cerrado, muestra la selección en el orden guardado,
-las rutas elegibles que quedaron fuera y los criterios tal como se guardaron.
-Si hay una pregunta pendiente, muestra la pregunta y deja ambos campos de
-selección en `null`. También admite propuestas anteriores y propuestas de PR
-cuyos objetos estén en el clon.
+`inspect` usa solo Git local. Con el comando anterior escribe el JSON en stdout
+y funciona sin un directorio temporal escribible. El JSON incluye el tipo de
+comparación, los SHA efectivos, el total de rutas cambiadas y el inventario
+elegible por metadatos. Si hay plan cerrado, muestra la selección en el orden
+guardado, las rutas elegibles que quedaron fuera y los criterios tal como se
+guardaron. Si hay una pregunta pendiente, muestra la pregunta y deja ambos
+campos de selección en `null`. También admite propuestas anteriores y
+propuestas de PR cuyos objetos estén en el clon.
 
 Revisa el alcance, edita archivos o criterios si hace falta y prepara la vista.
 En este paso se leen y validan las versiones de texto seleccionadas y se
