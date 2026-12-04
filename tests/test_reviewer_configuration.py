@@ -238,6 +238,73 @@ class ReviewerConfigurationTests(unittest.TestCase):
         prepare = cli + ["preview", *repo, "--from-proposal", str(proposal), "--save-preview", str(preview)]
         return propose, prepare, proposal, preview
 
+    def informes_con_espacios(self):
+        names = ("src diario/informe final.py", "src diario/informe  final.py")
+        (self.repo / "src diario").mkdir()
+        for i, name in enumerate(names, 1):
+            (self.repo / name).write_text(f"valor = {i}\n")
+        base = self.commit()
+        for i, name in enumerate(names, 1):
+            (self.repo / name).write_text(f"valor = {10 * i}\n")
+        return names, base, self.commit()
+
+    def test_spaced_diff_paths_list_select_and_replay_literally(self):
+        names, base, head = self.informes_con_espacios()
+        saved_views = []
+        for origin, cmd in (("local", self.cli + ["--base", base, "--candidate", head]),
+                            ("pr", self.pr_cli(base, head))):
+            listing = json.loads(subprocess.check_output(cmd + ["--list-files", "--reviewable-only"]))
+            self.assertEqual(listing["archivos"], [{"ruta": n, "estado": "modificado"} for n in sorted(names)])
+            for i, name in enumerate(names):
+                with self.subTest(origin=origin, name=name):
+                    dest = self.root / f"{origin}-{i}.json"
+                    args = ["--file", name, "--criterion", "Comprueba el valor."]
+                    subprocess.run(cmd + args + ["--save-preview", str(dest)], check=True, capture_output=True)
+                    view = json.loads(dest.read_bytes())
+                    entry, = view["materiales"]["archivos"]
+                    self.assertEqual(entry["archivo"], name)
+                    self.assertEqual(entry["diff"].splitlines()[:2], [f"--- a/{name}", f"+++ b/{name}"])
+                    for side, sha in (("base", base), ("candidato", head)):
+                        blob = self.git(self.repo, "rev-parse", f"{sha}:{name}").strip()
+                        self.assertEqual(entry[side]["blob"], blob)
+                        self.assertEqual(entry[side]["texto"], self.git(self.repo, "cat-file", "blob", blob))
+                    if origin == "pr":
+                        self.assertEqual(view["comando_vista_previa"][-len(args):], args)
+                    else:
+                        self.assertEqual(view["diff_local"]["archivos"], [name])
+                    saved_views.append((dest, view))
+
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        for dest, saved in saved_views:
+            replay = json.loads(subprocess.check_output(self.cli + ["--from-preview", str(dest)]))
+            for field in ("materiales", "instrucciones", "esquema"):
+                self.assertEqual(replay[field], saved[field])
+        self.assertFalse((self.bin / "gh.called").exists())
+
+    def test_planner_and_reviewer_keep_double_space_in_selected_path(self):
+        names, base, head = self.informes_con_espacios()
+        name = names[1]
+        plan = {"archivos": [name], "criterios": ["Comprueba el valor."], "pregunta": None}
+        self.configure_fake(plan=plan)
+        propose, preview, proposal, saved = self.planning_commands(base, head, "Revisa el segundo informe.")
+        subprocess.run(propose + ["--invoke-planner"], check=True, capture_output=True)
+        self.assertEqual(json.loads(proposal.read_bytes())["plan"], plan)
+        (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
+        subprocess.run(preview, check=True, capture_output=True)
+        entry, = json.loads(saved.read_bytes())["materiales"]["archivos"]
+        self.assertEqual(entry["archivo"], name)
+        self.assertEqual(entry["candidato"]["blob"], self.git(self.repo, "rev-parse", f"{head}:{name}").strip())
+        self.assertEqual(entry["candidato"]["texto"], "valor = 20\n")
+
+        finding = {"archivo": name, "lado": "candidato", "linea": 1, "evidencia": "valor = 20",
+                   "impacto": "Cambia el valor exportado.", "comprobacion": "Comparar el valor anterior."}
+        self.configure_fake(findings=[finding])
+        output = self.root / "revision"
+        subprocess.run(self.cli + ["--from-preview", str(saved), "--invoke-model", "--output", str(output)],
+                       check=True, capture_output=True)
+        self.assertEqual(json.loads((output / "resultado.json").read_bytes())["respuesta"]["hallazgos"], [finding])
+        self.assertFalse((self.bin / "gh.called").exists())
+
     def test_plan_reservas_then_edit_and_replay_after_pr_advances(self):
         base, head, manager, _ = self.java_reservas()
         request = "Comprueba si se puede reservar dos veces el mismo palco para la misma fecha"
