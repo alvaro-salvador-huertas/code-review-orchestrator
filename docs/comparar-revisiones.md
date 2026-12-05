@@ -1,0 +1,48 @@
+# Comparar dos revisiones guardadas
+
+Desde la raíz de un clon, con Python 3.12 y Git, ejecuta la demo:
+
+```bash
+python3 -B examples/compare_review_runs/demo.py
+```
+
+El revisor simulado guarda dos informes en un repositorio temporal. Entre
+revisiones se añade una cabecera a `report final.py`. Verás una coincidencia
+del hallazgo de la línea 2 con el de la línea 3. Se muestran la ruta, el
+contexto literal y la coincidencia del mensaje que respaldan el emparejamiento.
+La demo usa Git local y funciona sin red, credenciales, modelos ni Podman.
+
+## Comparar tus registros
+
+Usa los directorios de salida de la revisión estática `review_diff.py`.
+`--repo` apunta al repositorio cuyos commits aparecen en los materiales.
+
+```bash
+python3 -B compare_review_runs.py --repo . \
+  --anterior runs/revision-1 --posterior runs/revision-2 --format json
+```
+
+El formato predeterminado es `text`. El JSON incluye estos grupos:
+
+| Grupo | Lectura |
+| --- | --- |
+| `en_ambas` | Una pareja respaldada por la ruta, la línea y el mensaje. `motivos` enumera las pruebas usadas. |
+| `solo_posterior` | Observación posterior sin pareja en un alcance comparable. |
+| `no_observados_en_posterior` | El informe posterior completo no registró esa observación en un alcance comparable. |
+| `indeterminados` | Falta evidencia del informe, el alcance, la ubicación o la identidad. Las alternativas usan el índice del informe opuesto. |
+
+Que deje de observarse un hallazgo no acredita su corrección. `alcance`
+identifica rutas y lados sin equivalente, además de criterios retirados o
+añadidos. Si falta un informe completo, el estado es `incompleta` y su
+recuento de hallazgos es `null`, distinto de un informe válido con cero
+hallazgos. El comando devuelve 0 si leyó ambos informes completos y 2 ante
+un informe incompleto o argumentos incorrectos.
+
+El comparador conserva los lados `base`, `candidato` y `snapshot`. Usa los
+objetos de Git para verificar las rutas cuando cambian los commits. Sigue
+renombres de blob idéntico inequívocos y renombres con edición cuando Git
+detecta una sola pareja disponible. La línea citada debe conservar el texto
+literal y una ubicación inequívoca. En Python, un cambio de contexto léxico
+o rama de control puede dejar el resultado abierto. Las coincidencias
+automáticas comparan también `impacto` y `comprobacion`. Una paráfrasis
+puede requerir adjudicación humana.

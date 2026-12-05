@@ -30,6 +30,7 @@ Elige un primer recorrido desde la raíz de un clon:
 | Objetivo | Recorrido | Requisitos |
 | --- | --- | --- |
 | Explorar un resultado sin modelo ni ejecutar candidatos. | [Demo del inspector](#demo-sin-modelo). | Python 3 y biblioteca estándar. |
+| Comparar dos revisiones estáticas guardadas. | [Demo de comparación offline](docs/comparar-revisiones.md). | Python 3 y Git local. |
 | Revisar un cambio de Python, Java o C++ desde una PR de GitHub. | [Vista previa de la PR #42](#revisar-una-pr-de-github). | Python 3, Git, clon completo y `gh` con acceso de lectura. |
 | Comprobar la frontera que ejecuta pruebas de proyectos. | [Preparar Podman y ejecutar la sonda](#preparar-el-evaluador-aislado). | Linux, Podman rootless y cgroups v2 con delegación. |
 
