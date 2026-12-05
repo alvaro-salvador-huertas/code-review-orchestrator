@@ -495,7 +495,8 @@ def terminal_text(result):
     for side in ("anterior", "posterior"):
         review = result[side]
         count = "desconocido" if review["hallazgos"] is None else review["hallazgos"]
-        lines.append(f'{side}: {review["estado"]} · hallazgos: {count}')
+        state = review["estado"]
+        lines.append(f'{side}: {state if state.isidentifier() else repr(state)} · hallazgos: {count}')
         if review["detalle"]:
             lines.append(f'  Detalle: {review["detalle"]!r}')
     for name in BUCKETS:
@@ -503,10 +504,11 @@ def terminal_text(result):
         for item in result[name]:
             if name == "en_ambas":
                 lines.append(f'  {location(item["anterior"])} → {location(item["posterior"])}'
-                             + f' · {", ".join(item["motivos"])}')
+                             + f' · {item["posterior"]["impacto"]!r} · {", ".join(item["motivos"])}')
             elif name == "indeterminados":
                 lines.append(f'  {item["revision"]}: {location(item["hallazgo"])}'
-                             + f' · {", ".join(item["motivos"])} · alternativas: {item["alternativas"]}')
+                             + f' · {item["hallazgo"]["impacto"]!r} · {", ".join(item["motivos"])}'
+                             + f' · alternativas: {item["alternativas"]}')
             else:
                 lines.append(f'  {location(item)} · {item["impacto"]!r}')
     if result["alcance"] is not None:
@@ -520,6 +522,18 @@ def terminal_text(result):
     return "\n".join(lines)
 
 
+def exit_code(result, ci):
+    if result["estado"] == "incompleta":
+        return 2
+    if not ci:
+        return 0
+    scope = result["alcance"]
+    if result["indeterminados"] or any(scope[name] for name in (
+            "criterios_retirados", "criterios_añadidos", "sin_equivalente_posterior", "sin_equivalente_anterior")):
+        return 2
+    return int(bool(result["solo_posterior"]))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path("."),
@@ -527,13 +541,15 @@ def main(argv=None):
     parser.add_argument("--anterior", required=True, type=Path, help="Directorio del informe anterior")
     parser.add_argument("--posterior", required=True, type=Path, help="Directorio del informe posterior")
     parser.add_argument("--format", choices=("text", "json"), default="text", help="Formato de salida")
+    parser.add_argument("--ci", action="store_true",
+                        help="Salida 1 si hay hallazgos solo posteriores y 2 ante incertidumbre o alcance distinto")
     args = parser.parse_args(argv)
     result = compare(read_review(args.anterior), read_review(args.posterior), LocalGit(args.repo))
     if args.format == "json":
         sys.stdout.buffer.write(review_diff.json_bytes(result))
     else:
         print(terminal_text(result))
-    return 2 if result["estado"] == "incompleta" else 0
+    return exit_code(result, args.ci)
 
 
 if __name__ == "__main__":

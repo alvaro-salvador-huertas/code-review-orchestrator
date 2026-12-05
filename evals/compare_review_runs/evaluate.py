@@ -13,7 +13,7 @@ sys.path.insert(0, str(PROJECT))
 
 from case_evidence import snapshot_tree
 import compare_review_runs as comparison
-from fixtures import build_cases
+from evals.compare_review_runs.fixtures import build_cases
 
 
 CASES = Path(__file__).with_name("cases.json")

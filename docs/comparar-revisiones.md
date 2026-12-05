@@ -46,3 +46,19 @@ literal y una ubicación inequívoca. En Python, un cambio de contexto léxico
 o rama de control puede dejar el resultado abierto. Las coincidencias
 automáticas comparan también `impacto` y `comprobacion`. Una paráfrasis
 puede requerir adjudicación humana.
+
+## Usar el resultado en CI
+
+Añade `--ci` para activar una comprobación sobre el mismo resultado. Funciona
+en texto y JSON. Incluye los directorios de ambos informes como artefactos de
+entrada y conserva en el clon los commits que registraron.
+
+| Código | Resultado con `--ci` |
+| --- | --- |
+| 0 | Ambos informes completos, alcance comparable y cero observaciones solo posteriores. |
+| 1 | Alcance comparable y al menos una observación solo posterior. |
+| 2 | Informe incompleto, argumento inválido, hallazgo indeterminado o alcance distinto. Incluye casos con objetos Git ausentes para la comparación. |
+
+El código 2 tiene prioridad si también aparecen observaciones posteriores.
+Consulta `indeterminados` y `alcance` para decidir qué evidencia falta. El
+código 1 informa sobre las observaciones guardadas y requiere valoración humana.
