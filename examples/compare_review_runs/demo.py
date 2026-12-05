@@ -16,8 +16,10 @@ import review_diff
 
 
 REPORT = "report final.py"
+HELPER = "helper.py"
 BODY = "def total():\n    subtotal = 0\n    return subtotal\n"
 CRITERIA = ["Check how the report computes its total."]
+IMPACT = "Review the initialization of subtotal."
 
 
 def simulated_review(repo, directory, base, candidate, files, observations):
@@ -45,24 +47,49 @@ def demo(root, output_format):
     root.mkdir()
     repo = root / "repo.git"
     commits = git_fixture(repo, [({}, None), ({REPORT: BODY}, 1), ({REPORT: "# Daily report\n" + BODY}, 2)])
-    impact = "Review the initialization of subtotal."
     old, new = root / "first", root / "second"
-    simulated_review(repo, old, commits[1], commits[2], [REPORT], [(REPORT, 2, impact)])
-    simulated_review(repo, new, commits[1], commits[3], [REPORT], [(REPORT, 3, impact)])
+    simulated_review(repo, old, commits[1], commits[2], [REPORT], [(REPORT, 2, IMPACT)])
+    simulated_review(repo, new, commits[1], commits[3], [REPORT], [(REPORT, 3, IMPACT)])
     if output_format == "text":
         print("Demo sintética. Se usó un revisor simulado local.", flush=True)
     return compare(repo, old, new, output_format)
+
+
+def transitions(root):
+    root.mkdir()
+    repo = root / "repo.git"
+    commits = git_fixture(repo, [({}, None), ({REPORT: BODY, HELPER: "flag = False\n"}, 1),
+                                 ({REPORT: BODY, HELPER: "flag = True\n"}, 2),
+                                 ({REPORT: "# Daily report\n" + BODY, HELPER: "flag = True\n"}, 3)])
+    first, second, third = (root / label for label in ("first", "second", "third"))
+    simulated_review(repo, first, commits[1], commits[2], [REPORT], [(REPORT, 2, IMPACT)])
+    simulated_review(repo, second, commits[1], commits[3], [HELPER], [])
+    simulated_review(repo, third, commits[1], commits[4], [REPORT], [(REPORT, 3, IMPACT)])
+    print("Demo sintética. Se usó un revisor simulado local.", flush=True)
+    for left, right in ((first, second), (second, third), (first, third)):
+        print(f"\n{left.name} → {right.name}", flush=True)
+        code = compare(repo, left, right, "text")
+        if code:
+            return code
+    return 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Keep the fixture and reports in a new directory")
     parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--transitions", action="store_true", help="Also try successive changes in review scope")
     args = parser.parse_args(argv)
+    if args.transitions and args.format != "text":
+        parser.error("--transitions produces text; use --output to compare the saved reports as JSON")
+
+    def run(root):
+        return transitions(root) if args.transitions else demo(root, args.format)
+
     if args.output is not None:
-        return demo(args.output, args.format)
+        return run(args.output)
     with tempfile.TemporaryDirectory(prefix="cro-compare-demo-") as directory:
-        return demo(Path(directory) / "fixture", args.format)
+        return run(Path(directory) / "fixture")
 
 
 if __name__ == "__main__":

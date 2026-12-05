@@ -62,3 +62,21 @@ entrada y conserva en el clon los commits que registraron.
 El código 2 tiene prioridad si también aparecen observaciones posteriores.
 Consulta `indeterminados` y `alcance` para decidir qué evidencia falta. El
 código 1 informa sobre las observaciones guardadas y requiere valoración humana.
+
+## Seguir un hallazgo cuando cambia el alcance
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --transitions
+```
+
+El revisor simulado genera tres revisiones sucesivas. En la primera se observa
+el hallazgo en `report final.py`. En la segunda solo se selecciona
+`helper.py`, aunque el otro archivo sigue en Git. En la tercera se vuelve a
+seleccionar `report final.py`, con su cabecera nueva.
+
+Entre la primera y la segunda, el hallazgo anterior queda indeterminado por
+falta de alcance. Entre la segunda y la tercera, el hallazgo posterior
+también queda indeterminado porque faltaba cobertura anterior. Al comparar
+directamente la primera con la tercera, el hallazgo aparece en ambas y la
+línea pasa de 2 a 3. Usa `--output` con un directorio nuevo para conservar
+los tres registros y comparar cada par a mano.
