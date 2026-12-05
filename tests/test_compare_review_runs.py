@@ -185,6 +185,111 @@ class CompareReviewRuns(unittest.TestCase):
         self.assertEqual(document["recuentos"]["indeterminados"], 2)
         self.assertEqual([item["alternativas"] for item in document["indeterminados"]], [[1], [1]])
 
+    def assert_ci_result(self, repo, trial, code, *, pairs=0, new=0, absent=0, unknown=0, reason=None):
+        response = self.cli(repo, trial, "--ci", "--format", "json")
+        document = json.loads(response.stdout)
+        expected = {"en_ambas": pairs, "solo_posterior": new,
+                    "no_observados_en_posterior": absent, "indeterminados": unknown}
+        self.assertEqual(document["recuentos"], expected)
+        self.assertEqual(response.returncode, code)
+        self.assertEqual(response.stderr, "")
+        text = self.cli(repo, trial, "--ci")
+        self.assertEqual(text.returncode, code)
+        self.assertEqual(text.stderr, "")
+        for key, value in expected.items():
+            self.assertIn(f"{key}: {value}", text.stdout.splitlines())
+        if reason:
+            self.assertEqual([item["revision"] for item in document["indeterminados"]], ["anterior", "posterior"])
+            for item in document["indeterminados"]:
+                self.assertIn(reason, item["motivos"])
+                self.assertEqual(item["alternativas"], [1])
+            self.assertIn(reason, text.stdout)
+        return document
+
+    def test_java_guard_inversion_requires_adjudication(self):
+        path = "Tarifa.java"
+        body = ("class Tarifa {\n"
+                "  int liquidar(boolean mayorista, int saldo) {\n"
+                "    if (mayorista) {\n"
+                "      int factor = 2;\n"
+                "      int bruto = saldo * factor;\n"
+                "      return bruto - 10;\n"
+                "    }\n"
+                "    return saldo;\n"
+                "  }\n"
+                "}\n")
+        impact = "El cálculo descuenta 10 aunque el saldo no cubra el cargo."
+        old = {"files": {path: body}, "findings": [[path, 6, impact]]}
+        with self.subTest("inverted"):
+            new = {"files": {path: body.replace("if (mayorista)", "if (!mayorista)")},
+                   "findings": [[path, 6, impact]]}
+            repo, trial = self.make("inverted-guard", old, new)
+            self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_distinto")
+        with self.subTest("unchanged guard after insertion"):
+            new = {"files": {path: "// Nueva cabecera con llaves: } {\n\n" + body},
+                   "findings": [[path, 8, impact]]}
+            repo, trial = self.make("shifted-guard", old, new)
+            doc = self.assert_ci_result(repo, trial, 0, pairs=1)
+            pair, = doc["en_ambas"]
+            self.assertEqual((pair["anterior"]["linea"], pair["posterior"]["linea"]), (6, 8))
+
+    def test_quoted_path_spaces_are_significant(self):
+        source = "def rutas():\n    return ['registro diario.csv', 'registro  diario.csv']\n"
+        older_impact = 'El validador omite "registro diario.csv".'
+        later_impact = 'El validador omite "registro  diario.csv".'
+        old = report([[FILE, 2, older_impact]], source)
+        with self.subTest("different filenames"):
+            repo, trial = self.make("distinct-quotes", old, report([[FILE, 2, later_impact]], source))
+            doc = self.assert_ci_result(repo, trial, 2, unknown=2, reason="mensaje_distinto_en_misma_linea")
+            self.assertEqual([item["hallazgo"]["impacto"] for item in doc["indeterminados"]],
+                             [older_impact, later_impact])
+        with self.subTest("same filename"):
+            repo, trial = self.make("same-quote", old, old)
+            self.assert_ci_result(repo, trial, 0, pairs=1)
+        with self.subTest("Markdown code span"):
+            quoted_old = report([[FILE, 2, older_impact.replace('"', "``")]], source)
+            quoted_new = report([[FILE, 2, later_impact.replace('"', "``")]], source)
+            repo, trial = self.make("markdown-quote", quoted_old, quoted_new)
+            self.assert_ci_result(repo, trial, 2, unknown=2, reason="mensaje_distinto_en_misma_linea")
+
+    def test_rewritten_line_with_paraphrase_requires_adjudication(self):
+        before = "def media(total, cantidad):\n    # La media solo usa el acumulado.\n    return total / cantidad\n"
+        after = "def media(acumulado, número):\n    # La media solo usa el acumulado.\n    return acumulado / número\n"
+        old = report([[FILE, 3, "Con cantidad igual a cero se lanza una división por cero."]], before)
+        new = report([[FILE, 3, "Un denominador nulo hace que el promedio falle."]], after)
+        with self.subTest("same replacement slot"):
+            repo, trial = self.make("rewritten-citation", old, new)
+            for side, check in (("older", "Llamar a media con cantidad cero."),
+                                ("later", "Invocar media con número igual a cero.")):
+                summary = trial / side / "resultado.json"
+                data = json.loads(summary.read_bytes())
+                data["respuesta"]["hallazgos"][0]["comprobacion"] = check
+                summary.write_bytes(review_diff.json_bytes(data))
+                (trial / side / "revisor/respuesta_original.json").write_bytes(
+                    review_diff.json_bytes(data["respuesta"]))
+            self.assert_ci_result(repo, trial, 2, unknown=2, reason="linea_y_mensaje_reescritos_en_mismo_tramo")
+        with self.subTest("new observation on an added line"):
+            source = before + "\nlimite = -1\n"
+            new = report([[FILE, 3, old["findings"][0][2]], [FILE, 5, "El límite nuevo es negativo."]], source)
+            repo, trial = self.make("genuinely-new", old, new)
+            doc = self.assert_ci_result(repo, trial, 1, pairs=1, new=1)
+            self.assertEqual([item["linea"] for item in doc["solo_posterior"]], [5])
+        with self.subTest("new line beside a separate rewrite"):
+            footer = "\ndef formato():\n    return 'local'\n"
+            previous = report(old["findings"], before + footer)
+            current = report([[FILE, 3, "Un denominador nulo hace que el promedio falle."],
+                              [FILE, 6, "El límite nuevo es negativo."]],
+                             after + footer.replace("    return", "    limite = -1\n    return"))
+            repo, trial = self.make("new-separated-from-rewrite", previous, current)
+            doc = self.assert_ci_result(repo, trial, 2, new=1, unknown=2,
+                                        reason="linea_y_mensaje_reescritos_en_mismo_tramo")
+            self.assertEqual([item["linea"] for item in doc["solo_posterior"]], [6])
+        with self.subTest("different operation at the replacement"):
+            source = before.replace("return total / cantidad", "return cached_total")
+            new = report([[FILE, 3, "El valor en caché puede estar obsoleto."]], source)
+            repo, trial = self.make("different-operation", old, new)
+            self.assert_ci_result(repo, trial, 1, new=1, absent=1)
+
 
 if __name__ == "__main__":
     unittest.main()

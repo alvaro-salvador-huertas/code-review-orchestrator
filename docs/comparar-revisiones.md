@@ -46,10 +46,21 @@ destinos, incluidos los que quedan fuera de la selección. La línea citada
 debe conservar el texto literal y una ubicación inequívoca. Para seguir un bloque entre archivos
 que siguen seleccionados, exige una cita única entre los archivos revisados
 en cada lado y corroboración de su contexto. Los nombres se comparan como
-rutas Git literales, incluidos los espacios y Unicode. En Python, un cambio
-de contexto léxico o rama de control puede dejar el resultado abierto. Las coincidencias
-automáticas comparan también `impacto` y `comprobacion`. Una paráfrasis
-puede requerir adjudicación humana.
+rutas Git literales, incluidos los espacios y Unicode. La comprobación de
+contexto usa el AST en Python y las cabeceras léxicas de los bloques de llaves
+en Java y C++. Un cambio de cabecera deja la pareja abierta con
+`contexto_de_bloque_distinto`. El análisis léxico cubre esos bloques y
+requiere valoración humana para cambios de semántica fuera de ellos.
+
+Las coincidencias automáticas comparan también `impacto` y `comprobacion`.
+La normalización del texto conserva los literales entre comillas y las citas
+de código, incluidos sus espacios internos. Si cambian la cita de código y
+el mensaje a la vez, el comparador busca una sustitución de igual longitud
+anclada a código sin cambios en una ruta y lado verificados. Si las dos
+líneas conservan su estructura léxica al ignorar los nombres, esa misma
+posición ofrece una alternativa indeterminada. El motivo es
+`linea_y_mensaje_reescritos_en_mismo_tramo`. Los cambios sin ese anclaje
+pueden quedar como observaciones separadas.
 
 ## Usar el resultado en CI
 

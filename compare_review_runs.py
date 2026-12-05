@@ -5,10 +5,13 @@ import argparse
 import ast
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from functools import cached_property
+from difflib import SequenceMatcher
+from functools import cache, cached_property
 import hashlib
 import json
+from keyword import iskeyword
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unicodedata
@@ -22,6 +25,16 @@ SIDES = {"base": "commit_base", "candidato": "commit_candidato", "snapshot": "co
 MODES = {b"100644", b"100755"}
 BUCKETS = ("en_ambas", "solo_posterior", "no_observados_en_posterior", "indeterminados")
 RENAME_LIMIT = 200
+BRACED_TOKEN = re.compile(
+    r'(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)'
+    r'|R"(?P<delimiter>[^\s()\\]{0,16})\([\s\S]*?\)(?P=delimiter)"'
+    r'|"""[\s\S]*?"""|"(?:\\[\s\S]|[^"\\])*"'
+    r"|'(?:\\[\s\S]|[^'\\])*'|\w+|[^\s]"
+)
+QUOTED_MESSAGE = re.compile(
+    r'(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)'
+    r'|"(?:\\.|[^"\\])*"|(?<!\w)\'(?:\\.|[^\'\\])*\'(?!\w)|“[^”]*”|‘[^’]*’'
+)
 
 
 @dataclass
@@ -334,12 +347,54 @@ class SourceIndex:
         return self.windows[width][window]
 
     def context(self, line):
-        if line not in self.contexts:
+        key = ("python", line)
+        if key not in self.contexts:
             try:
-                self.contexts[line] = python_context(self.syntax, line)
+                self.contexts[key] = python_context(self.syntax, line)
             except RecursionError:
-                self.contexts[line] = None
-        return self.contexts[line]
+                self.contexts[key] = None
+        return self.contexts[key]
+
+    @cached_property
+    def line_offsets(self):
+        return [0, *(match.end() for match in re.finditer("\n", self.text))]
+
+    def braced_context(self, line):
+        key = ("braces", line)
+        if key not in self.contexts:
+            self.contexts[key] = enclosing_braces(self.text, self.line_offsets[line - 1])
+        return self.contexts[key]
+
+
+def enclosing_braces(text, limit):
+    """Conservar las cabeceras léxicas que abren los bloques de llaves."""
+    blocks, header = [], []
+    previous_block = ()
+    parentheses = 0
+    for token in BRACED_TOKEN.finditer(text):
+        if token.start() >= limit:
+            break
+        if token.group("comment"):
+            continue
+        value = token.group()
+        if value == "{":
+            # La rama else depende también de la condición del bloque previo.
+            guard = previous_block + tuple(header) if header[:1] == ["else"] else tuple(header)
+            blocks.append((guard, parentheses))
+            header.clear()
+            previous_block = ()
+        elif value == "}":
+            if not blocks:
+                return None
+            previous_block, _ = blocks.pop()
+            header.clear()
+        elif value == ";" and parentheses == (blocks[-1][1] if blocks else 0):
+            header.clear()
+            previous_block = ()
+        else:
+            parentheses += (value == "(") - (value == ")")
+            header.append(value)
+    return tuple(guard for guard, _ in blocks)
 
 
 def context_marker(node, field):
@@ -418,33 +473,75 @@ def literal_context(old, new, old_index, new_index, *, python):
     return None
 
 
-def line_reason(old, new, old_index, new_index, *, python):
+def line_evidence(old, new, old_index, new_index, *, python):
     """Exigir línea literal, contexto inequívoco y rama léxica compatible."""
     if old.lines[old_index] != new.lines[new_index]:
-        return None
+        return None, None
     if old.blob == new.blob:
-        return "blob_identico_misma_linea" if old_index == new_index else None
+        return ("blob_identico_misma_linea" if old_index == new_index else None), None
     reason = literal_context(old, new, old_index, new_index, python=python)
-    if reason and python:
+    if not reason:
+        return None, None
+    if python:
         if old.syntax is None and new.syntax is None:
-            return None if reason == "linea_literal_unica_con_linea_vecina" else reason
+            return (None if reason == "linea_literal_unica_con_linea_vecina" else reason), None
         if old.syntax is None or new.syntax is None:
-            return None
+            return None, None
         before, after = old.context(old_index + 1), new.context(new_index + 1)
         if before is None or before != after:
-            return None
-    return reason
+            return None, None
+    else:
+        before, after = old.braced_context(old_index + 1), new.braced_context(new_index + 1)
+        if before is None or after is None:
+            return None, "contexto_de_bloque_no_confirmado"
+        if before != after:
+            return None, "contexto_de_bloque_distinto"
+    return reason, None
+
+
+def anchored_replacements(old, new):
+    """Ubicaciones posibles dentro de una sustitución acotada, nunca parejas."""
+    opcodes = SequenceMatcher(None, old.lines, new.lines).get_opcodes()
+    replacements = set()
+    for index, (tag, start, end, new_start, new_end) in enumerate(opcodes):
+        if tag != "replace" or end - start != new_end - new_start:
+            continue
+        # Limitar las anclas al tramo igual contiguo a la sustitución.
+        begin = max(opcodes[index - 1][1], start - 3) if index and opcodes[index - 1][0] == "equal" else start
+        following = index + 1 < len(opcodes) and opcodes[index + 1][0] == "equal"
+        finish = min(opcodes[index + 1][2], end + 3) if following else end
+        anchors = old.lines[begin:start] + old.lines[end:finish]
+        if any(old.counts[line] == new.counts[line] == 1 and any(char.isalnum() for char in line) for line in anchors):
+            replacements.update(zip(range(start, end), range(new_start, new_end), strict=True))
+    return replacements
+
+
+def line_shape(line):
+    """Conservar operadores y literales aunque cambien los identificadores."""
+    tokens = (token.group() for token in BRACED_TOKEN.finditer(line) if not token.group("comment"))
+    return tuple(None if token.isidentifier() and not iskeyword(token) else token for token in tokens)
+
+
+def normalize_message(message):
+    parts = []
+    stop = 0
+    for literal in QUOTED_MESSAGE.finditer(message):
+        parts.append(re.sub(r"\s+", " ", unicodedata.normalize("NFC", message[stop:literal.start()])))
+        parts.append(literal.group())
+        stop = literal.end()
+    parts.append(re.sub(r"\s+", " ", unicodedata.normalize("NFC", message[stop:])))
+    return "".join(parts).strip()
 
 
 def claim(finding):
-    return tuple(" ".join(unicodedata.normalize("NFC", finding[field]).split())
-                 for field in ("impacto", "comprobacion"))
+    return tuple(normalize_message(finding[field]) for field in ("impacto", "comprobacion"))
 
 
 def findings_graph(older, later, links):
     matches, doubts = {}, {}
     sources = {}
     later_claims = [claim(finding) for finding in later.findings]
+    replacements = cache(anchored_replacements)
 
     def index_source(source):
         if source["blob"] not in sources:
@@ -476,26 +573,32 @@ def findings_graph(older, later, links):
             same_claim = old_claim == later_claims[new_index]
             python = path.endswith(".py") and new_path.endswith(".py")
             if (new_side, new_path) == (side, route_path):
-                location = line_reason(old_source, new_source, left_line, right_line, python=python)
+                location, conflict = line_evidence(old_source, new_source, left_line, right_line, python=python)
                 if same_claim and location:
                     matches[pair] = [route_reason, location, "mismo_impacto_y_comprobacion"]
                 elif location:
                     doubts[pair] = "mensaje_distinto_en_misma_linea"
+                elif conflict:
+                    doubts[pair] = conflict
                 elif same_claim:
                     doubts[pair] = "ubicacion_no_confirmada"
+                elif (literal != new_source.lines[right_line]
+                      and (left_line, right_line) in replacements(old_source, new_source)
+                      and line_shape(literal) == line_shape(new_source.lines[right_line])):
+                    doubts[pair] = "linea_y_mensaje_reescritos_en_mismo_tramo"
             elif same_claim and literal == new_source.lines[right_line]:
                 if side != new_side:
                     doubts[pair] = "lado_del_hallazgo_distinto"
                     continue
                 paths = transferable.get(side, ())
-                location = line_reason(old_source, new_source, left_line, right_line, python=python)
+                location, conflict = line_evidence(old_source, new_source, left_line, right_line, python=python)
                 if (path != new_path and location in ("linea_literal_con_contexto_unico", "blob_identico_misma_linea")
                         and path in paths and new_path in paths
                         and unique_in_review(older, side, paths, literal)
                         and unique_in_review(later, side, paths, literal)):
                     matches[pair] = ["traslado_entre_archivos_en_alcance", location, "mismo_impacto_y_comprobacion"]
                 else:
-                    doubts[pair] = "identidad_de_ruta_no_confirmada"
+                    doubts[pair] = conflict or "identidad_de_ruta_no_confirmada"
     return matches, doubts
 
 
