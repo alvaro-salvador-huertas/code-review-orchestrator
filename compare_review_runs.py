@@ -137,9 +137,17 @@ class LocalGit:
         self.environment = review_diff.local_git_inspection_environment()
         self.calls = 0
 
-    def query(self, *args):
+    def query(self, *args, input_bytes=None):
         self.calls += 1
-        return review_diff.git(self.repo, self.environment, *args)
+        return review_diff.git(self.repo, self.environment, *args, input_bytes=input_bytes)
+
+    def available_commits(self, commits):
+        if not commits:
+            return set()
+        commits = sorted(commits)
+        raw = self.query("cat-file", "--batch-check=%(objecttype)",
+                         input_bytes=("\n".join(commits) + "\n").encode("ascii"))
+        return {oid for oid, kind in zip(commits, raw.splitlines(), strict=True) if kind == b"commit"}
 
     def tree(self, commit, paths):
         raw = self.query("ls-tree", "--full-tree", "-z", commit, "--",
@@ -151,10 +159,12 @@ class LocalGit:
             entries[path.decode("utf-8", "surrogateescape")] = (mode, kind, oid.decode("ascii"))
         return entries
 
+    def tree_changes(self, old, new, *options):
+        return self.query("diff-tree", "-r", "--raw", "--no-abbrev", "--no-commit-id", "-z",
+                          "--no-relative", "--no-ext-diff", "--no-textconv", *options, old, new, "--")
+
     def renames(self, old, new):
-        raw = self.query("diff-tree", "-r", "--raw", "--no-abbrev", "--no-commit-id", "-z",
-                         "--no-relative", "--no-ext-diff", "--no-textconv", "--no-renames",
-                         old, new, "--")
+        raw = self.tree_changes(old, new, "--no-renames")
         fields = iter(raw.split(b"\0")[:-1])
         deleted, added = defaultdict(list), defaultdict(list)
         for header, path in zip(fields, fields, strict=True):
@@ -164,8 +174,22 @@ class LocalGit:
                 deleted[old_blob].append(name)
             elif status == b"A" and new_mode in MODES:
                 added[new_blob].append(name)
-        return {paths[0]: (added[blob][0], "renombre_git_blob_identico")
-                for blob, paths in deleted.items() if len(paths) == len(added.get(blob, ())) == 1}
+        links = {paths[0]: (added[blob][0], "renombre_git_blob_identico")
+                 for blob, paths in deleted.items() if len(paths) == len(added.get(blob, ())) == 1}
+        remaining_old = {path for paths in deleted.values() for path in paths} - links.keys()
+        remaining_new = {path for paths in added.values() for path in paths} - {row[0] for row in links.values()}
+        if len(remaining_old) == len(remaining_new) == 1:
+            raw = self.tree_changes(old, new, "--find-renames=50%", "-l200")
+            fields = iter(raw.split(b"\0")[:-1])
+            for header, path in zip(fields, fields):
+                if not header.split()[-1].startswith(b"R"):
+                    continue
+                old_name = path.decode("utf-8", "surrogateescape")
+                new_name = next(fields).decode("utf-8", "surrogateescape")
+                if old_name in remaining_old and new_name in remaining_new:
+                    links[old_name] = new_name, "renombre_git_con_edicion_unico"
+                    break
+        return links
 
 
 def checked_sources(tree, files, side):
@@ -184,6 +208,12 @@ def file_routes(older, later, git):
     """Mapear el alcance por lado. Las rutas sin pareja conservan su propio motivo."""
     old_scope, new_scope = {}, {}
     links = {}
+    cross = [(old, later.commits[side]) for side, old in older.commits.items()
+             if side in later.commits and old != later.commits[side]]
+    try:
+        available = git.available_commits({oid for endpoints in cross for oid in endpoints})
+    except (OSError, ValueError, subprocess.SubprocessError):
+        available = set()
     for side, old_commit in older.commits.items():
         new_commit = later.commits.get(side)
         old_paths = {path for path, file in older.files.items() if file[side] is not None}
@@ -196,16 +226,28 @@ def file_routes(older, later, git):
         renamed = {}
         if old_commit != new_commit:
             try:
+                require({old_commit, new_commit} <= available, "Faltan commits de la comparación")
                 paths = older.files.keys() | later.files.keys()
                 old_tree, new_tree = git.tree(old_commit, paths), git.tree(new_commit, paths)
                 old_valid = checked_sources(old_tree, older.files, side)
                 new_valid = checked_sources(new_tree, later.files, side)
-                if old_paths - new_paths and new_paths - old_paths:
-                    renamed = git.renames(old_commit, new_commit)
             except (OSError, ValueError, subprocess.SubprocessError):
                 old_scope.update({(side, path): "git_no_disponible" for path in sorted(old_paths)})
                 new_scope.update({(side, path): "git_no_disponible" for path in sorted(new_paths)})
                 continue
+            missing_old = old_paths - new_tree.keys()
+            missing_new = new_paths - old_tree.keys()
+            if missing_old and missing_new:
+                try:
+                    renamed = git.renames(old_commit, new_commit)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    old_scope.update({(side, path): "renombre_no_verificable" for path in sorted(missing_old)})
+                    new_scope.update({(side, path): "renombre_no_verificable" for path in sorted(missing_new)})
+            for scope, missing, names in ((old_scope, missing_old, renamed),
+                                          (new_scope, missing_new, {row[0] for row in renamed.values()})):
+                for path in sorted(missing.difference(names)):
+                    if scope[side, path] == "archivo_fuera_de_alcance":
+                        scope[side, path] = "ruta_ausente_en_el_otro_commit"
         else:
             old_valid = dict.fromkeys(old_paths, True)
             new_valid = dict.fromkeys(new_paths, True)
@@ -242,18 +284,29 @@ def line_reason(old, new, old_index, new_index):
     if old == new:
         return "blob_identico_misma_linea" if old_index == new_index else None
     line = old[old_index]
-    if old.count(line) == new.count(line) == 1:
-        return "linea_literal_unica"
+    unique = old.count(line) == new.count(line) == 1
+
+    def occurs_once(lines, window):
+        width = len(window)
+        return sum(lines[start:start+width] == window for start in range(len(lines) - width + 1)) == 1
+
     for radius in (1, 2, 3):
         if min(old_index, new_index, len(old) - old_index - 1, len(new) - new_index - 1) < radius:
             break
         window = old[old_index-radius:old_index+radius+1]
         if new[new_index-radius:new_index+radius+1] != window:
             break
-        width = len(window)
-        if all(sum(lines[start:start+width] == window for start in range(len(lines) - width + 1)) == 1
-               for lines in (old, new)):
+        if all(occurs_once(lines, window) for lines in (old, new)):
             return "linea_literal_con_contexto_unico"
+    if unique and min(len(old), len(new)) == 1:
+        return "linea_literal_unica_en_archivo_de_una_linea"
+    if unique:
+        for offset in (-1, 1):
+            left, right = old_index + offset, new_index + offset
+            if 0 <= left < len(old) and 0 <= right < len(new):
+                neighbor = old[left]
+                if neighbor == new[right] and any(char.isalnum() for char in neighbor):
+                    return "linea_literal_unica_con_linea_vecina"
     return None
 
 
@@ -328,6 +381,10 @@ def compare(older, later, git):
                 paired.add((left, right))
             else:
                 doubts[left, right] = "emparejamiento_no_univoco"
+        resolved_old = {left for left, _ in paired}
+        resolved_new = {right for _, right in paired}
+        doubts = {pair: reason for pair, reason in doubts.items()
+                  if pair[0] not in resolved_old and pair[1] not in resolved_new}
         for axis, (name, review, scope, bucket) in enumerate((
                 ("anterior", older, old_scope, "no_observados_en_posterior"),
                 ("posterior", later, new_scope, "solo_posterior"))):
