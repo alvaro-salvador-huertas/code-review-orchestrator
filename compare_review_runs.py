@@ -2,6 +2,7 @@
 """Compara dos informes guardados usando solo los registros y objetos Git locales."""
 
 import argparse
+import ast
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property
@@ -208,6 +209,14 @@ def file_routes(older, later, git):
     """Mapear el alcance por lado. Las rutas sin pareja conservan su propio motivo."""
     old_scope, new_scope = {}, {}
     links = {}
+    paths = older.files.keys() | later.files.keys()
+    trees = {}
+
+    def tree(commit):
+        if commit not in trees:
+            trees[commit] = git.tree(commit, paths)
+        return trees[commit]
+
     cross = [(old, later.commits[side]) for side, old in older.commits.items()
              if side in later.commits and old != later.commits[side]]
     try:
@@ -227,8 +236,7 @@ def file_routes(older, later, git):
         if old_commit != new_commit:
             try:
                 require({old_commit, new_commit} <= available, "Faltan commits de la comparación")
-                paths = older.files.keys() | later.files.keys()
-                old_tree, new_tree = git.tree(old_commit, paths), git.tree(new_commit, paths)
+                old_tree, new_tree = tree(old_commit), tree(new_commit)
                 old_valid = checked_sources(old_tree, older.files, side)
                 new_valid = checked_sources(new_tree, later.files, side)
             except (OSError, ValueError, subprocess.SubprocessError):
@@ -277,37 +285,100 @@ def file_routes(older, later, git):
     return links, old_scope, new_scope
 
 
-def line_reason(old, new, old_index, new_index):
-    """Exigir una línea idéntica y una posición inequívoca en el texto archivado."""
-    if old[old_index] != new[new_index]:
-        return None
-    if old == new:
-        return "blob_identico_misma_linea" if old_index == new_index else None
-    line = old[old_index]
-    unique = old.count(line) == new.count(line) == 1
+class SourceIndex:
+    def __init__(self, source):
+        self.blob = source["blob"]
+        self.text = source["texto"]
+        self.lines = review_diff.source_lines(self.text)
+        self.windows = {}
 
-    def occurs_once(lines, window):
+    @cached_property
+    def counts(self):
+        return Counter(self.lines)
+
+    @cached_property
+    def syntax(self):
+        try:
+            return ast.parse(self.text)
+        except (SyntaxError, ValueError, RecursionError):
+            return None
+
+    def occurrences(self, window):
         width = len(window)
-        return sum(lines[start:start+width] == window for start in range(len(lines) - width + 1)) == 1
+        if width not in self.windows:
+            self.windows[width] = Counter(tuple(self.lines[start:start+width])
+                                          for start in range(len(self.lines) - width + 1))
+        return self.windows[width][window]
 
+
+def python_context(tree, line):
+    """Localizar el contexto léxico y las ramas que contienen la línea citada."""
+    location = []
+    node = tree
+    while True:
+        children = [(field, child) for field, values in ast.iter_fields(node) if isinstance(values, list)
+                    for child in values if isinstance(child, (ast.stmt, ast.ExceptHandler))
+                    and child.lineno <= line <= child.end_lineno]
+        if not children:
+            return tuple(location)
+        field, child = children[0]
+        kind = type(node).__name__
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            location.append((kind, node.name, field))
+        elif isinstance(node, (ast.If, ast.While)):
+            location.append((kind, ast.dump(node.test), field))
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            location.append((kind, ast.dump(node.target), ast.dump(node.iter), field))
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            location.append((kind, tuple(ast.dump(item) for item in node.items), field))
+        elif isinstance(node, (ast.Try, ast.TryStar)):
+            location.append((kind, field))
+        elif isinstance(node, ast.ExceptHandler):
+            location.append((kind, ast.dump(node.type) if node.type is not None else "", field))
+        node = child
+
+
+def literal_context(old, new, old_index, new_index):
+    old_lines, new_lines = old.lines, new.lines
+    line = old_lines[old_index]
+    unique = old.counts[line] == new.counts[line] == 1
     for radius in (1, 2, 3):
-        if min(old_index, new_index, len(old) - old_index - 1, len(new) - new_index - 1) < radius:
+        if min(old_index, new_index, len(old_lines) - old_index - 1, len(new_lines) - new_index - 1) < radius:
             break
-        window = old[old_index-radius:old_index+radius+1]
-        if new[new_index-radius:new_index+radius+1] != window:
+        window = tuple(old_lines[old_index-radius:old_index+radius+1])
+        if tuple(new_lines[new_index-radius:new_index+radius+1]) != window:
             break
-        if all(occurs_once(lines, window) for lines in (old, new)):
+        if old.occurrences(window) == new.occurrences(window) == 1:
             return "linea_literal_con_contexto_unico"
-    if unique and min(len(old), len(new)) == 1:
+    if unique and min(len(old_lines), len(new_lines)) == 1:
         return "linea_literal_unica_en_archivo_de_una_linea"
     if unique:
-        for offset in (-1, 1):
-            left, right = old_index + offset, new_index + offset
-            if 0 <= left < len(old) and 0 <= right < len(new):
-                neighbor = old[left]
-                if neighbor == new[right] and any(char.isalnum() for char in neighbor):
+        for direction in (-1, 1):
+            for step in (1, 2, 3):
+                left, right = old_index + direction * step, new_index + direction * step
+                if not (0 <= left < len(old_lines) and 0 <= right < len(new_lines)):
+                    break
+                neighbor = old_lines[left]
+                if neighbor != new_lines[right]:
+                    break
+                if any(char.isalnum() for char in neighbor):
                     return "linea_literal_unica_con_linea_vecina"
     return None
+
+
+def line_reason(old, new, old_index, new_index, *, python):
+    """Exigir línea literal, contexto inequívoco y rama léxica compatible."""
+    if old.lines[old_index] != new.lines[new_index]:
+        return None
+    if old.blob == new.blob:
+        return "blob_identico_misma_linea" if old_index == new_index else None
+    reason = literal_context(old, new, old_index, new_index)
+    if reason and python and (old.syntax is not None or new.syntax is not None):
+        if old.syntax is None or new.syntax is None:
+            return None
+        if python_context(old.syntax, old_index + 1) != python_context(new.syntax, new_index + 1):
+            return None
+    return reason
 
 
 def claim(finding):
@@ -317,20 +388,30 @@ def claim(finding):
 
 def findings_graph(older, later, links):
     matches, doubts = {}, {}
+    sources = {}
+    later_by_file = defaultdict(list)
+    for index, finding in enumerate(later.findings):
+        later_by_file[finding["lado"], finding["archivo"]].append((index, finding, claim(finding)))
+
+    def index_source(source):
+        if source["blob"] not in sources:
+            sources[source["blob"]] = SourceIndex(source)
+        return sources[source["blob"]]
+
     for old_index, left in enumerate(older.findings):
         side, path = left["lado"], left["archivo"]
         route = links.get((side, path))
         if route is None:
             continue
         new_path, route_reason = route
-        old_text = review_diff.source_lines(older.files[path][side]["texto"])
-        new_text = review_diff.source_lines(later.files[new_path][side]["texto"])
-        for new_index, right in enumerate(later.findings):
-            if (right["lado"], right["archivo"]) != (side, new_path):
-                continue
+        old_source = index_source(older.files[path][side])
+        new_source = index_source(later.files[new_path][side])
+        old_claim = claim(left)
+        for new_index, right, new_claim in later_by_file[side, new_path]:
             pair = old_index, new_index
-            location = line_reason(old_text, new_text, left["linea"] - 1, right["linea"] - 1)
-            same_claim = claim(left) == claim(right)
+            location = line_reason(old_source, new_source, left["linea"] - 1, right["linea"] - 1,
+                                   python=path.endswith(".py") and new_path.endswith(".py"))
+            same_claim = old_claim == new_claim
             if same_claim and location:
                 matches[pair] = [route_reason, location, "mismo_impacto_y_comprobacion"]
             elif location:
