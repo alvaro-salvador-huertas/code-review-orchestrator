@@ -7,17 +7,23 @@ import json
 from pathlib import Path
 import random
 from statistics import median
+import sys
 import tempfile
 import time
 
-from evaluate import evaluate
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from evals.compare_review_runs.evaluate import evaluate
 import compare_review_runs as comparison
-from fixtures import build_cases, git_fixture, materials_for, write_review
+from evals.compare_review_runs.fixtures import git_fixture, materials_for, write_review
 
 
 STRATEGIES = ("insert", "delete-prefix", "rename", "rename-edit", "reorder", "repeated-block",
               "scope-drop", "scope-restore", "partial-new", "partial-old", "omitted", "later-only",
               "criteria-change", "duplicate-mention", "delete-statement", "unrelated-context")
+ADVANCED = ("match-guard", "java-guard", "cross-file-move", "cross-file-copy", "competing-moves",
+            "changed-whitespace", "changed-side", "criterion-order")
 CLAIM = "Check that the fixture computation preserves its value."
 
 
@@ -117,8 +123,80 @@ def random_case(seed):
     }
 
 
-def seeded(root, start, count):
-    cases = [random_case(seed) for seed in range(start, start + count)]
+def advanced_case(seed):
+    rand = random.Random(seed)
+    strategy = ADVANCED[seed % len(ADVANCED)]
+    tag = rand.randrange(10**7)
+    a, b, c = rand.choice(("report.py", "café.py", "分析  antes.py")), "destination.py", "second destination.py"
+    body = f"def render_{tag}():\n    value = 0\n    return value\n"
+    earlier_files = {a: body}
+    later_files = {a: body}
+    old_hits, new_hits = [[a, 2, CLAIM]], [[a, 2, CLAIM]]
+    pairs, old_open, new_open, latest = [(1, 1)], [], [], []
+    older, later = {}, {}
+
+    def leave_open(earlier_count, later_count):
+        return [], list(range(1, earlier_count + 1)), list(range(1, later_count + 1))
+
+    if strategy == "match-guard":
+        def guarded(pattern):
+            return (f"def render_{tag}(kind):\n"
+                    "    match kind:\n"
+                    f"        case {pattern!r}:\n"
+                    "            value = 0\n"
+                    "            return value\n")
+        earlier_files[a], later_files[a] = guarded("ordinary"), guarded("historical")
+        old_hits, new_hits = [[a, 4, CLAIM]], [[a, 4, CLAIM]]
+        pairs, old_open, new_open = leave_open(1, 1)
+    elif strategy == "java-guard":
+        a = "Report.java"
+        def guarded(condition):
+            return ("class Report {\n"
+                    f"    int render{tag}(boolean today, boolean yesterday) {{\n"
+                    f"        if ({condition}) {{\n"
+                    "            int value = 0;\n"
+                    "            return value;\n"
+                    "        }\n        return -1;\n    }\n}\n")
+        earlier_files, later_files = {a: guarded("today")}, {a: guarded("yesterday")}
+        old_hits, new_hits = [[a, 4, CLAIM]], [[a, 4, CLAIM]]
+        pairs, old_open, new_open = leave_open(1, 1)
+    elif strategy in ("cross-file-move", "cross-file-copy", "competing-moves"):
+        earlier_files[b] = "spare = 2\n"
+        later_files[b] = earlier_files[b] + "\n" + body
+        if strategy == "cross-file-copy":
+            new_hits = [[b, 4, CLAIM], [a, 2, CLAIM]]
+            pairs, latest = [(1, 2)], [1]
+        else:
+            later_files[a] = "done = True\n"
+            new_hits = [[b, 4, CLAIM]]
+            if strategy == "competing-moves":
+                earlier_files[c] = "available = 1\n"
+                later_files[c] = earlier_files[c] + "\n" + body
+                new_hits.insert(0, [c, 4, CLAIM])
+                pairs, old_open, new_open = leave_open(1, 2)
+    elif strategy == "changed-whitespace":
+        later_files[a] = body.replace("    value = 0", "    value  =  0")
+        pairs, old_open, new_open = leave_open(1, 1)
+    elif strategy == "changed-side":
+        earlier_files[a] = later_files[a] = f"# seeded {tag}\n" + body
+        older["base_files"] = {a: body}
+        old_hits, new_hits = [[a, 2, CLAIM, "base"]], [[a, 3, CLAIM]]
+        pairs, old_open, new_open = leave_open(1, 1)
+    elif strategy == "criterion-order":
+        older["criteria"] = ["Check the arithmetic.", "Check the format."]
+        later["criteria"] = list(reversed(older["criteria"]))
+
+    return {
+        "id": f"seed-{seed}-{strategy}", "strategy": strategy,
+        "older": {"files": earlier_files, "findings": old_hits, **older},
+        "later": {"files": later_files, "findings": new_hits, **later},
+        "expected": {"pairs": pairs, "older_only": [], "later_only": latest,
+                     "open_older": old_open, "open_later": new_open},
+    }
+
+
+def seeded(root, start, count, generate):
+    cases = [generate(seed) for seed in range(start, start + count)]
     result = evaluate(cases, root)
     by_strategy = Counter(case["strategy"] for case in cases)
     failures = [row for row in result["cases"] if not row["matcher_exact"]]
@@ -171,6 +249,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--count", type=int, default=1024)
+    parser.add_argument("--matrix", choices=("single", "advanced"), default="single")
     parser.add_argument("--benchmark", type=int, metavar="REPETITIONS")
     args = parser.parse_args(argv)
     if args.count < 1 or args.start < 0 or (args.benchmark is not None and args.benchmark < 1):
@@ -181,7 +260,8 @@ def main(argv=None):
         if args.benchmark:
             output = {"benchmarks": benchmark(root, args.benchmark)}
         else:
-            output = seeded(root / "cases", args.start, args.count)
+            generate = random_case if args.matrix == "single" else advanced_case
+            output = seeded(root / "cases", args.start, args.count, generate)
     output["elapsed_seconds"] = round(time.monotonic() - started, 3)
     print(json.dumps(output, indent=2, ensure_ascii=False))
     return 1 if output.get("mismatches") else 0

@@ -9,6 +9,8 @@ import compare_review_runs as comparison
 from case_evidence import snapshot_tree
 from evals.compare_review_runs.evaluate import CASES, evaluate
 from evals.compare_review_runs.fixtures import build_cases
+from evals.compare_review_runs.stress import ADVANCED, advanced_case
+from examples.compare_review_runs.demo import simulated_review
 import review_diff
 
 
@@ -43,6 +45,31 @@ class CompareReviewRuns(unittest.TestCase):
         self.assertEqual(len([case for case in cases if case["split"] == "heldout"]), 12)
         result = evaluate(cases, self.directory / "fixture")
         self.assertEqual([row["id"] for row in result["cases"] if not row["matcher_exact"]], [])
+
+    def test_additional_seeded_regressions(self):
+        cases = [advanced_case(20000 + offset) for offset in range(len(ADVANCED))]
+        evaluation = evaluate(cases, self.directory / "fixture")
+        self.assertEqual([row["id"] for row in evaluation["cases"] if not row["matcher_exact"]], [])
+
+    def test_native_unicode_diff_is_saved_and_compared(self):
+        old_path, new_path = "cafe\u0301  final.py", "新しい  📄.py"
+        repo, trial = self.make(
+            "unicode",
+            {"files": {old_path: BODY}, "findings": [[old_path, 2, "Check the total."]]},
+            {"files": {new_path: "# New header\n" + BODY}, "findings": [[new_path, 3, "Check the total."]]},
+        )
+        for label, saved, name, line in (("older", "older-native", old_path, 2),
+                                         ("later", "later-native", new_path, 3)):
+            commits = comparison.read_review(trial / label).commits
+            inventory = review_diff.list_local_files(repo, commits["base"], commits["candidato"],
+                                                     reviewable_only=True)
+            self.assertEqual([row["ruta"] for row in inventory["archivos"]], [name])
+            simulated_review(repo, trial / saved, commits["base"], commits["candidato"], [name],
+                             [(name, line, "Check the total.")])
+        older, later = (comparison.read_review(trial / label) for label in ("older-native", "later-native"))
+        match = comparison.compare(older, later, comparison.LocalGit(repo))["en_ambas"]
+        self.assertEqual([(row["anterior"]["archivo"], row["posterior"]["archivo"]) for row in match],
+                         [(old_path, new_path)])
 
     def test_ci_exit_codes_have_same_output_contract(self):
         exact = report([HIT])
@@ -118,6 +145,45 @@ class CompareReviewRuns(unittest.TestCase):
         doc = json.loads(result.stdout)
         self.assertEqual([(row["anterior"]["linea"], row["posterior"]["linea"]) for row in doc["en_ambas"]], [(6, 9)])
         self.assertEqual([row["hallazgo"]["linea"] for row in doc["indeterminados"]], [3, 5])
+
+    def test_multiline_with_header_change_is_visible(self):
+        earlier = ("def run():\n"
+                   "    with open(\n"
+                   "        record,\n"
+                   "        'w',\n"
+                   "    ) as stream:\n"
+                   "        return stream\n")
+        later = earlier.replace("with open(", "with configure(), open(")
+        observation = [[FILE, 3, "Check which context opens the file."]]
+        repo, trial = self.make("with-header", report(observation, earlier), report(observation, later))
+        result = self.cli(repo, trial, "--format", "json")
+        self.assertEqual(result.returncode, 0)
+        counts = json.loads(result.stdout)["recuentos"]
+        self.assertEqual((counts["en_ambas"], counts["indeterminados"]), (0, 2))
+
+    def test_edited_rename_with_other_changes_in_the_tree(self):
+        long_body = BODY + "# Preserve this report description for the customer.\n"
+        older = {"files": {FILE: long_body, "removed.py": "deleted = None\n"},
+                 "findings": [HIT]}
+        new = "updated  report.py"
+        later = {"files": {new: "# Header\n" + long_body, "unrelated.py": "import argparse\n"},
+                 "findings": [[new, 3, HIT[2]]]}
+        repo, trial = self.make("extra-deletes-additions", older, later)
+        document = json.loads(self.cli(repo, trial, "--format", "json").stdout)
+        self.assertEqual(document["recuentos"]["en_ambas"], 1)
+        self.assertIn("renombre_git_con_edicion_unico", document["en_ambas"][0]["motivos"])
+
+    def test_edited_rename_with_an_unreviewed_alternative_stays_open(self):
+        long_body = BODY + "# Preserve this report description for the customer.\n"
+        older = {"files": {FILE: long_body}, "findings": [HIT]}
+        new = "updated  report.py"
+        later = {"files": {new: "# Header\n" + long_body, "alternate.py": "# Alternate header\n" + long_body},
+                 "selected": [new], "findings": [[new, 3, HIT[2]]]}
+        repo, trial = self.make("hidden-competing-rename", older, later)
+        document = json.loads(self.cli(repo, trial, "--format", "json").stdout)
+        self.assertEqual(document["recuentos"]["en_ambas"], 0)
+        self.assertEqual(document["recuentos"]["indeterminados"], 2)
+        self.assertEqual([item["alternativas"] for item in document["indeterminados"]], [[1], [1]])
 
 
 if __name__ == "__main__":

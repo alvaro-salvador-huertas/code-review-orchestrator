@@ -5,12 +5,16 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import sys
 import tempfile
 
-from evaluate import PROJECT, check_invariants, exact_baseline, expected_sets, extract, score
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from evals.compare_review_runs.evaluate import PROJECT, check_invariants, exact_baseline, expected_sets, extract, score
 from case_evidence import digest, snapshot_tree
 import compare_review_runs as comparison
-from fixtures import write_review
+from evals.compare_review_runs.fixtures import write_review
 import review_diff
 
 

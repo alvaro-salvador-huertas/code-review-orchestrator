@@ -40,10 +40,14 @@ un informe incompleto o argumentos incorrectos.
 
 El comparador conserva los lados `base`, `candidato` y `snapshot`. Usa los
 objetos de Git para verificar las rutas cuando cambian los commits. Sigue
-renombres de blob idéntico inequívocos y renombres con edición cuando Git
-detecta una sola pareja disponible. La línea citada debe conservar el texto
-literal y una ubicación inequívoca. En Python, un cambio de contexto léxico
-o rama de control puede dejar el resultado abierto. Las coincidencias
+renombres de blob idéntico inequívocos. Para un renombre con edición, Git debe
+detectar la pareja y su comprobación aislada debe descartar otros orígenes y
+destinos, incluidos los que quedan fuera de la selección. La línea citada
+debe conservar el texto literal y una ubicación inequívoca. Para seguir un bloque entre archivos
+que siguen seleccionados, exige una cita única entre los archivos revisados
+en cada lado y corroboración de su contexto. Los nombres se comparan como
+rutas Git literales, incluidos los espacios y Unicode. En Python, un cambio
+de contexto léxico o rama de control puede dejar el resultado abierto. Las coincidencias
 automáticas comparan también `impacto` y `comprobacion`. Una paráfrasis
 puede requerir adjudicación humana.
 

@@ -21,6 +21,7 @@ import review_diff
 SIDES = {"base": "commit_base", "candidato": "commit_candidato", "snapshot": "commit_snapshot"}
 MODES = {b"100644", b"100755"}
 BUCKETS = ("en_ambas", "solo_posterior", "no_observados_en_posterior", "indeterminados")
+RENAME_LIMIT = 200
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Review:
     error: str | None = None
     materials: dict | None = None
     findings: list | None = None
+    provenance: str | None = None
 
     @cached_property
     def files(self):
@@ -42,7 +44,8 @@ class Review:
         out = {"estado": self.state, "detalle": self.error, "hallazgos": None}
         if self.findings is not None:
             out.update(hallazgos=len(self.findings), commits=self.commits,
-                       archivos=list(self.files), criterios=self.materials["criterios"])
+                       archivos=list(self.files), criterios=self.materials["criterios"],
+                       procedencia_simulada=self.provenance)
         return out
 
 
@@ -114,7 +117,8 @@ def read_review(directory):
         require(isinstance(reviewer, dict) and reviewer.get("estado") == "finalizada"
                 and type(reviewer.get("codigo_salida")) is int and reviewer["codigo_salida"] == 0
                 and not reviewer.get("error_registro"), "Fallo técnico del revisor")
-        synthetic = reviewer.get("procedencia") == "fixture_sintetico"
+        origin = reviewer.get("procedencia")
+        synthetic = origin == "fixture_sintetico"
         require(type(reviewer.get("invocaciones")) is int and reviewer["invocaciones"] == (0 if synthetic else 1),
                 "Presupuesto de invocaciones incoherente")
         if not synthetic:
@@ -127,7 +131,8 @@ def read_review(directory):
             regular_bytes(directory / "revisor/respuesta_original.json", review_diff.MAX_RESPONSE), materials)
         require(json.dumps(record.get("respuesta"), sort_keys=True) == json.dumps(response, sort_keys=True),
                 "Respuesta archivada inconsistente")
-        return Review(state, materials=materials, findings=response["hallazgos"])
+        return Review(state, materials=materials, findings=response["hallazgos"],
+                      provenance=origin if origin in ("fixture_sintetico", "doble_local") else None)
     except (OSError, ValueError, RecursionError) as error:
         return Review(state if isinstance(state, str) else "ilegible", str(error))
 
@@ -160,11 +165,22 @@ class LocalGit:
             entries[path.decode("utf-8", "surrogateescape")] = (mode, kind, oid.decode("ascii"))
         return entries
 
-    def tree_changes(self, old, new, *options):
+    def tree_changes(self, old, new, *options, paths=()):
         return self.query("diff-tree", "-r", "--raw", "--no-abbrev", "--no-commit-id", "-z",
-                          "--no-relative", "--no-ext-diff", "--no-textconv", *options, old, new, "--")
+                          "--no-relative", "--no-ext-diff", "--no-textconv", *options, old, new, "--",
+                          *(":(literal)" + path for path in sorted(paths)))
 
-    def renames(self, old, new):
+    def edited_renames(self, old, new, paths):
+        raw = self.tree_changes(old, new, "--find-renames=50%", f"-l{RENAME_LIMIT}", paths=paths)
+        fields = iter(raw.split(b"\0")[:-1])
+        result = {}
+        for header, path in zip(fields, fields):
+            if header.split()[-1].startswith(b"R"):
+                destination = next(fields)
+                result[path.decode("utf-8", "surrogateescape")] = destination.decode("utf-8", "surrogateescape")
+        return result
+
+    def renames(self, old, new, selected_old, selected_new):
         raw = self.tree_changes(old, new, "--no-renames")
         fields = iter(raw.split(b"\0")[:-1])
         deleted, added = defaultdict(list), defaultdict(list)
@@ -179,17 +195,23 @@ class LocalGit:
                  for blob, paths in deleted.items() if len(paths) == len(added.get(blob, ())) == 1}
         remaining_old = {path for paths in deleted.values() for path in paths} - links.keys()
         remaining_new = {path for paths in added.values() for path in paths} - {row[0] for row in links.values()}
-        if len(remaining_old) == len(remaining_new) == 1:
-            raw = self.tree_changes(old, new, "--find-renames=50%", "-l200")
-            fields = iter(raw.split(b"\0")[:-1])
-            for header, path in zip(fields, fields):
-                if not header.split()[-1].startswith(b"R"):
-                    continue
-                old_name = path.decode("utf-8", "surrogateescape")
-                new_name = next(fields).decode("utf-8", "surrogateescape")
-                if old_name in remaining_old and new_name in remaining_new:
-                    links[old_name] = new_name, "renombre_git_con_edicion_unico"
-                    break
+        edited_paths = remaining_old | remaining_new
+        if (not (remaining_old & selected_old and remaining_new & selected_new)
+                or max(len(remaining_old), len(remaining_new)) > RENAME_LIMIT
+                or sum(len(path.encode("utf-8", "surrogateescape")) for path in edited_paths) > 32768):
+            return links
+        for old_name, new_name in self.edited_renames(old, new, edited_paths).items():
+            if old_name not in selected_old or new_name not in selected_new:
+                continue
+            other_destinations = remaining_new - {new_name}
+            other_origins = remaining_old - {old_name}
+            # Aislar una punta del renombre para que la asignación global de Git
+            # no oculte una alternativa al retirar su pareja preferida.
+            if other_destinations and self.edited_renames(old, new, {old_name} | other_destinations):
+                continue
+            if other_origins and self.edited_renames(old, new, {new_name} | other_origins):
+                continue
+            links[old_name] = new_name, "renombre_git_con_edicion_unico"
         return links
 
 
@@ -247,7 +269,7 @@ def file_routes(older, later, git):
             missing_new = new_paths - old_tree.keys()
             if missing_old and missing_new:
                 try:
-                    renamed = git.renames(old_commit, new_commit)
+                    renamed = git.renames(old_commit, new_commit, missing_old, missing_new)
                 except (OSError, ValueError, subprocess.SubprocessError):
                     old_scope.update({(side, path): "renombre_no_verificable" for path in sorted(missing_old)})
                     new_scope.update({(side, path): "renombre_no_verificable" for path in sorted(missing_new)})
@@ -291,6 +313,7 @@ class SourceIndex:
         self.text = source["texto"]
         self.lines = review_diff.source_lines(self.text)
         self.windows = {}
+        self.contexts = {}
 
     @cached_property
     def counts(self):
@@ -310,35 +333,64 @@ class SourceIndex:
                                           for start in range(len(self.lines) - width + 1))
         return self.windows[width][window]
 
+    def context(self, line):
+        if line not in self.contexts:
+            try:
+                self.contexts[line] = python_context(self.syntax, line)
+            except RecursionError:
+                self.contexts[line] = None
+        return self.contexts[line]
+
+
+def context_marker(node, field):
+    kind = type(node).__name__
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if field == "cabecera":
+            return kind, node.name, field, ast.dump(node.args)
+        return kind, node.name, field
+    if isinstance(node, ast.ClassDef):
+        bases = tuple(ast.dump(base) for base in node.bases) if field == "cabecera" else ()
+        return kind, node.name, field, bases
+    if isinstance(node, (ast.If, ast.While)):
+        return kind, ast.dump(node.test), field
+    if isinstance(node, (ast.For, ast.AsyncFor)):
+        return kind, ast.dump(node.target), ast.dump(node.iter), field
+    if isinstance(node, (ast.With, ast.AsyncWith)):
+        return kind, tuple(ast.dump(item) for item in node.items), field
+    if isinstance(node, (ast.Try, ast.TryStar)):
+        return kind, field
+    if isinstance(node, ast.ExceptHandler):
+        return kind, ast.dump(node.type) if node.type is not None else "", field
+    if isinstance(node, ast.Match):
+        return kind, ast.dump(node.subject), field
+    if isinstance(node, ast.match_case):
+        return kind, ast.dump(node.pattern), ast.dump(node.guard) if node.guard is not None else ""
+    return None
+
 
 def python_context(tree, line):
     """Localizar el contexto léxico y las ramas que contienen la línea citada."""
+    def covers(child):
+        if isinstance(child, ast.match_case):
+            return child.pattern.lineno <= line <= child.body[-1].end_lineno
+        return isinstance(child, (ast.stmt, ast.ExceptHandler)) and child.lineno <= line <= child.end_lineno
+
     location = []
     node = tree
     while True:
         children = [(field, child) for field, values in ast.iter_fields(node) if isinstance(values, list)
-                    for child in values if isinstance(child, (ast.stmt, ast.ExceptHandler))
-                    and child.lineno <= line <= child.end_lineno]
+                    for child in values if covers(child)]
         if not children:
-            return tuple(location)
+            marker = context_marker(node, "cabecera")
+            return tuple(location if marker is None else [*location, marker])
         field, child = children[0]
-        kind = type(node).__name__
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            location.append((kind, node.name, field))
-        elif isinstance(node, (ast.If, ast.While)):
-            location.append((kind, ast.dump(node.test), field))
-        elif isinstance(node, (ast.For, ast.AsyncFor)):
-            location.append((kind, ast.dump(node.target), ast.dump(node.iter), field))
-        elif isinstance(node, (ast.With, ast.AsyncWith)):
-            location.append((kind, tuple(ast.dump(item) for item in node.items), field))
-        elif isinstance(node, (ast.Try, ast.TryStar)):
-            location.append((kind, field))
-        elif isinstance(node, ast.ExceptHandler):
-            location.append((kind, ast.dump(node.type) if node.type is not None else "", field))
+        marker = context_marker(node, field)
+        if marker is not None:
+            location.append(marker)
         node = child
 
 
-def literal_context(old, new, old_index, new_index):
+def literal_context(old, new, old_index, new_index, *, python):
     old_lines, new_lines = old.lines, new.lines
     line = old_lines[old_index]
     unique = old.counts[line] == new.counts[line] == 1
@@ -352,7 +404,7 @@ def literal_context(old, new, old_index, new_index):
             return "linea_literal_con_contexto_unico"
     if unique and min(len(old_lines), len(new_lines)) == 1:
         return "linea_literal_unica_en_archivo_de_una_linea"
-    if unique:
+    if unique and python:
         for direction in (-1, 1):
             for step in (1, 2, 3):
                 left, right = old_index + direction * step, new_index + direction * step
@@ -372,11 +424,14 @@ def line_reason(old, new, old_index, new_index, *, python):
         return None
     if old.blob == new.blob:
         return "blob_identico_misma_linea" if old_index == new_index else None
-    reason = literal_context(old, new, old_index, new_index)
-    if reason and python and (old.syntax is not None or new.syntax is not None):
+    reason = literal_context(old, new, old_index, new_index, python=python)
+    if reason and python:
+        if old.syntax is None and new.syntax is None:
+            return None if reason == "linea_literal_unica_con_linea_vecina" else reason
         if old.syntax is None or new.syntax is None:
             return None
-        if python_context(old.syntax, old_index + 1) != python_context(new.syntax, new_index + 1):
+        before, after = old.context(old_index + 1), new.context(new_index + 1)
+        if before is None or before != after:
             return None
     return reason
 
@@ -389,35 +444,58 @@ def claim(finding):
 def findings_graph(older, later, links):
     matches, doubts = {}, {}
     sources = {}
-    later_by_file = defaultdict(list)
-    for index, finding in enumerate(later.findings):
-        later_by_file[finding["lado"], finding["archivo"]].append((index, finding, claim(finding)))
+    later_claims = [claim(finding) for finding in later.findings]
 
     def index_source(source):
         if source["blob"] not in sources:
             sources[source["blob"]] = SourceIndex(source)
         return sources[source["blob"]]
 
+    transferable = {}
+    for side in older.commits.keys() & later.commits.keys():
+        old_paths = {path for path, file in older.files.items() if file[side] is not None}
+        new_paths = {path for path, file in later.files.items() if file[side] is not None}
+        if old_paths == new_paths and all(links.get((side, path)) == (path, "misma_ruta") for path in old_paths):
+            transferable[side] = sorted(old_paths)
+
+    def unique_in_review(review, role, paths, line):
+        return sum(index_source(review.files[path][role]).counts[line] for path in paths) == 1
+
     for old_index, left in enumerate(older.findings):
         side, path = left["lado"], left["archivo"]
-        route = links.get((side, path))
-        if route is None:
-            continue
-        new_path, route_reason = route
+        route_path, route_reason = links.get((side, path), (None, None))
         old_source = index_source(older.files[path][side])
-        new_source = index_source(later.files[new_path][side])
+        left_line = left["linea"] - 1
+        literal = old_source.lines[left_line]
         old_claim = claim(left)
-        for new_index, right, new_claim in later_by_file[side, new_path]:
+        for new_index, right in enumerate(later.findings):
             pair = old_index, new_index
-            location = line_reason(old_source, new_source, left["linea"] - 1, right["linea"] - 1,
-                                   python=path.endswith(".py") and new_path.endswith(".py"))
-            same_claim = old_claim == new_claim
-            if same_claim and location:
-                matches[pair] = [route_reason, location, "mismo_impacto_y_comprobacion"]
-            elif location:
-                doubts[pair] = "mensaje_distinto_en_misma_linea"
-            elif same_claim:
-                doubts[pair] = "ubicacion_no_confirmada"
+            new_side, new_path = right["lado"], right["archivo"]
+            new_source = index_source(later.files[new_path][new_side])
+            right_line = right["linea"] - 1
+            same_claim = old_claim == later_claims[new_index]
+            python = path.endswith(".py") and new_path.endswith(".py")
+            if (new_side, new_path) == (side, route_path):
+                location = line_reason(old_source, new_source, left_line, right_line, python=python)
+                if same_claim and location:
+                    matches[pair] = [route_reason, location, "mismo_impacto_y_comprobacion"]
+                elif location:
+                    doubts[pair] = "mensaje_distinto_en_misma_linea"
+                elif same_claim:
+                    doubts[pair] = "ubicacion_no_confirmada"
+            elif same_claim and literal == new_source.lines[right_line]:
+                if side != new_side:
+                    doubts[pair] = "lado_del_hallazgo_distinto"
+                    continue
+                paths = transferable.get(side, ())
+                location = line_reason(old_source, new_source, left_line, right_line, python=python)
+                if (path != new_path and location in ("linea_literal_con_contexto_unico", "blob_identico_misma_linea")
+                        and path in paths and new_path in paths
+                        and unique_in_review(older, side, paths, literal)
+                        and unique_in_review(later, side, paths, literal)):
+                    matches[pair] = ["traslado_entre_archivos_en_alcance", location, "mismo_impacto_y_comprobacion"]
+                else:
+                    doubts[pair] = "identidad_de_ruta_no_confirmada"
     return matches, doubts
 
 
