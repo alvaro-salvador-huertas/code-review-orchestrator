@@ -3,17 +3,20 @@
 
 import argparse
 import ast
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import cache, cached_property
 import hashlib
+from io import StringIO
 import json
 from keyword import iskeyword
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tokenize
 import unicodedata
 
 from case_evidence import digest, parse_json, require
@@ -321,12 +324,13 @@ def file_routes(older, later, git):
 
 
 class SourceIndex:
-    def __init__(self, source):
+    def __init__(self, source, block_paths):
         self.blob = source["blob"]
         self.text = source["texto"]
         self.lines = review_diff.source_lines(self.text)
         self.windows = {}
         self.contexts = {}
+        self.block_paths = block_paths
 
     @cached_property
     def counts(self):
@@ -359,42 +363,72 @@ class SourceIndex:
     def line_offsets(self):
         return [0, *(match.end() for match in re.finditer("\n", self.text))]
 
-    def braced_context(self, line):
-        key = ("braces", line)
+    def braced_context(self, index, evidence):
+        key = ("braces", index)
         if key not in self.contexts:
-            self.contexts[key] = enclosing_braces(self.text, self.line_offsets[line - 1])
-        return self.contexts[key]
+            start = self.line_offsets[index]
+            self.contexts[key] = braced_line(self.text, start, start + len(self.lines[index]), self.block_paths)
+        regions, initial = self.contexts[key]
+        if regions is None:
+            return None
+        starts = [match.start() for match in re.finditer(r"(?=" + re.escape(evidence) + ")", self.lines[index])]
+        contexts = set()
+        for start, end, context in regions:
+            position = bisect_left(starts, end)
+            if position and starts[position - 1] + len(evidence) > start:
+                contexts.add(context)
+        if contexts:
+            return contexts
+        return {initial} if not regions else None
+
+    @cached_property
+    def python_shapes(self):
+        return python_line_shapes(self.text)
+
+    def shape(self, index, *, python):
+        if python:
+            return self.python_shapes.get(index + 1)
+        return line_shape(self.lines[index])
 
 
-def enclosing_braces(text, limit):
-    """Conservar las cabeceras léxicas que abren los bloques de llaves."""
-    blocks, header = [], []
+def braced_line(text, start, end, block_paths):
+    """Localizar el contexto de los tokens de código de la línea citada."""
+    blocks, header = [(0, (), 0)], []
+    regions = []
+    initial = None
     previous_block = ()
     parentheses = 0
     for token in BRACED_TOKEN.finditer(text):
-        if token.start() >= limit:
+        if token.start() >= end:
             break
+        context, _, depth = blocks[-1]
+        on_line = token.end() > start
+        if on_line and initial is None:
+            initial = context
         if token.group("comment"):
             continue
         value = token.group()
         if value == "{":
             # La rama else depende también de la condición del bloque previo.
             guard = previous_block + tuple(header) if header[:1] == ["else"] else tuple(header)
-            blocks.append((guard, parentheses))
+            block = block_paths.setdefault((context, guard), len(block_paths) + 1)
+            blocks.append((block, guard, parentheses))
             header.clear()
             previous_block = ()
         elif value == "}":
-            if not blocks:
-                return None
-            previous_block, _ = blocks.pop()
+            if len(blocks) == 1:
+                return None, None
+            _, previous_block, _ = blocks.pop()
             header.clear()
-        elif value == ";" and parentheses == (blocks[-1][1] if blocks else 0):
+        elif value == ";" and parentheses == depth:
             header.clear()
             previous_block = ()
         else:
+            if on_line:
+                regions.append((token.start() - start, token.end() - start, context))
             parentheses += (value == "(") - (value == ")")
             header.append(value)
-    return tuple(guard for guard, _ in blocks)
+    return regions, blocks[-1][0] if initial is None else initial
 
 
 def context_marker(node, field):
@@ -473,8 +507,9 @@ def literal_context(old, new, old_index, new_index, *, python):
     return None
 
 
-def line_evidence(old, new, old_index, new_index, *, python):
+def line_evidence(old, new, left, right, *, python):
     """Exigir línea literal, contexto inequívoco y rama léxica compatible."""
+    old_index, new_index = left["linea"] - 1, right["linea"] - 1
     if old.lines[old_index] != new.lines[new_index]:
         return None, None
     if old.blob == new.blob:
@@ -491,7 +526,8 @@ def line_evidence(old, new, old_index, new_index, *, python):
         if before is None or before != after:
             return None, None
     else:
-        before, after = old.braced_context(old_index + 1), new.braced_context(new_index + 1)
+        before = old.braced_context(old_index, left["evidencia"])
+        after = new.braced_context(new_index, right["evidencia"])
         if before is None or after is None:
             return None, "contexto_de_bloque_no_confirmado"
         if before != after:
@@ -522,6 +558,28 @@ def line_shape(line):
     return tuple(None if token.isidentifier() and not iskeyword(token) else token for token in tokens)
 
 
+def python_line_shapes(text):
+    """Tokenizar con el contexto del archivo, también para citas de varias líneas."""
+    shapes = defaultdict(list)
+    ignored = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
+               tokenize.DEDENT, tokenize.ENDMARKER}
+    try:
+        for token in tokenize.generate_tokens(StringIO(text).readline):
+            if token.type in ignored:
+                continue
+            if token.type == tokenize.ERRORTOKEN:
+                return {}
+            line = token.start[0]
+            if token.type == tokenize.NAME and not iskeyword(token.string):
+                shapes[line].append(None)
+            else:
+                for index, part in enumerate(token.string.split("\n"), line):
+                    shapes[index].append(part)
+    except (tokenize.TokenError, IndentationError):
+        return {}
+    return {line: tuple(shape) for line, shape in shapes.items()}
+
+
 def normalize_message(message):
     parts = []
     stop = 0
@@ -540,12 +598,13 @@ def claim(finding):
 def findings_graph(older, later, links):
     matches, doubts = {}, {}
     sources = {}
+    block_paths = {}
     later_claims = [claim(finding) for finding in later.findings]
     replacements = cache(anchored_replacements)
 
     def index_source(source):
         if source["blob"] not in sources:
-            sources[source["blob"]] = SourceIndex(source)
+            sources[source["blob"]] = SourceIndex(source, block_paths)
         return sources[source["blob"]]
 
     transferable = {}
@@ -571,9 +630,10 @@ def findings_graph(older, later, links):
             new_source = index_source(later.files[new_path][new_side])
             right_line = right["linea"] - 1
             same_claim = old_claim == later_claims[new_index]
-            python = path.endswith(".py") and new_path.endswith(".py")
+            old_python, new_python = path.endswith(".py"), new_path.endswith(".py")
+            python = old_python and new_python
             if (new_side, new_path) == (side, route_path):
-                location, conflict = line_evidence(old_source, new_source, left_line, right_line, python=python)
+                location, conflict = line_evidence(old_source, new_source, left, right, python=python)
                 if same_claim and location:
                     matches[pair] = [route_reason, location, "mismo_impacto_y_comprobacion"]
                 elif location:
@@ -584,14 +644,15 @@ def findings_graph(older, later, links):
                     doubts[pair] = "ubicacion_no_confirmada"
                 elif (literal != new_source.lines[right_line]
                       and (left_line, right_line) in replacements(old_source, new_source)
-                      and line_shape(literal) == line_shape(new_source.lines[right_line])):
+                      and (shape := old_source.shape(left_line, python=old_python)) is not None
+                      and shape == new_source.shape(right_line, python=new_python)):
                     doubts[pair] = "linea_y_mensaje_reescritos_en_mismo_tramo"
             elif same_claim and literal == new_source.lines[right_line]:
                 if side != new_side:
                     doubts[pair] = "lado_del_hallazgo_distinto"
                     continue
                 paths = transferable.get(side, ())
-                location, conflict = line_evidence(old_source, new_source, left_line, right_line, python=python)
+                location, conflict = line_evidence(old_source, new_source, left, right, python=python)
                 if (path != new_path and location in ("linea_literal_con_contexto_unico", "blob_identico_misma_linea")
                         and path in paths and new_path in paths
                         and unique_in_review(older, side, paths, literal)

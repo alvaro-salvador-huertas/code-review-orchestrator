@@ -48,9 +48,14 @@ que siguen seleccionados, exige una cita única entre los archivos revisados
 en cada lado y corroboración de su contexto. Los nombres se comparan como
 rutas Git literales, incluidos los espacios y Unicode. La comprobación de
 contexto usa el AST en Python y las cabeceras léxicas de los bloques de llaves
-en Java y C++. Un cambio de cabecera deja la pareja abierta con
-`contexto_de_bloque_distinto`. El análisis léxico cubre esos bloques y
-requiere valoración humana para cambios de semántica fuera de ellos.
+en Java y C++. En Java, si la cita es `else { return saldo - 10; }` y se
+invierte el `if` correspondiente, la pareja queda abierta con
+`contexto_de_bloque_distinto`. La comparación toma en cuenta dónde aparece
+la evidencia literal dentro de la línea. Si abarca varias sentencias, o
+el mismo fragmento aparece varias veces, se comprueban los contextos
+posibles. Un cambio en cualquiera de ellos impide confirmar la pareja.
+El análisis es léxico. Por ejemplo, la condición al final de un
+`do { … } while (condición);` queda fuera de las cabeceras analizadas.
 
 Las coincidencias automáticas comparan también `impacto` y `comprobacion`.
 La normalización del texto conserva los literales entre comillas y las citas
@@ -59,8 +64,11 @@ el mensaje a la vez, el comparador busca una sustitución de igual longitud
 anclada a código sin cambios en una ruta y lado verificados. Si las dos
 líneas conservan su estructura léxica al ignorar los nombres, esa misma
 posición ofrece una alternativa indeterminada. El motivo es
-`linea_y_mensaje_reescritos_en_mismo_tramo`. Los cambios sin ese anclaje
-pueden quedar como observaciones separadas.
+`linea_y_mensaje_reescritos_en_mismo_tramo`. En Python se usa el tokenizador
+del lenguaje, que distingue `//` de `/` e identifica `#` como comentario
+fuera de un literal. Por ejemplo, pasar de `return total // cantidad` a
+`return cache` cambia la operación. Sin una coincidencia de estructura o
+sin un anclaje, los hallazgos pueden quedar como observaciones separadas.
 
 ## Usar el resultado en CI
 

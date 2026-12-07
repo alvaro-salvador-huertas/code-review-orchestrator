@@ -35,10 +35,18 @@ class CompareReviewRuns(unittest.TestCase):
         repo = build_cases(root, [{"id": ident, "older": earlier, "later": later}])
         return repo, root / ident
 
-    def cli(self, repo, trial, *extra):
+    def cli(self, repo, trial, *extra, text=True):
         return subprocess.run([sys.executable, "-B", str(ROOT / "compare_review_runs.py"), "--repo", str(repo),
                                "--anterior", str(trial / "older"), "--posterior", str(trial / "later"), *extra],
-                              text=True, capture_output=True, check=False, timeout=15)
+                              text=text, capture_output=True, check=False, timeout=15)
+
+    def set_finding_fields(self, trial, side, **fields):
+        summary = trial / side / "resultado.json"
+        data = json.loads(summary.read_bytes())
+        data["respuesta"]["hallazgos"][0].update(fields)
+        summary.write_bytes(review_diff.json_bytes(data))
+        (trial / side / "revisor/respuesta_original.json").write_bytes(
+            review_diff.json_bytes(data["respuesta"]))
 
     def test_independent_corpus(self):
         cases = json.loads(CASES.read_text())
@@ -187,13 +195,13 @@ class CompareReviewRuns(unittest.TestCase):
 
     def assert_ci_result(self, repo, trial, code, *, pairs=0, new=0, absent=0, unknown=0, reason=None):
         response = self.cli(repo, trial, "--ci", "--format", "json")
+        text = self.cli(repo, trial, "--ci")
         document = json.loads(response.stdout)
         expected = {"en_ambas": pairs, "solo_posterior": new,
                     "no_observados_en_posterior": absent, "indeterminados": unknown}
         self.assertEqual(document["recuentos"], expected)
         self.assertEqual(response.returncode, code)
         self.assertEqual(response.stderr, "")
-        text = self.cli(repo, trial, "--ci")
         self.assertEqual(text.returncode, code)
         self.assertEqual(text.stderr, "")
         for key, value in expected.items():
@@ -205,6 +213,186 @@ class CompareReviewRuns(unittest.TestCase):
                 self.assertEqual(item["alternativas"], [1])
             self.assertIn(reason, text.stdout)
         return document
+
+    def test_java_else_on_cited_line_uses_changed_guard(self):
+        path = "Tarifa.java"
+        before = ("class Tarifa {\n"
+                  "    int liquidar(boolean comercial, int saldo) {\n"
+                  "        if (comercial) { return saldo; }\n"
+                  "        // Aplicar la tarifa alternativa.\n"
+                  "        else { return saldo - 10; }\n"
+                  "    }\n"
+                  "}\n")
+        after = before.replace("if (comercial)", "if (!comercial)")
+        impact = "El descuento puede dar un importe negativo."
+        old = {"files": {path: before}, "findings": [[path, 5, impact]]}
+        new = {"files": {path: after}, "findings": [[path, 5, impact]]}
+        repo, trial = self.make("inline-else", old, new)
+        document = self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_distinto")
+        self.assertEqual([(item["hallazgo"]["linea"], item["hallazgo"]["impacto"])
+                          for item in document["indeterminados"]], [(5, impact), (5, impact)])
+
+    def test_python_floor_division_to_cache_preserves_novelty(self):
+        before = ("def media(total, cantidad, cache):\n"
+                  "    # Se calcula la media del lote.\n"
+                  "    return total // cantidad\n")
+        after = before.replace("return total // cantidad", "return cache")
+        earlier = "Una cantidad cero lanza una división por cero."
+        later = "La media devuelve un valor de caché obsoleto."
+        repo, trial = self.make("floor-to-cache", report([[FILE, 3, earlier]], before),
+                                report([[FILE, 3, later]], after))
+        document = self.assert_ci_result(repo, trial, 1, new=1, absent=1)
+        self.assertEqual([(item["linea"], item["impacto"], item["evidencia"].strip())
+                          for item in document["solo_posterior"]], [(3, later, "return cache")])
+        self.assertEqual([(item["linea"], item["impacto"], item["evidencia"].strip())
+                          for item in document["no_observados_en_posterior"]],
+                         [(3, earlier, "return total // cantidad")])
+
+    def test_java_nested_else_uses_its_own_if_and_ignores_literals(self):
+        path = "Tarifa.java"
+        before = ("class Tarifa {\n"
+                  "    int liquidar(boolean comercial, boolean vip, int saldo) {\n"
+                  "        if (comercial) {\n"
+                  "            if (vip) { saldo += 3; } else { saldo += 2; }\n"
+                  "        } else {\n"
+                  '            String ejemplo = "else } {";\n'
+                  "            /* Si aparece } else { aquí, sigue siendo texto. */\n"
+                  "            return saldo - 10;\n"
+                  "        }\n"
+                  "        return saldo;\n"
+                  "    }\n"
+                  "}\n")
+        impact = "El descuento puede dar un importe negativo."
+        old = {"files": {path: before}, "findings": [[path, 8, impact]]}
+        for label, after, line, changed in (
+                ("outer-guard", before.replace("if (comercial)", "if (!comercial)"), 8, True),
+                ("neighbor-guard", before.replace("if (vip)", "if (!vip)")
+                 .replace("            if (!vip)", "            // Cambia solo esta guarda.\n            if (!vip)"), 9, False),
+                ("shifted-else", before.replace("        if (comercial)", "\n        if (comercial)"), 9, False),
+                ("edited-literal", before.replace("else } {", "else { { {"), 8, False)):
+            with self.subTest(label):
+                new = {"files": {path: after}, "findings": [[path, line, impact]]}
+                repo, trial = self.make(label, old, new)
+                if changed:
+                    self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_distinto")
+                else:
+                    document = self.assert_ci_result(repo, trial, 0, pairs=1)
+                    pair, = document["en_ambas"]
+                    self.assertEqual((pair["anterior"]["linea"], pair["posterior"]["linea"]), (8, line))
+                    self.assertIn("linea_literal_con_contexto_unico", pair["motivos"])
+
+    def test_java_citation_can_disambiguate_statements_on_one_line(self):
+        path = "Tarifa.java"
+        before = ("class Tarifa {\n"
+                  "    int liquidar(boolean comercial, int saldo) {\n"
+                  "        if (comercial) { saldo++; }\n"
+                  "        // Conservar un ancla literal.\n"
+                  "        else { saldo -= 10; } saldo *= 2;\n"
+                  "        return saldo;\n"
+                  "    }\n"
+                  "}\n")
+        after = before.replace("if (comercial)", "if (!comercial)")
+        impact = "El cálculo puede dar un importe negativo."
+        old = {"files": {path: before}, "findings": [[path, 5, impact]]}
+        new = {"files": {path: after}, "findings": [[path, 5, impact]]}
+        for label, evidence, uncertain in (("whole-line", None, True),
+                                          ("guarded", "saldo -= 10;", True),
+                                          ("unguarded", "saldo *= 2;", False)):
+            with self.subTest(label):
+                repo, trial = self.make(label, old, new)
+                if evidence:
+                    for side in ("older", "later"):
+                        self.set_finding_fields(trial, side, evidencia=evidence)
+                if uncertain:
+                    self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_distinto")
+                else:
+                    document = self.assert_ci_result(repo, trial, 0, pairs=1)
+                    pair, = document["en_ambas"]
+                    self.assertEqual([pair[side]["evidencia"] for side in ("anterior", "posterior")],
+                                     [evidence, evidence])
+
+    def test_rewrite_shapes_distinguish_operators_literals_and_comments(self):
+        variants = (
+            ("python-renamed", ".py", "return a // b", "return total // cantidad", True),
+            ("python-comments", ".py", "return a // b # original", "return total // cantidad # editado", True),
+            ("python-literal-and-operator", ".py", 'return ("// #", a // b)', 'return ("// #", total / cantidad)', False),
+            ("python-literal-spaces", ".py", 'return ("// #", a // b)', 'return ("//  #", total // cantidad)', False),
+            ("python-operators", ".py", "return a // b", "return total / cantidad", False),
+            ("java-comments", ".java", "return a / b; // original", "return total / cantidad; // editado", True),
+            ("cpp-comments", ".cpp", "return a / b; // original", "return total / cantidad; // editado", True),
+        )
+        for label, extension, old_line, new_line, uncertain in variants:
+            with self.subTest(label):
+                path = "Media" + extension
+                if extension == ".py":
+                    before = f"def media(a, b):\n    # Ancla del cálculo.\n    {old_line}\n"
+                    line = 3
+                else:
+                    before = ("class Media {\n"
+                              "  int media(int a, int b) {\n"
+                              "    // Ancla del cálculo.\n"
+                              f"    {old_line}\n"
+                              "  }\n"
+                              "};\n")
+                    line = 4
+                after = before.replace(old_line, new_line)
+                older = "La cantidad cero hace fallar este cálculo."
+                later = "El cálculo tiene una precondición sin comprobar."
+                repo, trial = self.make(label, {"files": {path: before}, "findings": [[path, line, older]]},
+                                        {"files": {path: after}, "findings": [[path, line, later]]})
+                if uncertain:
+                    self.assert_ci_result(repo, trial, 2, unknown=2,
+                                          reason="linea_y_mensaje_reescritos_en_mismo_tramo")
+                else:
+                    document = self.assert_ci_result(repo, trial, 1, new=1, absent=1)
+                    self.assertEqual([item["impacto"] for item in document["solo_posterior"]], [later])
+
+    def test_persistent_ambiguous_and_new_findings_preserve_their_identities(self):
+        before = ("def media(a, b):\n"
+                  "    # Ancla del cálculo.\n"
+                  "    return a // b\n\n"
+                  "def tarifa(saldo):\n"
+                  "    cargo = 10\n"
+                  "    return saldo - cargo\n"
+                  "    # Fin de tarifa.\n\n"
+                  "def formato():\n"
+                  "    return 'local'\n")
+        after = (before.replace("a // b", "total // cantidad").replace("media(a, b)", "media(total, cantidad)")
+                 .replace("def tarifa", "# Calcular el cargo.\ndef tarifa")
+                 .replace("    return 'local'", "    limite = -1\n    return 'local'"))
+        persistent = "El cargo puede dejar un saldo negativo."
+        earlier = "La cantidad cero hace fallar la división."
+        paraphrase = "Un divisor nulo impide calcular la media."
+        novelty = "El límite nuevo se inicializa a un valor negativo."
+        old_hits = [[FILE, 3, earlier], [FILE, 7, persistent]]
+        new_hits = [[FILE, 12, novelty], [FILE, 8, persistent], [FILE, 3, paraphrase]]
+        for label in ("mixed", "reordered", "without-ambiguity"):
+            with self.subTest(label):
+                left, right = old_hits, new_hits
+                uncertain = label != "without-ambiguity"
+                if label == "reordered":
+                    left, right = old_hits[::-1], new_hits[::-1]
+                elif not uncertain:
+                    left, right = old_hits[1:], new_hits[:2]
+                repo, trial = self.make(label, report(left, before), report(right, after))
+                document = self.assert_ci_result(repo, trial, 2 if uncertain else 1, pairs=1, new=1,
+                                                unknown=2 if uncertain else 0)
+                pair, = document["en_ambas"]
+                self.assertEqual([(pair[side]["linea"], pair[side]["impacto"]) for side in ("anterior", "posterior")],
+                                 [(7, persistent), (8, persistent)])
+                self.assertEqual(pair["motivos"],
+                                 ["misma_ruta", "linea_literal_con_contexto_unico", "mismo_impacto_y_comprobacion"])
+                self.assertEqual([(hit["linea"], hit["impacto"]) for hit in document["solo_posterior"]],
+                                 [(12, novelty)])
+                if uncertain:
+                    self.assertEqual([(item["revision"], item["hallazgo"]["impacto"], item["alternativas"])
+                                      for item in document["indeterminados"]],
+                                     [("anterior", earlier, [right.index(new_hits[2]) + 1]),
+                                      ("posterior", paraphrase, [left.index(old_hits[0]) + 1])])
+                    self.assertTrue(all(item["motivos"] == ["linea_y_mensaje_reescritos_en_mismo_tramo"]
+                                        for item in document["indeterminados"]))
+                outputs = [self.cli(repo, trial, "--ci", "--format", "json", text=False) for _ in range(2)]
+                self.assertEqual(outputs[0].stdout, outputs[1].stdout)
 
     def test_java_guard_inversion_requires_adjudication(self):
         path = "Tarifa.java"
@@ -261,12 +449,7 @@ class CompareReviewRuns(unittest.TestCase):
             repo, trial = self.make("rewritten-citation", old, new)
             for side, check in (("older", "Llamar a media con cantidad cero."),
                                 ("later", "Invocar media con número igual a cero.")):
-                summary = trial / side / "resultado.json"
-                data = json.loads(summary.read_bytes())
-                data["respuesta"]["hallazgos"][0]["comprobacion"] = check
-                summary.write_bytes(review_diff.json_bytes(data))
-                (trial / side / "revisor/respuesta_original.json").write_bytes(
-                    review_diff.json_bytes(data["respuesta"]))
+                self.set_finding_fields(trial, side, comprobacion=check)
             self.assert_ci_result(repo, trial, 2, unknown=2, reason="linea_y_mensaje_reescritos_en_mismo_tramo")
         with self.subTest("new observation on an added line"):
             source = before + "\nlimite = -1\n"
