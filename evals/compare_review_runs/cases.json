@@ -1,0 +1,1463 @@
+[
+  {
+    "id": "01-same-location",
+    "split": "tuning",
+    "expectation_basis": "Same statement, observation and wording at a stable path and line.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "02-insert-before",
+    "split": "tuning",
+    "expectation_basis": "A comment precedes the function. Its subtotal statement survives verbatim.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "03-delete-before",
+    "split": "tuning",
+    "expectation_basis": "Removing the introductory comment shifts the same statement back a line.",
+    "older": {
+      "files": {
+        "report.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "04-not-observed",
+    "split": "tuning",
+    "expectation_basis": "The independently completed later review covers the same material and reports no findings.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": []
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [
+        1
+      ],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "05-later-only",
+    "split": "tuning",
+    "expectation_basis": "The independently completed earlier review covers the same material and reports no findings.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": []
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [
+        1
+      ],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "06-two-empty",
+    "split": "tuning",
+    "expectation_basis": "Both completed reviews are empty on the same scope.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": []
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": []
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "07-reverse-order",
+    "split": "tuning",
+    "expectation_basis": "The same two individually located findings are reported in reverse order.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          3,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "08-duplicate-citation",
+    "split": "tuning",
+    "expectation_basis": "Two indistinguishable mentions on the earlier side could each be the surviving mention.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1,
+        2
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "09-new-wording",
+    "split": "tuning",
+    "expectation_basis": "The reports describe the same line differently. The text does not establish equivalence.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El cálculo intermedio puede variar"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "10-duplicate-line-context",
+    "split": "tuning",
+    "expectation_basis": "Distinct routine names and return statements identify the two repeated assignments.",
+    "older": {
+      "files": {
+        "report.py": "def alpha():\n    value = 0\n    return 1\ndef beta():\n    value = 0\n    return 2\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          5,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "# demo\ndef alpha():\n    value = 0\n    return 1\ndef beta():\n    value = 0\n    return 2\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          6,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "11-duplicate-block",
+    "split": "tuning",
+    "expectation_basis": "Two identical seven-line blocks leave the surviving occurrence unresolved after an insertion.",
+    "older": {
+      "files": {
+        "report.py": "start = 1\na = 1\nb = 1\nvalue = 0\nc = 1\nd = 1\nend = 1\nstart = 1\na = 1\nb = 1\nvalue = 0\nc = 1\nd = 1\nend = 1\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          4,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "# demo\nstart = 1\na = 1\nb = 1\nvalue = 0\nc = 1\nd = 1\nend = 1\nstart = 1\na = 1\nb = 1\nvalue = 0\nc = 1\nd = 1\nend = 1\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          12,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "12-exact-rename",
+    "split": "tuning",
+    "expectation_basis": "Git removes one path and adds exactly the same blob at one new path.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "daily report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "daily report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "13-edited-rename",
+    "split": "tuning",
+    "expectation_basis": "The file moves and adds a header. The function containing the cited statement is preserved.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "daily report.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "daily report.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "14-duplicate-renames",
+    "split": "tuning",
+    "expectation_basis": "Two removed files and two added files share a blob; the path relation cannot be known.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n",
+        "other.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "moved.py": "def render():\n    subtotal = 3\n    return subtotal\n",
+        "backup.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "moved.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "15-file-dropped",
+    "split": "tuning",
+    "expectation_basis": "The older file remains in Git but the later reviewer selects just the helper.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n",
+        "helpers.py": "marker = True\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n",
+        "helpers.py": "marker = True\n"
+      },
+      "findings": [],
+      "selected": [
+        "helpers.py"
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": []
+    }
+  },
+  {
+    "id": "16-criterion-dropped",
+    "split": "tuning",
+    "expectation_basis": "The later selection omits the criterion under which the old observation was requested.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ],
+      "criteria": [
+        "Check totals",
+        "Check format"
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [],
+      "criteria": [
+        "Check format"
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": []
+    }
+  },
+  {
+    "id": "17-criterion-added-with-pair",
+    "split": "tuning",
+    "expectation_basis": "The repeated observation remains anchored despite an additional review criterion.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ],
+      "criteria": [
+        "Check totals"
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ],
+      "criteria": [
+        "Check totals",
+        "Check format"
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "18-statement-deleted",
+    "split": "tuning",
+    "expectation_basis": "The assignment disappeared with its line. Later review covered the remaining file and was silent.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    return 3\n"
+      },
+      "findings": []
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [
+        1
+      ],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "19-coincidental-line",
+    "split": "tuning",
+    "expectation_basis": "The cited assignment was removed with render. Identical text in a newly added audit routine has a different operation and scope.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def audit():\n    subtotal = 3\n    archive(subtotal)\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "20-move-whole-block",
+    "split": "tuning",
+    "expectation_basis": "The entire render routine moved below the unchanged first routine.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\ndef first():\n    marker = 0\n    return marker\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def first():\n    marker = 0\n    return marker\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          5,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "21-unicode-rename",
+    "split": "tuning",
+    "expectation_basis": "The unique unchanged blob was renamed to a Unicode path with two literal spaces.",
+    "older": {
+      "files": {
+        "résumé.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "résumé.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "报表  final.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "报表  final.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "22-missing-commit",
+    "split": "tuning",
+    "expectation_basis": "The recorded later SHA is unavailable, so its supposedly corresponding Git tree is unverified.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "missing_git": true,
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "23-partial-posterior",
+    "split": "tuning",
+    "expectation_basis": "The later process failed and its observation set is unknown.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [],
+      "incomplete": true
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": []
+    }
+  },
+  {
+    "id": "24-old-and-new",
+    "split": "tuning",
+    "expectation_basis": "Earlier subtotal and newer return observations cite different statements with different messages.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          3,
+          "Se omite el formato al devolver el informe"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [
+        1
+      ],
+      "later_only": [
+        1
+      ],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "25-unicode-message",
+    "split": "heldout",
+    "expectation_basis": "Unicode canonical variants and a spacing change still express the same archived observation.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "Total de café  sin saldo"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          3,
+          "Total de café sin saldo"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "26-scope-restored",
+    "split": "heldout",
+    "expectation_basis": "A finding on a newly reselected file has no evidence in the intervening older scope.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n",
+        "helpers.py": "marker = True\n"
+      },
+      "findings": [],
+      "selected": [
+        "helpers.py"
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n",
+        "helpers.py": "marker = True\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "27-one-duplicate-side",
+    "split": "heldout",
+    "expectation_basis": "The earlier short routine contains repeated lines with distinguishing context; only beta survives and its distinct neighboring lines remain.",
+    "older": {
+      "files": {
+        "report.py": "def alpha():\n    value = 0\n    return 1\ndef beta():\n    value = 0\n    return 2\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          5,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def beta():\n    value = 0\n    return 2\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          2,
+          1
+        ]
+      ],
+      "older_only": [
+        1
+      ],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "28-diff-base-location",
+    "split": "heldout",
+    "expectation_basis": "Both diff reviews cite the same baseline line while the candidate changes.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "base_files": {
+        "report.py": "def render():\n    return 0\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total",
+          "base"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total",
+          "base"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "29-snapshot",
+    "split": "heldout",
+    "expectation_basis": "Both reviews inspect a C++ snapshot and the same expression shifts with a header.",
+    "older": {
+      "files": {
+        "main.cpp": "int run() {\n  int count = 0;\n  return count;\n}\n"
+      },
+      "findings": [
+        [
+          "main.cpp",
+          2,
+          "El informe pierde el total"
+        ]
+      ],
+      "snapshot": true
+    },
+    "later": {
+      "files": {
+        "main.cpp": "// inserted\nint run() {\n  int count = 0;\n  return count;\n}\n"
+      },
+      "findings": [
+        [
+          "main.cpp",
+          3,
+          "El informe pierde el total"
+        ]
+      ],
+      "snapshot": true
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "30-partial-anterior",
+    "split": "heldout",
+    "expectation_basis": "No completed earlier review exists. A later observation cannot be declared new.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [],
+      "incomplete": true
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "31-tracked-deletion",
+    "split": "heldout",
+    "expectation_basis": "The later commit removes the report path and selects a surviving helper.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n",
+        "helpers.py": "marker = True\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "helpers.py": "marker = True\n"
+      },
+      "findings": []
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": []
+    }
+  },
+  {
+    "id": "32-criterion-reorder",
+    "split": "heldout",
+    "expectation_basis": "Two identical criteria were reordered. Scope equivalence remains.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ],
+      "criteria": [
+        "Check totals",
+        "Check format"
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [],
+      "criteria": [
+        "Check format",
+        "Check totals"
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [
+        1
+      ],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "33-context-internal-rename",
+    "split": "heldout",
+    "expectation_basis": "An unchanged moved function has a different surrounding file header but keeps the neighboring lines of the cited assignment.",
+    "older": {
+      "files": {
+        "old  file.py": "# old\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "old  file.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "new  file.py": "# revised\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "new  file.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "34-same-text-other-routine",
+    "split": "heldout",
+    "expectation_basis": "The old use of marker is gone. The new use of the same line has a different owner and different adjacent lines.",
+    "older": {
+      "files": {
+        "report.py": "def first():\n    marker = 0\n    return marker\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def different():\n    marker = 0\n    log(marker)\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "35-competing-edited-renames",
+    "split": "heldout",
+    "expectation_basis": "One deleted path has two edited replacements with identical content. Git cannot assign the original uniquely.",
+    "older": {
+      "files": {
+        "report.py": "def render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "renamed.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n",
+        "copy.py": "# demo\ndef render():\n    subtotal = 3\n    return subtotal\n"
+      },
+      "findings": [
+        [
+          "renamed.py",
+          3,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "36-same-blob-repeat",
+    "split": "heldout",
+    "expectation_basis": "The blob is unchanged and each repeated line has its original line number despite reordered findings.",
+    "older": {
+      "files": {
+        "report.py": "def alpha():\n    value = 0\n    return 1\ndef beta():\n    value = 0\n    return 2\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          5,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "later": {
+      "files": {
+        "report.py": "def alpha():\n    value = 0\n    return 1\ndef beta():\n    value = 0\n    return 2\n"
+      },
+      "findings": [
+        [
+          "report.py",
+          5,
+          "El informe pierde el total"
+        ],
+        [
+          "report.py",
+          2,
+          "El informe pierde el total"
+        ]
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  }
+]

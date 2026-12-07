@@ -1,0 +1,670 @@
+[
+  {
+    "id": "batch-extraction",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The extraction moves JSON parsing into _read_batch and retains the error handler. The key hook now belongs to a different lexical block.",
+    "older": {
+      "commit": "47cb90209365d99628c291062a4220732c9f9e22",
+      "base": "9017d6ca212af4447c02da22c0bcd9a5364f6924",
+      "paths": [
+        "booking_batch.py"
+      ],
+      "observations": [
+        {
+          "path": "booking_batch.py",
+          "line": 56,
+          "literal": "    except (OSError, ValueError, RecursionError) as exc:",
+          "impact": "Review how invalid input is handled."
+        },
+        {
+          "path": "booking_batch.py",
+          "line": 51,
+          "literal": "                object_pairs_hook=_unique_object,",
+          "impact": "Check the duplicate-key hook in this block."
+        }
+      ]
+    },
+    "later": {
+      "commit": "edfac58e17f7e5d1006c8d3aa93b57ecf2c9ecf6",
+      "base": "9017d6ca212af4447c02da22c0bcd9a5364f6924",
+      "paths": [
+        "booking_batch.py"
+      ],
+      "observations": [
+        {
+          "path": "booking_batch.py",
+          "line": 61,
+          "literal": "    except (OSError, ValueError, RecursionError) as exc:",
+          "impact": "Review how invalid input is handled."
+        },
+        {
+          "path": "booking_batch.py",
+          "line": 29,
+          "literal": "            object_pairs_hook=_unique_object,",
+          "impact": "Check the duplicate-key hook in this block."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        2
+      ],
+      "open_later": [
+        2
+      ]
+    }
+  },
+  {
+    "id": "booking-core-extraction",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "Timestamp parsing moves out of the selected CLI, while the JSON constant callback survives in the same file.",
+    "older": {
+      "commit": "9877b9c2b7b730c70cff5c86969ec6430554452a",
+      "base": "b54e352b3abba5a0075b512fdd84c0094cee44fa",
+      "paths": [
+        "check_booking.py"
+      ],
+      "observations": [
+        {
+          "path": "check_booking.py",
+          "line": 30,
+          "literal": "def reject_constant(value):",
+          "impact": "Check constant parsing."
+        },
+        {
+          "path": "check_booking.py",
+          "line": 43,
+          "literal": "def parse_timestamp(value, location):",
+          "impact": "Check timestamp errors in the CLI module."
+        }
+      ]
+    },
+    "later": {
+      "commit": "d6e576d9fe756604881c171693ca48e8d0d19a36",
+      "base": "b54e352b3abba5a0075b512fdd84c0094cee44fa",
+      "paths": [
+        "check_booking.py"
+      ],
+      "observations": [
+        {
+          "path": "check_booking.py",
+          "line": 23,
+          "literal": "def reject_constant(value):",
+          "impact": "Check constant parsing."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [
+        2
+      ],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "planner-options",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The planner gains model and effort controls. Initialization of continuation state is retained; the definition line expands.",
+    "older": {
+      "commit": "b0b655d983e2dac89bc00a8e870dc6b57900b7df",
+      "base": "ec883bdd92b3f4ab2bacc595ae738fed000b90d4",
+      "paths": [
+        "plan_project.py"
+      ],
+      "observations": [
+        {
+          "path": "plan_project.py",
+          "line": 89,
+          "literal": "        parent = None",
+          "impact": "Review initialization of the optional parent."
+        },
+        {
+          "path": "plan_project.py",
+          "line": 69,
+          "literal": "def run_plan(request, project_root=PROJECT, *, from_plan=None, answers=None, decisions=None):",
+          "impact": "Review the public planner signature."
+        }
+      ]
+    },
+    "later": {
+      "commit": "9017d6ca212af4447c02da22c0bcd9a5364f6924",
+      "base": "ec883bdd92b3f4ab2bacc595ae738fed000b90d4",
+      "paths": [
+        "plan_project.py"
+      ],
+      "observations": [
+        {
+          "path": "plan_project.py",
+          "line": 102,
+          "literal": "        parent = None",
+          "impact": "Review initialization of the optional parent."
+        },
+        {
+          "path": "plan_project.py",
+          "line": 78,
+          "literal": "def run_plan(request, project_root=PROJECT, *, from_plan=None, answers=None, decisions=None,",
+          "impact": "Review the public planner signature."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        2
+      ],
+      "open_later": [
+        2
+      ]
+    }
+  },
+  {
+    "id": "pinned-references",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The reference work adds an explicit base argument and changes how it is obtained. The validation of the full printed base SHA remains in base_context.",
+    "older": {
+      "commit": "ec883bdd92b3f4ab2bacc595ae738fed000b90d4",
+      "base": "c09cf5ddca749c77da791634890ae1c8712f2f81",
+      "paths": [
+        "project_plan.py"
+      ],
+      "observations": [
+        {
+          "path": "project_plan.py",
+          "line": 63,
+          "literal": "    require(re.fullmatch(r\"[0-9a-f]{40}\", base), \"Base Git inválida\")",
+          "impact": "Review full commit validation."
+        }
+      ]
+    },
+    "later": {
+      "commit": "6acd51eee1e98d2741457f93c4dc59c744fc557d",
+      "base": "c09cf5ddca749c77da791634890ae1c8712f2f81",
+      "paths": [
+        "project_plan.py"
+      ],
+      "observations": [
+        {
+          "path": "project_plan.py",
+          "line": 67,
+          "literal": "    require(re.fullmatch(r\"[0-9a-f]{40}\", base), \"Base Git inválida\")",
+          "impact": "Review full commit validation."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "assumptions",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "A decisions template and validator are inserted above the existing validate_answers function.",
+    "older": {
+      "commit": "ec883bdd92b3f4ab2bacc595ae738fed000b90d4",
+      "base": "c09cf5ddca749c77da791634890ae1c8712f2f81",
+      "paths": [
+        "project_plan_continuation.py"
+      ],
+      "observations": [
+        {
+          "path": "project_plan_continuation.py",
+          "line": 101,
+          "literal": "def validate_answers(raw, parent, *, require_answer=True):",
+          "impact": "Review the entry contract for validating answers."
+        }
+      ]
+    },
+    "later": {
+      "commit": "b0b655d983e2dac89bc00a8e870dc6b57900b7df",
+      "base": "c09cf5ddca749c77da791634890ae1c8712f2f81",
+      "paths": [
+        "project_plan_continuation.py"
+      ],
+      "observations": [
+        {
+          "path": "project_plan_continuation.py",
+          "line": 142,
+          "literal": "def validate_answers(raw, parent, *, require_answer=True):",
+          "impact": "Review the entry contract for validating answers."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "inspector-warning-context",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "Test report classification moves inside a warning filter. The unchanged tally just after that block stays in the function.",
+    "older": {
+      "commit": "a49c15ad3d31ef2dc39c176a922bea747cb61297",
+      "base": "5c7950dfea8fe5481183fcda7c551ec3c3ea55ac",
+      "paths": [
+        "inspect_run.py"
+      ],
+      "observations": [
+        {
+          "path": "inspect_run.py",
+          "line": 177,
+          "literal": "        classification = classify_test_report(reference, text, code)",
+          "impact": "Check the context of AST diagnostics."
+        },
+        {
+          "path": "inspect_run.py",
+          "line": 179,
+          "literal": "        total = int(summary.group(1))",
+          "impact": "Review the summary tally."
+        }
+      ]
+    },
+    "later": {
+      "commit": "4cda45e2ccda3f7091f8ab15e55087516c09bec0",
+      "base": "5c7950dfea8fe5481183fcda7c551ec3c3ea55ac",
+      "paths": [
+        "inspect_run.py"
+      ],
+      "observations": [
+        {
+          "path": "inspect_run.py",
+          "line": 185,
+          "literal": "            classification = classify_test_report(reference, text, code)",
+          "impact": "Check the context of AST diagnostics."
+        },
+        {
+          "path": "inspect_run.py",
+          "line": 187,
+          "literal": "        total = int(summary.group(1))",
+          "impact": "Review the summary tally."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          2,
+          2
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "configurable-fallback",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "An unchanged diagnostic line is now guarded by elif after a separate configurable branch. The identical literal cannot establish the same scope as the earlier if.",
+    "older": {
+      "commit": "f950a654190f0ab7c6f809955a7e7f460a1c86be",
+      "base": "2729fca8badf9d4cdb121e773308e42a34cde3a7",
+      "paths": [
+        "inspect_project.py"
+      ],
+      "observations": [
+        {
+          "path": "inspect_project.py",
+          "line": 173,
+          "literal": "            issues.append(\"resultado.tipo/tarea: formato de orquestación no admitido\")",
+          "impact": "Check which task types reach the generic diagnostic."
+        }
+      ]
+    },
+    "later": {
+      "commit": "b54e352b3abba5a0075b512fdd84c0094cee44fa",
+      "base": "2729fca8badf9d4cdb121e773308e42a34cde3a7",
+      "paths": [
+        "inspect_project.py"
+      ],
+      "observations": [
+        {
+          "path": "inspect_project.py",
+          "line": 191,
+          "literal": "            issues.append(\"resultado.tipo/tarea: formato de orquestación no admitido\")",
+          "impact": "Check which task types reach the generic diagnostic."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "reserved-evaluator",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The reserved files set is extended for isolation. The directory flag assignment remains between the reserved list and the literal formatter.",
+    "older": {
+      "commit": "8e6415f117d1056f560801574297890d5ead9e17",
+      "base": "53f88b39ee0ac47644708ee1538546eec29382a9",
+      "paths": [
+        "prepare_project.py"
+      ],
+      "observations": [
+        {
+          "path": "prepare_project.py",
+          "line": 23,
+          "literal": "DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW",
+          "impact": "Review the directory-opening flags."
+        }
+      ]
+    },
+    "later": {
+      "commit": "12cd19bc7e3dc21a869503674897f2203609f37d",
+      "base": "53f88b39ee0ac47644708ee1538546eec29382a9",
+      "paths": [
+        "prepare_project.py"
+      ],
+      "observations": [
+        {
+          "path": "prepare_project.py",
+          "line": 23,
+          "literal": "DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW",
+          "impact": "Review the directory-opening flags."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "proposal-message",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "Merge-base handling and proposal inspection alter the planner's callers. The serialized message stays in the same preparation block.",
+    "older": {
+      "commit": "d93a3152991a7ada0769c062dacb85a8f6d218e5",
+      "base": "b4753be474886217e939cff1d9f94090b8ac49f1",
+      "paths": [
+        "plan_pr_review.py"
+      ],
+      "observations": [
+        {
+          "path": "plan_pr_review.py",
+          "line": 83,
+          "literal": "    prompt = diff.json_bytes(message)",
+          "impact": "Check serialization of the plan message."
+        }
+      ]
+    },
+    "later": {
+      "commit": "53eb8e1e9602a76603f27d2aa3546b129cd4e31c",
+      "base": "b4753be474886217e939cff1d9f94090b8ac49f1",
+      "paths": [
+        "plan_pr_review.py"
+      ],
+      "observations": [
+        {
+          "path": "plan_pr_review.py",
+          "line": 86,
+          "literal": "    prompt = diff.json_bytes(message)",
+          "impact": "Check serialization of the plan message."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "diagnostic-freeze",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The benchmark now freezes the timeout diagnostic module. The stable case index shifts by one source line.",
+    "older": {
+      "commit": "61764b7216b1a4e653f39784fbe43067413b5a8c",
+      "base": "b441f331be4d36c77c20a5c708dbb33b0ef723df",
+      "paths": [
+        "evaluate_review_diff.py"
+      ],
+      "observations": [
+        {
+          "path": "evaluate_review_diff.py",
+          "line": 24,
+          "literal": "IDS = [f\"caso_{i:02d}\" for i in range(1, 9)]",
+          "impact": "Review the catalogue indexing."
+        }
+      ]
+    },
+    "later": {
+      "commit": "9685f4270158b0a716f6ab34c3326371208ce624",
+      "base": "b441f331be4d36c77c20a5c708dbb33b0ef723df",
+      "paths": [
+        "evaluate_review_diff.py"
+      ],
+      "observations": [
+        {
+          "path": "evaluate_review_diff.py",
+          "line": 25,
+          "literal": "IDS = [f\"caso_{i:02d}\" for i in range(1, 9)]",
+          "impact": "Review the catalogue indexing."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "runner-boundary",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The runner changes the interpreter from the host to the isolated image. The two observations concern different execution contexts.",
+    "older": {
+      "commit": "a49c15ad3d31ef2dc39c176a922bea747cb61297",
+      "base": "5c7950dfea8fe5481183fcda7c551ec3c3ea55ac",
+      "paths": [
+        "run_case.py"
+      ],
+      "observations": [
+        {
+          "path": "run_case.py",
+          "line": 67,
+          "literal": "            sys.executable, \"-B\", \"-m\", \"unittest\", \"discover\",",
+          "impact": "Review the host interpreter argument."
+        }
+      ]
+    },
+    "later": {
+      "commit": "823ae1e1cc96ccc44362d940f5e074f340508072",
+      "base": "5c7950dfea8fe5481183fcda7c551ec3c3ea55ac",
+      "paths": [
+        "run_case.py"
+      ],
+      "observations": [
+        {
+          "path": "run_case.py",
+          "line": 71,
+          "literal": "            PYTHON, \"-B\", \"-m\", \"unittest\", \"discover\",",
+          "impact": "Review the interpreter pinned inside the image."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [
+        1
+      ],
+      "later_only": [
+        1
+      ],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "shiftlab-output-encoding",
+    "repo": "shiftlab",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "ShiftLab moves UTF-8 encoding ahead of exclusive output creation. The earlier synthetic observation is anchored to the write; the later synthetic report is silent under the same criterion.",
+    "older": {
+      "commit": "67c67567ad0a8b92dce674350613f94a271b5436",
+      "base": "67d8d230e61737f741d0c5ed4f648699abadcdc5",
+      "paths": [
+        "experiments/abstention.py"
+      ],
+      "observations": [
+        {
+          "path": "experiments/abstention.py",
+          "line": 396,
+          "literal": "                handle.write(content)",
+          "impact": "Review publication after a failed encoding."
+        }
+      ]
+    },
+    "later": {
+      "commit": "5608f77f7d7e4f25d02d0bfb27bb1a758f620da8",
+      "base": "67d8d230e61737f741d0c5ed4f648699abadcdc5",
+      "paths": [
+        "experiments/abstention.py"
+      ],
+      "observations": []
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [
+        1
+      ],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "shiftlab-figure-destination",
+    "repo": "shiftlab",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The PR #3 change validates input before creating the destination. The candidate selection remains in its original visualization context. The earlier synthetic review uses a reverse diff to archive the previous version of this unchanged-since-initial file.",
+    "older": {
+      "commit": "5d3ad83ef20c7ad009cb2044b71dbd6c52fd3ddc",
+      "base": "16e7f4aa91a70a09440838f05f47a7d90c54b676",
+      "paths": [
+        "ui/export_figures.py"
+      ],
+      "observations": [
+        {
+          "path": "ui/export_figures.py",
+          "line": 19,
+          "literal": "    candidate=\"logistic_clean\"",
+          "impact": "Review the fixed visualization candidate."
+        }
+      ]
+    },
+    "later": {
+      "commit": "16e7f4aa91a70a09440838f05f47a7d90c54b676",
+      "base": "5d3ad83ef20c7ad009cb2044b71dbd6c52fd3ddc",
+      "paths": [
+        "ui/export_figures.py"
+      ],
+      "observations": [
+        {
+          "path": "ui/export_figures.py",
+          "line": 22,
+          "literal": "    candidate=\"logistic_clean\"",
+          "impact": "Review the fixed visualization candidate."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  }
+]

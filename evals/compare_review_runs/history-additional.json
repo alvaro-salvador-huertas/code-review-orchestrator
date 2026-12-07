@@ -1,0 +1,383 @@
+[
+  {
+    "id": "planner-contract-protected",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "Planning modules join the controller-protected set while the reserved task identifiers retain the same meaning.",
+    "older": {
+      "commit": "2448d88a8fd89f73415140f3b789292df6a97482",
+      "base": "9877b9c2b7b730c70cff5c86969ec6430554452a",
+      "paths": [
+        "project_task_config.py"
+      ],
+      "observations": [
+        {
+          "path": "project_task_config.py",
+          "line": 20,
+          "literal": "RESERVED = {\"inspect-json\", \"export-csv\"}",
+          "impact": "Review the built-in reserved identifiers."
+        }
+      ]
+    },
+    "later": {
+      "commit": "c09cf5ddca749c77da791634890ae1c8712f2f81",
+      "base": "9877b9c2b7b730c70cff5c86969ec6430554452a",
+      "paths": [
+        "project_task_config.py"
+      ],
+      "observations": [
+        {
+          "path": "project_task_config.py",
+          "line": 21,
+          "literal": "RESERVED = {\"inspect-json\", \"export-csv\"}",
+          "impact": "Review the built-in reserved identifiers."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "prepare-source-protected",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The draft preparer becomes protected. The previous last line of the list expands and therefore loses an exact citation.",
+    "older": {
+      "commit": "ec883bdd92b3f4ab2bacc595ae738fed000b90d4",
+      "base": "c09cf5ddca749c77da791634890ae1c8712f2f81",
+      "paths": [
+        "project_task_config.py"
+      ],
+      "observations": [
+        {
+          "path": "project_task_config.py",
+          "line": 20,
+          "literal": "             \"plan_project.py\", \"project_plan.py\", \"project_plan_continuation.py\"}",
+          "impact": "Review the selected planning sources."
+        }
+      ]
+    },
+    "later": {
+      "commit": "8e6415f117d1056f560801574297890d5ead9e17",
+      "base": "c09cf5ddca749c77da791634890ae1c8712f2f81",
+      "paths": [
+        "project_task_config.py"
+      ],
+      "observations": [
+        {
+          "path": "project_task_config.py",
+          "line": 20,
+          "literal": "             \"plan_project.py\", \"project_plan.py\", \"project_plan_continuation.py\", \"prepare_project.py\"}",
+          "impact": "Review the selected planning sources."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "podman-environment",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The Podman policy adds a third explicit environment. The base-environment initialization remains outside policy-specific logic.",
+    "older": {
+      "commit": "a49c15ad3d31ef2dc39c176a922bea747cb61297",
+      "base": "5c7950dfea8fe5481183fcda7c551ec3c3ea55ac",
+      "paths": [
+        "process_environment.py"
+      ],
+      "observations": [
+        {
+          "path": "process_environment.py",
+          "line": 41,
+          "literal": "    environment = base_environment()",
+          "impact": "Review the explicit environment initialization."
+        }
+      ]
+    },
+    "later": {
+      "commit": "12cd19bc7e3dc21a869503674897f2203609f37d",
+      "base": "5c7950dfea8fe5481183fcda7c551ec3c3ea55ac",
+      "paths": [
+        "process_environment.py"
+      ],
+      "observations": [
+        {
+          "path": "process_environment.py",
+          "line": 41,
+          "literal": "    environment = base_environment()",
+          "impact": "Review the explicit environment initialization."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "process-with-header",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The subprocess call stays syntactically inside a with header, which now also enters a policy environment. The same continuation line has altered context.",
+    "older": {
+      "commit": "9bec53279d82058fe188c0038bab5ba66ce64003",
+      "base": "7a3d99e4bad4f21ca197c538d7c0f08a53ef1eeb",
+      "paths": [
+        "repair_case.py"
+      ],
+      "observations": [
+        {
+          "path": "repair_case.py",
+          "line": 84,
+          "literal": "                command, cwd=workspace, shell=False,",
+          "impact": "Review which context opens the subprocess."
+        }
+      ]
+    },
+    "later": {
+      "commit": "a49c15ad3d31ef2dc39c176a922bea747cb61297",
+      "base": "7a3d99e4bad4f21ca197c538d7c0f08a53ef1eeb",
+      "paths": [
+        "repair_case.py"
+      ],
+      "observations": [
+        {
+          "path": "repair_case.py",
+          "line": 86,
+          "literal": "                command, cwd=workspace, shell=False,",
+          "impact": "Review which context opens the subprocess."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  },
+  {
+    "id": "multi-task-feedback",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "CSV joins the project flow and selects the editable file differently. The archived review path still comes from the same record field under the same guard.",
+    "older": {
+      "commit": "c8a38c9bfb7d8105371567d8b7a6854d1f048d33",
+      "base": "c63d0c37d560350e5cd4d8a92eb02db7b2cf4293",
+      "paths": [
+        "orchestrate_project.py"
+      ],
+      "observations": [
+        {
+          "path": "orchestrate_project.py",
+          "line": 38,
+          "literal": "        path = Path(review[\"registro\"])",
+          "impact": "Review the source of the archived review path."
+        }
+      ]
+    },
+    "later": {
+      "commit": "2729fca8badf9d4cdb121e773308e42a34cde3a7",
+      "base": "c63d0c37d560350e5cd4d8a92eb02db7b2cf4293",
+      "paths": [
+        "orchestrate_project.py"
+      ],
+      "observations": [
+        {
+          "path": "orchestrate_project.py",
+          "line": 40,
+          "literal": "        path = Path(review[\"registro\"])",
+          "impact": "Review the source of the archived review path."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "configurable-budget",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "Task config gains an entry point and preserves the explicit two-attempt upper bound inside the orchestrator.",
+    "older": {
+      "commit": "2729fca8badf9d4cdb121e773308e42a34cde3a7",
+      "base": "4cda45e2ccda3f7091f8ab15e55087516c09bec0",
+      "paths": [
+        "orchestrate_project.py"
+      ],
+      "observations": [
+        {
+          "path": "orchestrate_project.py",
+          "line": 111,
+          "literal": "        require(type(max_attempts) is int and max_attempts in (1, 2), \"Solo uno o dos intentos\")",
+          "impact": "Review the attempt limit."
+        }
+      ]
+    },
+    "later": {
+      "commit": "b54e352b3abba5a0075b512fdd84c0094cee44fa",
+      "base": "4cda45e2ccda3f7091f8ab15e55087516c09bec0",
+      "paths": [
+        "orchestrate_project.py"
+      ],
+      "observations": [
+        {
+          "path": "orchestrate_project.py",
+          "line": 125,
+          "literal": "        require(type(max_attempts) is int and max_attempts in (1, 2), \"Solo uno o dos intentos\")",
+          "impact": "Review the attempt limit."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "repair-isolated-workspace",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The runner moves to Podman; the error for a mutated evaluation copy remains under the same integrity check.",
+    "older": {
+      "commit": "2729fca8badf9d4cdb121e773308e42a34cde3a7",
+      "base": "4cda45e2ccda3f7091f8ab15e55087516c09bec0",
+      "paths": [
+        "repair_project.py"
+      ],
+      "observations": [
+        {
+          "path": "repair_project.py",
+          "line": 215,
+          "literal": "            raise StopProject(5, \"modificacion_no_permitida\", \"Las pruebas alteraron su copia de evaluación\")",
+          "impact": "Review how workspace mutation is reported."
+        }
+      ]
+    },
+    "later": {
+      "commit": "91944e05848174677977cfc0adab4d08b877ac11",
+      "base": "4cda45e2ccda3f7091f8ab15e55087516c09bec0",
+      "paths": [
+        "repair_project.py"
+      ],
+      "observations": [
+        {
+          "path": "repair_project.py",
+          "line": 221,
+          "literal": "            raise StopProject(5, \"modificacion_no_permitida\", \"Las pruebas alteraron su copia de evaluación\")",
+          "impact": "Review how workspace mutation is reported."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [
+        [
+          1,
+          1
+        ]
+      ],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [],
+      "open_later": []
+    }
+  },
+  {
+    "id": "planner-worktree-context",
+    "repo": "cro",
+    "provenance": "synthetic_findings_on_historical_lines",
+    "why": "The query of the worktree root moves from the original proposal path into a helper used for both proposals and answers. Identical source text does not establish a single unchanged invocation scope.",
+    "older": {
+      "commit": "4162a1dcfea264b9c0e3eaec3d77041f51ea57d5",
+      "base": "d1a996ea313a533d1ae7a9f1d578264706f054f6",
+      "paths": [
+        "plan_pr_review.py"
+      ],
+      "observations": [
+        {
+          "path": "plan_pr_review.py",
+          "line": 57,
+          "literal": "            top = diff.git(repo, environment, \"rev-parse\", \"--show-toplevel\")",
+          "impact": "Review which worktree supplies the proposal context."
+        }
+      ]
+    },
+    "later": {
+      "commit": "b61498058a2626c336aeebc9d1801d7e425a3123",
+      "base": "d1a996ea313a533d1ae7a9f1d578264706f054f6",
+      "paths": [
+        "plan_pr_review.py"
+      ],
+      "observations": [
+        {
+          "path": "plan_pr_review.py",
+          "line": 65,
+          "literal": "        top = diff.git(repo, environment, \"rev-parse\", \"--show-toplevel\")",
+          "impact": "Review which worktree supplies the proposal context."
+        }
+      ]
+    },
+    "expected": {
+      "pairs": [],
+      "older_only": [],
+      "later_only": [],
+      "open_older": [
+        1
+      ],
+      "open_later": [
+        1
+      ]
+    }
+  }
+]

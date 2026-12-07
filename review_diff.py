@@ -12,6 +12,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 from case_evidence import digest, parse_json, require, snapshot_tree
 from process_environment import base_environment, process_environment
@@ -141,7 +142,13 @@ def source_at(repo, environment, commit, path):
 
 
 def supported_path(path, extensions):
-    return len(path) <= 240 and SOURCE_PATH.fullmatch(path) and Path(path).suffix in extensions
+    if len(path) > 240 or Path(path).suffix not in extensions:
+        return False
+    if not path.isascii():
+        # Comprobar la forma sin normalizar el nombre que Git tiene en su árbol.
+        path = "".join("_" if not char.isascii() and unicodedata.category(char)[0] in "LMNS" else char
+                       for char in path)
+    return SOURCE_PATH.fullmatch(path) is not None
 
 
 def validate_selection(files, criteria, extensions, message, *, allow_spaces=True):
