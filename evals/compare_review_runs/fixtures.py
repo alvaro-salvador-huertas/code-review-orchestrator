@@ -12,6 +12,20 @@ import review_diff
 DEFAULT_CRITERIA = ["Check the report calculation."]
 
 
+def rewritten_pair():
+    path = "media.py"
+    before = ("def media(a, b):\n"
+              "    # Ancla del cálculo.\n"
+              "    return a // b\n\n"
+              "LIMITE = 10\n")
+    after = before.replace("media(a, b)", "media(total, cantidad)").replace("a // b", "total // cantidad")
+    return {
+        "id": "reescritura",
+        "older": {"files": {path: before}, "findings": [[path, 3, "La cantidad cero hace fallar la división."]]},
+        "later": {"files": {path: after}, "findings": [[path, 3, "Un divisor nulo impide calcular la media."]]},
+    }
+
+
 def git_fixture(repo, trees):
     """Make distinct, reproducible commit objects in a single fast-import."""
     data = bytearray()

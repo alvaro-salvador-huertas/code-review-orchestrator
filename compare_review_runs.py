@@ -5,7 +5,7 @@ import argparse
 import ast
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import cache, cached_property
 import hashlib
@@ -27,6 +27,9 @@ import review_diff
 SIDES = {"base": "commit_base", "candidato": "commit_candidato", "snapshot": "commit_snapshot"}
 MODES = {b"100644", b"100755"}
 BUCKETS = ("en_ambas", "solo_posterior", "no_observados_en_posterior", "indeterminados")
+REVISIONS = ("anterior", "posterior")
+DECISIONS_VERSION = 1
+MAX_DECISIONS_FILE = 2 * 1024 * 1024
 RENAME_LIMIT = 200
 BRACED_TOKEN = re.compile(
     r'(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)'
@@ -49,6 +52,11 @@ class Review:
     materials: dict | None = None
     findings: list | None = None
     provenance: str | None = None
+    artifacts: dict = field(default_factory=dict)
+
+    @cached_property
+    def fingerprint(self):
+        return digest(review_diff.json_bytes(self.artifacts))
 
     @cached_property
     def files(self):
@@ -123,9 +131,16 @@ def validate_materials(materials):
 
 def read_review(directory):
     """Leer el contrato compartido por los informes reales y los fixtures del evaluador."""
+    artifacts = {}
+
+    def read(name, limit):
+        raw = regular_bytes(directory / name, limit)
+        artifacts[name] = digest(raw)
+        return raw
+
     state = "ilegible"
     try:
-        record = parse_json(regular_bytes(directory / "resultado.json", 4 * review_diff.MAX_RESPONSE))
+        record = parse_json(read("resultado.json", 4 * review_diff.MAX_RESPONSE))
         require(isinstance(record, dict), "Resultado inválido")
         state = record.get("estado")
         require(state == "informe_disponible", "El registro no contiene un informe finalizado")
@@ -140,19 +155,20 @@ def read_review(directory):
         require(type(reviewer.get("invocaciones")) is int and reviewer["invocaciones"] == (0 if synthetic else 1),
                 "Presupuesto de invocaciones incoherente")
         if not synthetic:
-            reservation = parse_json(regular_bytes(directory / "reserva.json", 4096))
+            reservation = parse_json(read("reserva.json", 4096))
             require(isinstance(reservation, dict) and type(reservation.get("max_invocaciones")) is int
                     and reservation["max_invocaciones"] == 1, "Reserva de invocación inválida")
-        materials = parse_json(regular_bytes(directory / "materiales.json", review_diff.MAX_MATERIALS))
+        materials = parse_json(read("materiales.json", review_diff.MAX_MATERIALS))
         validate_materials(materials)
         response = review_diff.validate_response(
-            regular_bytes(directory / "revisor/respuesta_original.json", review_diff.MAX_RESPONSE), materials)
+            read("revisor/respuesta_original.json", review_diff.MAX_RESPONSE), materials)
         require(json.dumps(record.get("respuesta"), sort_keys=True) == json.dumps(response, sort_keys=True),
                 "Respuesta archivada inconsistente")
         return Review(state, materials=materials, findings=response["hallazgos"],
-                      provenance=origin if origin in ("fixture_sintetico", "doble_local") else None)
+                      provenance=origin if origin in ("fixture_sintetico", "doble_local") else None,
+                      artifacts=artifacts)
     except (OSError, ValueError, RecursionError) as error:
-        return Review(state if isinstance(state, str) else "ilegible", str(error))
+        return Review(state if isinstance(state, str) else "ilegible", str(error), artifacts=artifacts)
 
 
 class LocalGit:
@@ -657,19 +673,19 @@ def findings_graph(older, later, links):
     def unique_in_review(review, role, paths, line):
         return sum(index_source(review.files[path][role]).counts[line] for path in paths) == 1
 
-    for old_index, left in enumerate(older.findings):
+    for old_index, left in enumerate(older.findings, 1):
         side, path = left["lado"], left["archivo"]
         route_path, route_reason = links.get((side, path), (None, None))
         old_source = index_source(older.files[path][side])
         left_line = left["linea"] - 1
         literal = old_source.lines[left_line]
         old_claim = claim(left)
-        for new_index, right in enumerate(later.findings):
+        for new_index, right in enumerate(later.findings, 1):
             pair = old_index, new_index
             new_side, new_path = right["lado"], right["archivo"]
             new_source = index_source(later.files[new_path][new_side])
             right_line = right["linea"] - 1
-            same_claim = old_claim == later_claims[new_index]
+            same_claim = old_claim == later_claims[new_index - 1]
             old_python, new_python = path.endswith(".py"), new_path.endswith(".py")
             python = old_python and new_python
             if (new_side, new_path) == (side, route_path):
@@ -703,22 +719,51 @@ def findings_graph(older, later, links):
     return matches, doubts
 
 
-def compare(older, later, git):
+def finding(review, index):
+    return {"indice": index, **review.findings[index - 1]}
+
+
+def classify_unpaired(result, reviews, scopes, doubts):
+    """Clasificar con las alternativas que siguen abiertas y el alcance original."""
+    for bucket in BUCKETS[1:]:
+        result[bucket] = []
+    scope_summary = result["alcance"]
+    changed_criteria = scope_summary is not None and (
+        scope_summary["criterios_retirados"] or scope_summary["criterios_añadidos"])
+    for axis, (name, review, scope, bucket) in enumerate(zip(
+            REVISIONS, reviews, scopes, ("no_observados_en_posterior", "solo_posterior"))):
+        matched = {row[name]["indice"] for row in result["en_ambas"]}
+        for index, item in enumerate(review.findings or [], 1):
+            if index in matched:
+                continue
+            reasons = set()
+            if scope is None:
+                reasons.add("falta_informe_completo")
+            elif (why := scope[item["lado"], item["archivo"]]) != "en_alcance":
+                reasons.add(why)
+            if changed_criteria:
+                reasons.add("criterios_distintos")
+            alternatives = []
+            for pair, reason in doubts.items():
+                if pair[axis] == index:
+                    alternatives.append(pair[1 - axis])
+                    reasons.add(reason)
+            hit = finding(review, index)
+            if reasons:
+                result["indeterminados"].append({"revision": name, "hallazgo": hit,
+                                                 "motivos": sorted(reasons), "alternativas": sorted(alternatives)})
+            else:
+                result[bucket].append(hit)
+    result["recuentos"] = {name: len(result[name]) for name in BUCKETS}
+
+
+def automatic_comparison(older, later, git):
     result = {"version": 1, "estado": "completa", "anterior": older.summary(), "posterior": later.summary(),
-              "alcance": None, **{name: [] for name in BUCKETS}}
-
-    def finding(review, index):
-        return {"indice": index + 1, **review.findings[index]}
-
-    def unsure(side, review, index, reasons, alternatives=()):
-        result["indeterminados"].append({"revision": side, "hallazgo": finding(review, index),
-                                         "motivos": reasons, "alternativas": list(alternatives)})
-
+              "alcance": None, "en_ambas": []}
+    old_scope, new_scope = None, None
+    doubts = {}
     if older.findings is None or later.findings is None:
         result["estado"] = "incompleta"
-        for side, review in (("anterior", older), ("posterior", later)):
-            for index in range(len(review.findings or [])):
-                unsure(side, review, index, ["falta_informe_completo"])
     else:
         links, old_scope, new_scope = file_routes(older, later, git)
         old_criteria = older.materials["criterios"]
@@ -748,32 +793,126 @@ def compare(older, later, git):
         resolved_new = {right for _, right in paired}
         doubts = {pair: reason for pair, reason in doubts.items()
                   if pair[0] not in resolved_old and pair[1] not in resolved_new}
-        for axis, (name, review, scope, bucket) in enumerate((
-                ("anterior", older, old_scope, "no_observados_en_posterior"),
-                ("posterior", later, new_scope, "solo_posterior"))):
-            matched = {pair[axis] for pair in paired}
-            for index, item in enumerate(review.findings):
-                if index in matched:
-                    continue
-                why = scope[item["lado"], item["archivo"]]
-                reasons = set() if why == "en_alcance" else {why}
-                if removed or added:
-                    reasons.add("criterios_distintos")
-                alternatives = sorted({pair[1-axis] + 1 for pair in doubts if pair[axis] == index})
-                reasons.update(reason for pair, reason in doubts.items() if pair[axis] == index)
-                if reasons:
-                    unsure(name, review, index, sorted(reasons), alternatives)
-                else:
-                    result[bucket].append(finding(review, index))
-    result["recuentos"] = {name: len(result[name]) for name in BUCKETS}
+    scopes = old_scope, new_scope
+    classify_unpaired(result, (older, later), scopes, doubts)
+    return result, scopes, doubts
+
+
+def compare(older, later, git):
+    result, _, _ = automatic_comparison(older, later, git)
     return result
+
+
+def decision_template(automatic, reviews, doubts):
+    observations = []
+    identities = {}
+    occurrences = Counter()
+    for row in automatic["indeterminados"]:
+        side, hit = row["revision"], row["hallazgo"]
+        sha = digest(json.dumps({key: value for key, value in hit.items() if key != "indice"},
+                                sort_keys=True).encode("ascii"))
+        occurrences[side, sha] += 1
+        reference = f"{sha}:{occurrences[side, sha]}"
+        identities[side, hit["indice"]] = reference
+        observations.append({"id": reference, **row})
+    return {
+        "version": DECISIONS_VERSION,
+        "revisiones": {side: review.fingerprint for side, review in zip(REVISIONS, reviews)},
+        "hallazgos_indeterminados": observations,
+        "decisiones": [
+            {"anterior": identities["anterior", left], "posterior": identities["posterior", right],
+             "motivo_automatico": reason, "decision": None, "justificacion": ""}
+            for (left, right), reason in sorted(doubts.items())
+        ],
+    }
+
+
+def read_decisions(path, template):
+    document = parse_json(regular_bytes(path, MAX_DECISIONS_FILE))
+    require(isinstance(document, dict) and set(document) == set(template),
+            "Campos del archivo inválidos. Usa una plantilla de --generar-decisiones.")
+    require(type(document["version"]) is int and document["version"] == DECISIONS_VERSION,
+            f"Versión de decisiones inválida. Se requiere la versión {DECISIONS_VERSION}.")
+    require(document["revisiones"] == template["revisiones"],
+            "Las huellas no corresponden al par ordenado. Comprueba --anterior y --posterior "
+            "o genera una plantilla para los informes actuales.")
+    require(document["hallazgos_indeterminados"] == template["hallazgos_indeterminados"],
+            "El catálogo de hallazgos indeterminados cambió. Comprueba los objetos Git y la plantilla original.")
+    rows = document["decisiones"]
+    require(isinstance(rows, list), "decisiones debe ser una lista.")
+    candidates = {(row["anterior"], row["posterior"]): row["motivo_automatico"] for row in template["decisiones"]}
+    observations = {(row["revision"], row["id"]): row["hallazgo"] for row in template["hallazgos_indeterminados"]}
+    seen = {}
+    claimed = {}
+    valid = {}
+    for index, row in enumerate(rows):
+        label = f"decisiones[{index}]"
+        require(isinstance(row, dict) and set(row) ==
+                {"anterior", "posterior", "motivo_automatico", "decision", "justificacion"},
+                f"{label}: conserva los campos de la pareja generada.")
+        references = tuple(row[side] for side in REVISIONS)
+        for side, reference in zip(REVISIONS, references):
+            require(isinstance(reference, str) and (side, reference) in observations,
+                    f"{label}: referencia {side} inexistente. Usa el id de la plantilla.")
+        require(references in candidates and row["motivo_automatico"] == candidates[references],
+                f"{label}: la pareja y su motivo deben coincidir con una alternativa automática.")
+        require(references not in seen,
+                f"{label}: hay decisiones duplicadas o contradictorias para la misma pareja "
+                f"(primera entrada: {seen.get(references)}). Deja una sola fila.")
+        seen[references] = label
+        verdict, reason = row["decision"], row["justificacion"]
+        if verdict is None:
+            require(reason == "", f"{label}: deja la justificación vacía si la decisión sigue pendiente.")
+            continue
+        require(verdict in ("misma", "distintas"), f"{label}: decide con misma, distintas o null.")
+        utf8(reason, 2000, f"{label}.justificacion", nonblank=True)
+        endpoints = tuple(zip(REVISIONS, references))
+        if verdict == "misma":
+            for side, reference in endpoints:
+                require((side, reference) not in claimed,
+                        f"{label}: el hallazgo {side} ya está emparejado en {claimed.get((side, reference))}. "
+                        "Confirma una sola pareja por hallazgo.")
+                claimed[side, reference] = label
+        left, right = (observations[endpoint] for endpoint in endpoints)
+        valid[left["indice"], right["indice"]] = {
+            **row, "procedencia": "humana", "hallazgos": {"anterior": left, "posterior": right},
+        }
+    return valid
+
+
+def apply_decisions(automatic, reviews, scopes, doubts, decisions):
+    effective = {**automatic, "en_ambas": list(automatic["en_ambas"]),
+                 "automatico": automatic, "decisiones_manuales": []}
+    matched_left, matched_right = set(), set()
+    for (left, right), decision in sorted(decisions.items()):
+        effective["decisiones_manuales"].append(decision)
+        if decision["decision"] == "misma":
+            effective["en_ambas"].append({**decision["hallazgos"], "motivos": ["confirmacion_humana"],
+                                           "procedencia": "humana", "justificacion": decision["justificacion"]})
+            matched_left.add(left)
+            matched_right.add(right)
+    remaining = {(left, right): reason for (left, right), reason in doubts.items()
+                 if (left, right) not in decisions and left not in matched_left and right not in matched_right}
+    classify_unpaired(effective, reviews, scopes, remaining)
+    return effective
 
 
 def terminal_text(result):
     def location(item):
         return f'#{item["indice"]} {item["archivo"]!r}:{item["linea"]} ({item["lado"]})'
 
-    lines = [f'Comparación {result["estado"]}']
+    if "automatico" in result:
+        lines = ["Resultado automático", terminal_text(result["automatico"]), "",
+                 f'Decisiones humanas: {len(result["decisiones_manuales"])}']
+        for row in result["decisiones_manuales"]:
+            hits = row["hallazgos"]
+            lines.append(f'  {location(hits["anterior"])} → {location(hits["posterior"])}'
+                         f' · {row["decision"]} · {row["justificacion"]!r}'
+                         f' · duda automática: {row["motivo_automatico"]}')
+        lines.extend(("", "Resultado efectivo"))
+    else:
+        lines = []
+    lines.append(f'Comparación {result["estado"]}')
     for side in ("anterior", "posterior"):
         review = result[side]
         count = "desconocido" if review["hallazgos"] is None else review["hallazgos"]
@@ -825,8 +964,25 @@ def main(argv=None):
     parser.add_argument("--format", choices=("text", "json"), default="text", help="Formato de salida")
     parser.add_argument("--ci", action="store_true",
                         help="Salida 1 si hay hallazgos solo posteriores y 2 ante incertidumbre o alcance distinto")
+    manual = parser.add_mutually_exclusive_group()
+    manual.add_argument("--generar-decisiones", type=Path, metavar="ARCHIVO",
+                        help="Guarda las parejas indeterminadas en un JSON nuevo")
+    manual.add_argument("--aplicar-decisiones", type=Path, metavar="ARCHIVO",
+                        help="Aplica las decisiones del JSON al mismo par ordenado de informes")
     args = parser.parse_args(argv)
-    result = compare(read_review(args.anterior), read_review(args.posterior), LocalGit(args.repo))
+    reviews = read_review(args.anterior), read_review(args.posterior)
+    result, scopes, doubts = automatic_comparison(*reviews, LocalGit(args.repo))
+    path = args.generar_decisiones or args.aplicar_decisiones
+    if path is not None:
+        try:
+            template = decision_template(result, reviews, doubts)
+            if args.generar_decisiones is not None:
+                review_diff.save_preview(path, review_diff.json_bytes(template))
+            else:
+                decisions = read_decisions(path, template)
+                result = apply_decisions(result, reviews, scopes, doubts, decisions)
+        except (OSError, ValueError, RecursionError) as error:
+            parser.error(f"{str(path)!r}: {error}")
     if args.format == "json":
         sys.stdout.buffer.write(review_diff.json_bytes(result))
     else:
