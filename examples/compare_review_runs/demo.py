@@ -2,6 +2,7 @@
 """Generate two saved reviews with a local double and compare them."""
 
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from unittest.mock import patch
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT))
 
-from evals.compare_review_runs.fixtures import git_fixture, response_for
+from evals.compare_review_runs.fixtures import build_cases, git_fixture, response_for, rewritten_pair
 import review_diff
 
 
@@ -37,9 +38,9 @@ def simulated_review(repo, directory, base, candidate, files, observations):
         raise ValueError(f"El doble no generó un informe: {result.get('detalle', result['estado'])}")
 
 
-def compare(repo, earlier, later, output_format):
+def compare(repo, earlier, later, output_format, *extra):
     command = [sys.executable, "-B", str(PROJECT / "compare_review_runs.py"), "--repo", str(repo),
-               "--anterior", str(earlier), "--posterior", str(later), "--format", output_format]
+               "--anterior", str(earlier), "--posterior", str(later), "--format", output_format, *extra]
     return subprocess.run(command, check=False).returncode
 
 
@@ -74,16 +75,62 @@ def transitions(root):
     return 0
 
 
+def manual_decisions(root):
+    case = rewritten_pair()
+    other = rewritten_pair()
+    other["id"] = "otra-revision"
+    other["later"]["findings"].append(["media.py", 5, "El límite puede truncar la salida."])
+    root = root.resolve()
+    repo = build_cases(root, [case, other])
+    old, new = (root / case["id"] / side for side in ("older", "later"))
+    path = root / "decisiones.json"
+
+    print("1. Comparar y generar las decisiones pendientes", flush=True)
+    code = compare(repo, old, new, "text", "--ci", "--generar-decisiones", str(path))
+    print(f"--ci → {code}", flush=True)
+    if code != 2 or not path.is_file():
+        return 1
+
+    print("\n2. Leer las citas y editar dos campos de decisiones.json")
+    document = json.loads(path.read_bytes())
+    for row in document["hallazgos_indeterminados"]:
+        hit = row["hallazgo"]
+        print(f'  {row["revision"]}: {hit["archivo"]}:{hit["linea"]} · {hit["evidencia"].strip()}')
+    decision, = document["decisiones"]
+    edit = {"decision": "misma",
+            "justificacion": "Las dos citas dividen por el mismo parámetro renombrado, sin validar que sea distinto de cero."}
+    print(json.dumps(edit, ensure_ascii=False, indent=2))
+    decision.update(edit)
+    path.write_bytes(review_diff.json_bytes(document))
+
+    print("\n3. Reabrir los informes y aplicar la decisión", flush=True)
+    code = compare(repo, old, new, "text", "--ci", "--aplicar-decisiones", str(path))
+    print(f"--ci → {code}", flush=True)
+    if code != 0:
+        return 1
+
+    print("\n4. Intentar aplicar la decisión con un informe posterior diferente", flush=True)
+    code = compare(repo, old, root / other["id"] / "later", "text", "--ci", "--aplicar-decisiones", str(path))
+    print(f"--ci → {code}", flush=True)
+    return int(code != 2)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Keep the fixture and reports in a new directory")
     parser.add_argument("--format", choices=("text", "json"), default="text")
-    parser.add_argument("--transitions", action="store_true", help="Also try successive changes in review scope")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--transitions", action="store_true", help="Also try successive changes in review scope")
+    mode.add_argument("--decisiones", action="store_true", help="Muestra cómo resolver una pareja indeterminada")
     args = parser.parse_args(argv)
     if args.transitions and args.format != "text":
         parser.error("--transitions produces text; use --output to compare the saved reports as JSON")
+    if args.decisiones and args.format != "text":
+        parser.error("--decisiones muestra el recorrido en texto")
 
     def run(root):
+        if args.decisiones:
+            return manual_decisions(root)
         return transitions(root) if args.transitions else demo(root, args.format)
 
     if args.output is not None:

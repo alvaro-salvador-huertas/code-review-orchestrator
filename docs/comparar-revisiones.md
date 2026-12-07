@@ -72,11 +72,103 @@ fuera de un literal. Por ejemplo, pasar de `return total // cantidad` a
 `return cache` cambia la operación. Sin una coincidencia de estructura o
 sin un anclaje, los hallazgos pueden quedar como observaciones separadas.
 
+## Resolver parejas indeterminadas
+
+Genera una plantilla JSON para el par ordenado de revisiones. El comando
+muestra la comparación automática y guarda la plantilla en un archivo nuevo.
+Si el destino ya existe, conserva su contenido y devuelve 2.
+
+```bash
+python3 -B compare_review_runs.py --repo . \
+  --anterior runs/revision-1 --posterior runs/revision-2 \
+  --generar-decisiones decisiones.json
+```
+
+En la plantilla de versión 1, `hallazgos_indeterminados` incluye el impacto,
+la cita literal, la comprobación propuesta, la ubicación y los motivos de
+cada observación. En `decisiones`, cada fila vincula los identificadores
+`anterior` y `posterior` y explica por qué el comparador propuso esa pareja.
+Busca esos identificadores en el catálogo, consulta las citas y edita solo
+`decision` y `justificacion` en la fila que quieras resolver. La plantilla
+los genera con estos valores.
+
+```json
+{
+  "decision": null,
+  "justificacion": ""
+}
+```
+
+Si las citas son `return a // b` y `return total // cantidad` y has comprobado
+que el divisor solo cambió de nombre, puedes usar esta decisión.
+
+```json
+{
+  "decision": "misma",
+  "justificacion": "Las dos citas dividen por el mismo parámetro renombrado, sin validar que sea distinto de cero."
+}
+```
+
+- `misma` confirma una pareja. Cada observación puede pertenecer a una sola
+  pareja. Si otra observación tenía varias alternativas, conserva las que
+  siguen disponibles.
+- `distintas` descarta esa pareja. Por ejemplo, una cita puede señalar la
+  división por cero y la otra el truncamiento de la parte fraccionaria.
+  Si sigue habiendo otra pareja plausible, permanece pendiente. Cuando se
+  agotan las alternativas y el alcance es comparable, una observación
+  posterior sin pareja queda en `solo_posterior` y una observación anterior
+  sin pareja queda en `no_observados_en_posterior`. Los criterios cambiados,
+  el alcance sin equivalente, los objetos Git ausentes y los informes
+  incompletos conservan su incertidumbre.
+- `null` con una justificación vacía deja la decisión pendiente. Puedes
+  resolver algunas parejas y guardar el resto para otra sesión.
+
+Confirmar una corrección requiere comprobar que el defecto ya no se
+reproduce. Por ejemplo, en el caso del divisor cero habría que verificar
+cómo responde ahora el programa a esa entrada. El comparador clasifica los
+hallazgos registrados y la plantilla solo recoge decisiones de identidad.
+
+Aplica la plantilla editada al mismo par.
+
+```bash
+python3 -B compare_review_runs.py --repo . \
+  --anterior runs/revision-1 --posterior runs/revision-2 \
+  --aplicar-decisiones decisiones.json --format json --ci
+```
+
+El JSON muestra el resultado efectivo en los grupos habituales,
+`automatico` contiene la comparación original y `decisiones_manuales`
+recoge los veredictos aplicados, las observaciones, el motivo automático
+y la justificación humana. En texto se muestran ambos resultados y las
+decisiones. Los informes de entrada se conservan y se pueden volver a
+comparar sin las opciones de decisiones.
+
+La plantilla lleva una huella SHA-256 por revisión, calculada a partir de
+los bytes de los artefactos que lee el comparador. Los identificadores de
+hallazgo incluyen una huella de todos sus campos y un ordinal entre copias
+idénticas de la misma revisión. Mover o copiar intactos los informes a
+otra carpeta permite reabrirlos con las rutas nuevas. Invertir el par,
+modificar un artefacto leído o reordenar hallazgos cambia la vinculación.
+Conserva también los objetos Git necesarios para reconstruir las
+alternativas. Una huella incorrecta, una referencia inválida, una
+justificación vacía o un conflicto entre decisiones produce código 2 y
+un diagnóstico en stderr. Se valida el archivo completo antes de emitir
+un resultado efectivo.
+
+La demo ejecuta el recorrido con informes sintéticos, muestra las dos
+citas y la edición, y prueba la misma decisión con un informe diferente.
+Puedes añadir `--output` con un directorio nuevo para conservar los archivos.
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --decisiones
+```
+
 ## Usar el resultado en CI
 
-Añade `--ci` para activar una comprobación sobre el mismo resultado. Funciona
-en texto y JSON. Incluye los directorios de ambos informes como artefactos de
-entrada y conserva en el clon los commits que registraron.
+Añade `--ci` para comprobar el resultado efectivo si aportas un archivo con
+`--aplicar-decisiones`, o la comparación automática en las demás ejecuciones.
+Funciona en texto y JSON. Incluye los directorios de ambos informes como
+artefactos de entrada y conserva en el clon los commits que registraron.
 
 | Código | Resultado con `--ci` |
 | --- | --- |
