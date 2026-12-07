@@ -54,8 +54,10 @@ invierte el `if` correspondiente, la pareja queda abierta con
 la evidencia literal dentro de la línea. Si abarca varias sentencias, o
 el mismo fragmento aparece varias veces, se comprueban los contextos
 posibles. Un cambio en cualquiera de ellos impide confirmar la pareja.
-El análisis es léxico. Por ejemplo, la condición al final de un
-`do { … } while (condición);` queda fuera de las cabeceras analizadas.
+Si el `if` de un `else` con llaves carece de bloque, la asociación queda
+abierta con `contexto_de_bloque_no_confirmado`. El análisis es léxico.
+Por ejemplo, la condición al final de un `do { … } while (condición);`
+queda fuera de las cabeceras analizadas.
 
 Las coincidencias automáticas comparan también `impacto` y `comprobacion`.
 La normalización del texto conserva los literales entre comillas y las citas

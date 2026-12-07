@@ -38,6 +38,8 @@ QUOTED_MESSAGE = re.compile(
     r'(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)'
     r'|"(?:\\.|[^"\\])*"|(?<!\w)\'(?:\\.|[^\'\\])*\'(?!\w)|“[^”]*”|‘[^’]*’'
 )
+PYTHON_MULTILINE_STRING = re.compile(r"""'''|"{3}|\\\r?\n|\b(?:fr?|rf|tr?|rt)['"]""", re.IGNORECASE)
+UNKNOWN_BLOCK = -1
 
 
 @dataclass
@@ -330,6 +332,7 @@ class SourceIndex:
         self.lines = review_diff.source_lines(self.text)
         self.windows = {}
         self.contexts = {}
+        self.shapes = {}
         self.block_paths = block_paths
 
     @cached_property
@@ -372,62 +375,99 @@ class SourceIndex:
         if regions is None:
             return None
         starts = [match.start() for match in re.finditer(r"(?=" + re.escape(evidence) + ")", self.lines[index])]
-        contexts = set()
+        contexts = []
         for start, end, context in regions:
             position = bisect_left(starts, end)
-            if position and starts[position - 1] + len(evidence) > start:
-                contexts.add(context)
+            if not position or starts[position - 1] + len(evidence) <= start:
+                continue
+            if context == UNKNOWN_BLOCK:
+                return None
+            if not contexts or context != contexts[-1]:
+                contexts.append(context)
         if contexts:
-            return contexts
-        return {initial} if not regions else None
+            return tuple(contexts)
+        return (initial,) if not regions and initial != UNKNOWN_BLOCK else None
+
+    @cached_property
+    def python_multiline_string(self):
+        return PYTHON_MULTILINE_STRING.search(self.text) is not None
 
     @cached_property
     def python_shapes(self):
-        return python_line_shapes(self.text)
+        return python_line_shapes(self.text) or {}
 
     def shape(self, index, *, python):
-        if python:
-            return self.python_shapes.get(index + 1)
-        return line_shape(self.lines[index])
+        key = python, index
+        if key not in self.shapes:
+            line = self.lines[index]
+            if not python:
+                shape = line_shape(line)
+            else:
+                # Una línea simple evita tokenizar el archivo completo. Las cadenas
+                # multilínea y los fragmentos abiertos necesitan su contexto.
+                local = None if self.python_multiline_string else python_line_shapes(line.lstrip(" \t\f"))
+                shape = self.python_shapes.get(index + 1) if local is None else local.get(1)
+            self.shapes[key] = shape
+        return self.shapes[key]
+
+
+def braced_block_id(block_paths, parent, guard):
+    # Un else que conserva ese prefijo carece de un if corroborado.
+    if parent == UNKNOWN_BLOCK or guard[:1] == ("else",):
+        return UNKNOWN_BLOCK
+    return block_paths.setdefault((parent, guard), len(block_paths) + 1)
 
 
 def braced_line(text, start, end, block_paths):
     """Localizar el contexto de los tokens de código de la línea citada."""
-    blocks, header = [(0, (), 0)], []
+    blocks, tokens = [(0, (), 0, None)], []
     regions = []
     initial = None
     previous_block = ()
     parentheses = 0
+    header_start = 0
     for token in BRACED_TOKEN.finditer(text):
         if token.start() >= end:
             break
-        context, _, depth = blocks[-1]
+        context, _, depth, _ = blocks[-1]
         on_line = token.end() > start
         if on_line and initial is None:
             initial = context
         if token.group("comment"):
             continue
         value = token.group()
+        position = len(tokens)
+        tokens.append(value)
         if value == "{":
             # La rama else depende también de la condición del bloque previo.
-            guard = previous_block + tuple(header) if header[:1] == ["else"] else tuple(header)
-            block = block_paths.setdefault((context, guard), len(block_paths) + 1)
-            blocks.append((block, guard, parentheses))
-            header.clear()
+            guard = tuple(tokens[header_start:position])
+            if guard[:1] == ("else",) and previous_block[:1] == ("if",):
+                guard = previous_block + guard
+            block = braced_block_id(block_paths, context, guard)
+            # Un bloque dentro de una expresión parentizada forma parte de
+            # la cabecera externa, por ejemplo una lambda usada en un if.
+            resume = (header_start, previous_block) if parentheses > depth else None
+            blocks.append((block, guard, parentheses, resume))
+            header_start = position + 1
             previous_block = ()
         elif value == "}":
             if len(blocks) == 1:
                 return None, None
-            _, previous_block, _ = blocks.pop()
-            header.clear()
+            _, previous_block, _, resume = blocks.pop()
+            if resume is None:
+                header_start = position + 1
+            else:
+                header_start, previous_block = resume
         elif value == ";" and parentheses == depth:
-            header.clear()
+            header_start = position + 1
             previous_block = ()
         else:
             if on_line:
+                if value == "else" and position == header_start:
+                    associated_if = previous_block if previous_block[:1] == ("if",) else ()
+                    context = braced_block_id(block_paths, context, associated_if + ("else",))
                 regions.append((token.start() - start, token.end() - start, context))
             parentheses += (value == "(") - (value == ")")
-            header.append(value)
     return regions, blocks[-1][0] if initial is None else initial
 
 
@@ -559,7 +599,7 @@ def line_shape(line):
 
 
 def python_line_shapes(text):
-    """Tokenizar con el contexto del archivo, también para citas de varias líneas."""
+    """Conservar la forma por línea, incluidos los fragmentos de literales."""
     shapes = defaultdict(list)
     ignored = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
                tokenize.DEDENT, tokenize.ENDMARKER}
@@ -568,7 +608,7 @@ def python_line_shapes(text):
             if token.type in ignored:
                 continue
             if token.type == tokenize.ERRORTOKEN:
-                return {}
+                return None
             line = token.start[0]
             if token.type == tokenize.NAME and not iskeyword(token.string):
                 shapes[line].append(None)
@@ -576,7 +616,7 @@ def python_line_shapes(text):
                 for index, part in enumerate(token.string.split("\n"), line):
                     shapes[index].append(part)
     except (tokenize.TokenError, IndentationError):
-        return {}
+        return None
     return {line: tuple(shape) for line, shape in shapes.items()}
 
 

@@ -297,6 +297,7 @@ class CompareReviewRuns(unittest.TestCase):
         new = {"files": {path: after}, "findings": [[path, 5, impact]]}
         for label, evidence, uncertain in (("whole-line", None, True),
                                           ("guarded", "saldo -= 10;", True),
+                                          ("repeated", "saldo", True),
                                           ("unguarded", "saldo *= 2;", False)):
             with self.subTest(label):
                 repo, trial = self.make(label, old, new)
@@ -310,6 +311,90 @@ class CompareReviewRuns(unittest.TestCase):
                     pair, = document["en_ambas"]
                     self.assertEqual([pair[side]["evidencia"] for side in ("anterior", "posterior")],
                                      [evidence, evidence])
+
+    def test_java_else_keyword_is_subject_to_the_if_guard(self):
+        path = "Tarifa.java"
+        before = ("class Tarifa {\n"
+                  "    int liquidar(boolean comercial, int saldo) {\n"
+                  "        if (comercial) { return saldo; }\n"
+                  "        // Conservar un ancla literal.\n"
+                  "        else {\n"
+                  "            return saldo - 10;\n"
+                  "        }\n"
+                  "    }\n"
+                  "}\n")
+        after = before.replace("if (comercial)", "if (!comercial)")
+        hit = [[path, 5, "Toda la rama alternativa aplica el descuento."]]
+        repo, trial = self.make("else-keyword", {"files": {path: before}, "findings": hit},
+                                {"files": {path: after}, "findings": hit})
+        for side in ("older", "later"):
+            self.set_finding_fields(trial, side, evidencia="else")
+        self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_distinto")
+
+    def test_java_block_inside_parenthesized_guard_does_not_erase_the_guard(self):
+        path = "Tarifa.java"
+        before = ("class Tarifa {\n"
+                  "    int liquidar(boolean comercial, int saldo) {\n"
+                  "        if (comercial && permitir(() -> {\n"
+                  "            return true;\n"
+                  "        })) {\n"
+                  "            return saldo;\n"
+                  "        } else {\n"
+                  "            // Conservar un ancla literal.\n"
+                  "            return saldo - 10;\n"
+                  "        }\n"
+                  "    }\n"
+                  "    boolean permitir(java.util.function.BooleanSupplier regla) {\n"
+                  "        return regla.getAsBoolean();\n"
+                  "    }\n"
+                  "}\n")
+        hit = [[path, 9, "El descuento puede dar un importe negativo."]]
+        for label, after in (("lambda-prefix", before.replace("if (comercial", "if (!comercial")),
+                             ("lambda-body", before.replace("return true", "return false"))):
+            with self.subTest(label):
+                repo, trial = self.make(label, {"files": {path: before}, "findings": hit},
+                                        {"files": {path: after}, "findings": hit})
+                self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_distinto")
+        chain = before.replace("if (comercial && permitir", "if (comercial) { return saldo; } else if (permitir")
+        repo, trial = self.make("lambda-else-if", {"files": {path: chain}, "findings": hit},
+                                {"files": {path: chain.replace("if (comercial)", "if (!comercial)")}, "findings": hit})
+        self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_distinto")
+
+    def test_java_else_without_a_verified_if_block_stays_open(self):
+        path = "Tarifa.java"
+        before = ("class Tarifa {\n"
+                  "    int liquidar(boolean comercial, int saldo) {\n"
+                  "        if (comercial) return saldo;\n"
+                  "        else {\n"
+                  "            // Conservar un ancla literal.\n"
+                  "            return saldo - 10;\n"
+                  "        }\n"
+                  "    }\n"
+                  "}\n")
+        hit = [[path, 6, "El descuento puede dar un importe negativo."]]
+        repo, trial = self.make("unverified-if", {"files": {path: before}, "findings": hit},
+                                {"files": {path: before.replace("if (comercial)", "if (!comercial)")}, "findings": hit})
+        self.assert_ci_result(repo, trial, 2, unknown=2, reason="contexto_de_bloque_no_confirmado")
+
+    def test_python_rewrite_uses_the_context_of_a_multiline_literal(self):
+        before = ('def etiqueta(a, b):\n'
+                  '    # Ancla del cálculo.\n'
+                  '    return """etiqueta\n'
+                  '    // #""" + str(a // b)\n')
+        earlier = "La división falla para un divisor cero."
+        later = "El divisor nulo impide generar la etiqueta."
+        for label, expr, uncertain in (("multiline-renamed", "total // cantidad", True),
+                                       ("multiline-operator", "total / cantidad", False)):
+            with self.subTest(label):
+                after = before.replace("etiqueta(a, b)", "etiqueta(total, cantidad)").replace("a // b", expr)
+                repo, trial = self.make(label, report([[FILE, 4, earlier]], before),
+                                        report([[FILE, 4, later]], after))
+                if uncertain:
+                    self.assert_ci_result(repo, trial, 2, unknown=2,
+                                          reason="linea_y_mensaje_reescritos_en_mismo_tramo")
+                else:
+                    document = self.assert_ci_result(repo, trial, 1, new=1, absent=1)
+                    self.assertEqual([item["impacto"] for item in document["solo_posterior"]], [later])
 
     def test_rewrite_shapes_distinguish_operators_literals_and_comments(self):
         variants = (
