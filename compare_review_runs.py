@@ -989,9 +989,10 @@ MARKDOWN_REASONS = {
 }
 
 
-def markdown_reason(reason, other):
+def markdown_reason(reason, other, side):
     if reason == "archivo_fuera_de_alcance":
-        return f"fuera de alcance en ese lado de la revisión {other}"
+        scope_side = "instantánea" if side == "snapshot" else f"lado {MARKDOWN_SIDES[side]}"
+        return f"fuera del alcance de la revisión {other} ({scope_side})"
     if reason == "lado_fuera_de_alcance":
         return f"la revisión {other} no cubre ese lado"
     if reason == "ruta_ausente_en_el_otro_commit":
@@ -1027,7 +1028,7 @@ def markdown_text(result):
         revision = row["revision"]
         other = "posterior" if revision == "anterior" else "anterior"
         hit = row["hallazgo"]
-        reasons = ", ".join(markdown_reason(reason, other) for reason in row["motivos"])
+        reasons = ", ".join(markdown_reason(reason, other, hit["lado"]) for reason in row["motivos"])
         lines.append(f'- {location(hit)} · Revisión {revision} · {markdown_literal(hit["impacto"])} · {reasons}.')
     if not result["indeterminados"]:
         if scope is None:
@@ -1045,7 +1046,7 @@ def markdown_text(result):
             for entry in scope[f"sin_equivalente_{other}"]:
                 path = markdown_literal(entry["archivo"])
                 side = MARKDOWN_SIDES[entry["lado"]]
-                reason = markdown_reason(entry["motivo"], other)
+                reason = markdown_reason(entry["motivo"], other, entry["lado"])
                 lines.append(f"- {path} ({side}) · Registrado en la revisión {revision} · {reason}.")
         if not (scope["sin_equivalente_posterior"] or scope["sin_equivalente_anterior"]):
             lines.append("La comparación no identifica rutas sin cobertura equivalente.")

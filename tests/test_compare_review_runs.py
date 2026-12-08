@@ -131,7 +131,7 @@ class CompareReviewRuns(unittest.TestCase):
         self.assertEqual(gaps.count("\n- "), 1)
         self.assertEqual(gap["motivo"], "archivo_fuera_de_alcance")
         self.assertIn(f'`{gap["archivo"]}` (candidato) · Registrado en la revisión anterior · '
-                      "fuera de alcance en ese lado de la revisión posterior.", gaps)
+                      "fuera del alcance de la revisión posterior (lado candidato).", gaps)
         self.assertEqual(markdown.stderr, "")
 
     def test_markdown_treats_report_content_as_literal(self):
@@ -156,7 +156,7 @@ class CompareReviewRuns(unittest.TestCase):
                       process.stdout)
         self.assertIn("falta el informe completo de la revisión posterior.", process.stdout)
         self.assertIn("La cobertura queda sin determinar", process.stdout)
-        self.assertNotIn("fuera de alcance", process.stdout)
+        self.assertNotIn("fuera del alcance", process.stdout)
 
     def test_markdown_distinguishes_absent_route_from_excluded_route(self):
         other_file = "other.py"
@@ -166,7 +166,7 @@ class CompareReviewRuns(unittest.TestCase):
         for path, present, missing in ((FILE, "anterior", "posterior"), (other_file, "posterior", "anterior")):
             self.assertIn(f'- `{path}` (candidato) · Registrado en la revisión {present} · '
                           f'la ruta no figura en el commit correspondiente de la revisión {missing}.', process.stdout)
-        self.assertNotIn("fuera de alcance", process.stdout)
+        self.assertNotIn("fuera del alcance", process.stdout)
 
     def test_archived_response_inconsistent_or_missing_is_incomplete(self):
         repo, trial = self.make("mismatch", report([HIT]), report([HIT]))
