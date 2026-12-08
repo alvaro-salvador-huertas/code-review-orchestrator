@@ -12,6 +12,48 @@ del hallazgo de la línea 2 con el de la línea 3. Se muestran la ruta, el
 contexto literal y la coincidencia del mensaje que respaldan el emparejamiento.
 La demo usa Git local y funciona sin red, credenciales, modelos ni Podman.
 
+## Buscar las revisiones guardadas de un candidato
+
+¿En qué registros se revisó este commit y qué archivos seleccionó cada
+revisión? Desde la raíz del clon, prueba el recorrido con dos candidatos
+consecutivos y tres informes de un revisor simulado.
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --buscar
+```
+
+La demo busca las dos revisiones del segundo candidato, elige la que cubre
+`report final.py` y pasa los directorios encontrados al comparador para
+mostrar el resumen Markdown. Puedes conservar los datos en un temporal y
+repetir la consulta para el segundo candidato.
+
+```bash
+carpeta=$(mktemp -d)
+python3 -B examples/compare_review_runs/demo.py --buscar --output "$carpeta/demo"
+python3 -B find_review_runs.py --root "$carpeta/demo/revisiones guardadas" \
+  --candidate b748c8bb2b3f0b9e35ac393085832930fabf85dd --format json
+```
+
+Indica el SHA completo en minúsculas (40 o 64 dígitos hexadecimales). En
+texto, cada directorio absoluto aparece en una línea que se puede copiar
+como argumento de `--anterior` o `--posterior` de `compare_review_runs.py`.
+En JSON usa `registros[].directorio` directamente. Elige por base, selección
+y estado del informe. Dos ubicaciones pueden contener copias de una revisión.
+
+La búsqueda incluye la propia raíz y los directorios anidados, omite
+`.git` y no sigue enlaces a directorios dentro de la colección. Reconoce
+los registros de diff v1 y v2 del comparador. El SHA y la selección
+proceden de los materiales validados. Si un registro fallido o interrumpido
+carece de materiales, puede identificarse por sus metadatos `diff_local`
+validados. En ese caso la selección es desconocida. Un informe incompleto
+tiene `hallazgos: null` aunque se pueda identificar su candidato.
+
+El código **0** indica una búsqueda completa, incluidas cero coincidencias.
+Con **1**, stdout conserva las ubicaciones verificadas y stderr identifica
+las incidencias, también disponibles en el JSON. Puede haber más coincidencias
+en los registros o subdirectorios que no se pudieron interpretar o leer.
+Con **2**, el SHA o la raíz son inválidos y el diagnóstico va a stderr.
+
 ## Comparar tus registros
 
 Usa los directorios de salida de la revisión estática `review_diff.py`.
