@@ -147,6 +147,29 @@ class CompareReviewRuns(unittest.TestCase):
         self.assertNotIn("\n## [enlace]", process.stdout)
         self.assertNotIn(str(trial), process.stdout)
 
+    def test_markdown_distinguishes_line_separators_in_paths(self):
+        for separator, marker in (("\u2028", "<U+2028>"), ("\u2029", "<U+2029>")):
+            with self.subTest(marker=marker):
+                paths = {
+                    f"parte{separator}final.py": (f"parte{marker}final.py", "Revisar el total."),
+                    "parte final.py": ("parte final.py", "Revisar la media."),
+                    f"parte{marker}final.py": (f"parte\\{marker}final.py", "Revisar el saldo."),
+                }
+                files = dict.fromkeys(paths, BODY)
+                hits = [[path, 2, message] for path, (_, message) in paths.items()]
+                repo, trial = self.make(f"separator-{ord(separator)}", {"files": files, "findings": []},
+                                        {"files": files, "findings": hits})
+                structured = self.cli(repo, trial, "--format", "json", "--ci")
+                markdown = self.cli(repo, trial, "--format", "markdown", "--ci")
+                self.assertEqual(structured.returncode, 1, structured.stderr)
+                self.assertEqual(markdown.returncode, 1, markdown.stderr)
+                new = json.loads(structured.stdout)["solo_posterior"]
+                self.assertCountEqual([[hit["archivo"], hit["linea"], hit["impacto"]] for hit in new], hits)
+                section = markdown.stdout.split("## Hallazgos nuevos\n\n")[1].split("\n\n## Dudas pendientes")[0]
+                self.assertCountEqual(section.splitlines(), [
+                    f'- `{paths[hit["archivo"]][0]}`:{hit["linea"]} ({hit["lado"]}) · `{hit["impacto"]}`'
+                    for hit in new])
+
     def test_markdown_distinguishes_incomplete_report_from_excluded_route(self):
         repo, trial = self.make("incomplete", report([HIT]), report([], incomplete=True))
         process = self.cli(repo, trial, "--format", "markdown")

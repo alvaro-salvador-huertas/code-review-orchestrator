@@ -972,6 +972,14 @@ def markdown_literal(value):
     return f"{delimiter}{value}{delimiter}"
 
 
+def markdown_path(path):
+    # Son los dos separadores de splitlines() admitidos por valid_path().
+    # Una barra inversa distingue la marca literal porque no se admite en rutas.
+    for separator, marker in (("\u2028", "<U+2028>"), ("\u2029", "<U+2029>")):
+        path = path.replace(marker, "\\" + marker).replace(separator, marker)
+    return markdown_literal(path)
+
+
 MARKDOWN_SIDES = {"base": "base", "candidato": "candidato", "snapshot": "instantánea"}
 MARKDOWN_REASONS = {
     "criterios_distintos": "se usaron criterios distintos",
@@ -1004,7 +1012,7 @@ def markdown_reason(reason, other, side):
 
 def markdown_text(result):
     def location(hit):
-        return f'{markdown_literal(hit["archivo"])}:{hit["linea"]} ({MARKDOWN_SIDES[hit["lado"]]})'
+        return f'{markdown_path(hit["archivo"])}:{hit["linea"]} ({MARKDOWN_SIDES[hit["lado"]]})'
 
     lines = []
     for revision in REVISIONS:
@@ -1044,7 +1052,7 @@ def markdown_text(result):
     else:
         for revision, other in (REVISIONS, REVISIONS[::-1]):
             for entry in scope[f"sin_equivalente_{other}"]:
-                path = markdown_literal(entry["archivo"])
+                path = markdown_path(entry["archivo"])
                 side = MARKDOWN_SIDES[entry["lado"]]
                 reason = markdown_reason(entry["motivo"], other, entry["lado"])
                 lines.append(f"- {path} ({side}) · Registrado en la revisión {revision} · {reason}.")
