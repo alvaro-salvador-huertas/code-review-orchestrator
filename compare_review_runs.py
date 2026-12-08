@@ -959,6 +959,100 @@ def terminal_text(result):
     return "\n".join(lines)
 
 
+def markdown_literal(value):
+    """Delimitar rutas y texto del informe como código en línea de CommonMark."""
+    value = " ".join(value.splitlines())
+    value = "".join(
+        ascii(char)[1:-1] if unicodedata.category(char) in ("Cc", "Cf", "Cs") else char
+        for char in value
+    )
+    delimiter = "`" * (1 + max(map(len, re.findall(r"`+", value)), default=0))
+    if value.startswith((" ", "`")) or value.endswith((" ", "`")):
+        value = f" {value} "
+    return f"{delimiter}{value}{delimiter}"
+
+
+MARKDOWN_SIDES = {"base": "base", "candidato": "candidato", "snapshot": "instantánea"}
+MARKDOWN_REASONS = {
+    "criterios_distintos": "se usaron criterios distintos",
+    "git_no_disponible": "no se pudieron consultar los objetos Git necesarios",
+    "renombre_no_verificable": "no se pudo verificar un posible renombre",
+    "material_no_coincide_con_git": "los materiales discrepan de los objetos Git",
+    "contexto_de_bloque_no_confirmado": "no se pudo confirmar el contexto del bloque",
+    "contexto_de_bloque_distinto": "cambió el contexto del bloque",
+    "mensaje_distinto_en_misma_linea": "los mensajes difieren en la misma línea",
+    "ubicacion_no_confirmada": "no se pudo confirmar la ubicación equivalente",
+    "linea_y_mensaje_reescritos_en_mismo_tramo": "se reescribieron la línea y el mensaje en el mismo tramo",
+    "lado_del_hallazgo_distinto": "los hallazgos corresponden a lados distintos",
+    "identidad_de_ruta_no_confirmada": "no se pudo confirmar la correspondencia entre rutas",
+    "emparejamiento_no_univoco": "hay más de una correspondencia posible",
+}
+
+
+def markdown_reason(reason, other):
+    if reason == "archivo_fuera_de_alcance":
+        return f"fuera de alcance en ese lado de la revisión {other}"
+    if reason == "lado_fuera_de_alcance":
+        return f"la revisión {other} no cubre ese lado"
+    if reason == "ruta_ausente_en_el_otro_commit":
+        return f"la ruta no figura en el commit correspondiente de la revisión {other}"
+    if reason == "falta_informe_completo":
+        return f"falta el informe completo de la revisión {other}"
+    return MARKDOWN_REASONS[reason]
+
+
+def markdown_text(result):
+    def location(hit):
+        return f'{markdown_literal(hit["archivo"])}:{hit["linea"]} ({MARKDOWN_SIDES[hit["lado"]]})'
+
+    lines = []
+    for revision in REVISIONS:
+        review = result[revision]
+        commits = review.get("commits", {})
+        if review["hallazgos"] is None:
+            description = "Informe incompleto. Se desconoce el número de hallazgos."
+        else:
+            description = " → ".join(f"`{commit[:12]}`" for commit in commits.values())
+        lines.append(f"- **Revisión {revision}** · {description}")
+
+    lines.extend(("", "## Hallazgos nuevos", ""))
+    for hit in result["solo_posterior"]:
+        lines.append(f'- {location(hit)} · {markdown_literal(hit["impacto"])}')
+    if not result["solo_posterior"]:
+        lines.append("La comparación no confirma hallazgos nuevos.")
+
+    scope = result["alcance"]
+    lines.extend(("", "## Dudas pendientes", ""))
+    for row in result["indeterminados"]:
+        revision = row["revision"]
+        other = "posterior" if revision == "anterior" else "anterior"
+        hit = row["hallazgo"]
+        reasons = ", ".join(markdown_reason(reason, other) for reason in row["motivos"])
+        lines.append(f'- {location(hit)} · Revisión {revision} · {markdown_literal(hit["impacto"])} · {reasons}.')
+    if not result["indeterminados"]:
+        if scope is None:
+            lines.append("Falta al menos un informe completo para determinar si hay dudas pendientes.")
+        elif scope["criterios_retirados"] or scope["criterios_añadidos"]:
+            lines.append("Las revisiones aplicaron criterios distintos.")
+        else:
+            lines.append("La comparación no identifica hallazgos pendientes de clasificar.")
+
+    lines.extend(("", "## Archivos sin cobertura equivalente", ""))
+    if scope is None:
+        lines.append("La cobertura queda sin determinar porque falta al menos un informe completo.")
+    else:
+        for revision, other in (REVISIONS, REVISIONS[::-1]):
+            for entry in scope[f"sin_equivalente_{other}"]:
+                path = markdown_literal(entry["archivo"])
+                side = MARKDOWN_SIDES[entry["lado"]]
+                reason = markdown_reason(entry["motivo"], other)
+                lines.append(f"- {path} ({side}) · Registrado en la revisión {revision} · {reason}.")
+        if not (scope["sin_equivalente_posterior"] or scope["sin_equivalente_anterior"]):
+            lines.append("La comparación no identifica rutas sin cobertura equivalente.")
+    lines.extend(("", "La ausencia de un hallazgo en la revisión posterior no acredita su corrección."))
+    return "\n".join(lines)
+
+
 def exit_code(result, ci):
     if result["estado"] == "incompleta":
         return 2
@@ -977,7 +1071,7 @@ def main(argv=None):
                         help="Repositorio local con los commits (predeterminado: .)")
     parser.add_argument("--anterior", required=True, type=Path, help="Directorio del informe anterior")
     parser.add_argument("--posterior", required=True, type=Path, help="Directorio del informe posterior")
-    parser.add_argument("--format", choices=("text", "json"), default="text", help="Formato de salida")
+    parser.add_argument("--format", choices=("text", "json", "markdown"), default="text", help="Formato de salida")
     parser.add_argument("--ci", action="store_true",
                         help="Salida 1 si hay hallazgos solo posteriores y 2 ante incertidumbre o alcance distinto")
     manual = parser.add_mutually_exclusive_group()
@@ -1001,6 +1095,8 @@ def main(argv=None):
             parser.error(f"{str(path)!r}: {error}")
     if args.format == "json":
         sys.stdout.buffer.write(review_diff.json_bytes(result))
+    elif args.format == "markdown":
+        print(markdown_text(result))
     else:
         print(terminal_text(result))
     return exit_code(result, args.ci)

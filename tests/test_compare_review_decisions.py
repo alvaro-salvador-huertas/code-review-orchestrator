@@ -103,6 +103,21 @@ class CompareReviewDecisions(unittest.TestCase):
         self.assertEqual(effective["solo_posterior"], automatic["solo_posterior"])
         self.assertEqual(effective["en_ambas"][0]["posterior"]["indice"], 2)
 
+    def test_markdown_uses_the_effective_classification(self):
+        case = rewritten_pair()
+        case["later"]["findings"].insert(0, NOVELTY)
+        self.make(case)
+        automatic, document = self.generate()
+        self.decide(document)
+        effective = self.apply(1)
+        shown = self.cli("--aplicar-decisiones", self.path, "--format", "markdown", json_output=False)
+        self.assertEqual(shown.returncode, 1, shown.stderr)
+        self.assertEqual(shown.stderr, "")
+        self.assertIn(effective["solo_posterior"][0]["impacto"], shown.stdout)
+        self.assertIn("La comparación no identifica hallazgos pendientes de clasificar.", shown.stdout)
+        for row in automatic["indeterminados"]:
+            self.assertNotIn(row["hallazgo"]["impacto"], shown.stdout)
+
     def test_confirmation_does_not_consume_the_novelty_on_the_same_line(self):
         case = rewritten_pair()
         novelty = "La división entera descarta la parte fraccionaria."
