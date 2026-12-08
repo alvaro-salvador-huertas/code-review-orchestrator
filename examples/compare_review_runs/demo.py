@@ -75,6 +75,31 @@ def transitions(root):
     return 0
 
 
+def history_demo(root, output_format):
+    root = root.resolve()
+    root.mkdir()
+    repo = root / "repo.git"
+    daily, renamed, quarterly = "cálculo diario.py", "resumen diario.py", "totales trimestrales.py"
+    quarter_source = "def trimestral():\n    meses = 2\n    return meses\n"
+    shifted = "# Cálculo diario\n" + BODY
+    commits = git_fixture(repo, [({}, None), ({daily: BODY, quarterly: quarter_source}, 1),
+                                 ({daily: shifted, quarterly: quarter_source}, 2),
+                                 ({renamed: shifted, quarterly: quarter_source}, 3)])
+    common = "El subtotal siempre empieza en cero."
+    gap = (quarterly, 2, "El cálculo trimestral solo cuenta dos meses.")
+    directories = [root / label for label in ("first", "second", "third")]
+    samples = ((commits[2], [daily, quarterly], [(daily, 2, common), gap]),
+               (commits[3], [daily], [(daily, 3, common)]),
+               (commits[4], [renamed, quarterly], [(renamed, 3, common), gap]))
+    for directory, (candidate, files, observations) in zip(directories, samples, strict=True):
+        simulated_review(repo, directory, commits[1], candidate, files, observations)
+    if output_format == "text":
+        print("Demo sintética. Se usó un revisor simulado local.", flush=True)
+    command = [sys.executable, "-B", str(PROJECT / "compare_review_history.py"),
+               "--repo", str(repo), "--format", output_format, *directories]
+    return subprocess.run(command, check=False).returncode
+
+
 def manual_decisions(root):
     case = rewritten_pair()
     other = rewritten_pair()
@@ -122,6 +147,7 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--transitions", action="store_true", help="Also try successive changes in review scope")
     mode.add_argument("--decisiones", action="store_true", help="Muestra cómo resolver una pareja indeterminada")
+    mode.add_argument("--historial", action="store_true", help="Sigue hallazgos a través de tres informes")
     args = parser.parse_args(argv)
     if args.transitions and args.format != "text":
         parser.error("--transitions produces text; use --output to compare the saved reports as JSON")
@@ -129,6 +155,8 @@ def main(argv=None):
         parser.error("--decisiones muestra el recorrido en texto")
 
     def run(root):
+        if args.historial:
+            return history_demo(root, args.format)
         if args.decisiones:
             return manual_decisions(root)
         return transitions(root) if args.transitions else demo(root, args.format)

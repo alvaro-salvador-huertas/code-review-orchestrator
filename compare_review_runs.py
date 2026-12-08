@@ -53,6 +53,7 @@ class Review:
     findings: list | None = None
     provenance: str | None = None
     artifacts: dict = field(default_factory=dict)
+    incomplete_detail: str | None = None
 
     @cached_property
     def fingerprint(self):
@@ -143,8 +144,15 @@ def read_review(directory):
         record = parse_json(read("resultado.json", 4 * review_diff.MAX_RESPONSE))
         require(isinstance(record, dict), "Resultado inválido")
         state = record.get("estado")
-        require(state == "informe_disponible", "El registro no contiene un informe finalizado")
         version = record.get("version_registro", 1)
+        if (state in ("fallo_tecnico", "interrumpida") and type(version) is int and version in (1, 2)
+                and "respuesta" in record and record["respuesta"] is None and "revisor" in record
+                and (record["revisor"] is None or isinstance(record["revisor"], dict))):
+            message = "El registro no contiene un informe finalizado"
+            detail = record.get("detalle")
+            return Review(state, message, artifacts=artifacts,
+                          incomplete_detail=detail if isinstance(detail, str) and detail else message)
+        require(state == "informe_disponible", "El registro no contiene un informe finalizado")
         require(type(version) is int and version in (1, 2), "Versión de registro desconocida")
         reviewer = record.get("revisor")
         require(isinstance(reviewer, dict) and reviewer.get("estado") == "finalizada"
@@ -803,14 +811,18 @@ def compare(older, later, git):
     return result
 
 
+def finding_digest(hit):
+    fields = {key: value for key, value in hit.items() if key != "indice"}
+    return digest(json.dumps(fields, sort_keys=True).encode("ascii"))
+
+
 def decision_template(automatic, reviews, doubts):
     observations = []
     identities = {}
     occurrences = Counter()
     for row in automatic["indeterminados"]:
         side, hit = row["revision"], row["hallazgo"]
-        sha = digest(json.dumps({key: value for key, value in hit.items() if key != "indice"},
-                                sort_keys=True).encode("ascii"))
+        sha = finding_digest(hit)
         occurrences[side, sha] += 1
         reference = f"{sha}:{occurrences[side, sha]}"
         identities[side, hit["indice"]] = reference
@@ -897,6 +909,10 @@ def apply_decisions(automatic, reviews, scopes, doubts, decisions):
     return effective
 
 
+def decisions_for_pair(automatic, reviews, doubts, path):
+    return read_decisions(path, decision_template(automatic, reviews, doubts))
+
+
 def terminal_text(result):
     def location(item):
         return f'#{item["indice"]} {item["archivo"]!r}:{item["linea"]} ({item["lado"]})'
@@ -975,11 +991,11 @@ def main(argv=None):
     path = args.generar_decisiones or args.aplicar_decisiones
     if path is not None:
         try:
-            template = decision_template(result, reviews, doubts)
             if args.generar_decisiones is not None:
+                template = decision_template(result, reviews, doubts)
                 review_diff.save_preview(path, review_diff.json_bytes(template))
             else:
-                decisions = read_decisions(path, template)
+                decisions = decisions_for_pair(result, reviews, doubts, path)
                 result = apply_decisions(result, reviews, scopes, doubts, decisions)
         except (OSError, ValueError, RecursionError) as error:
             parser.error(f"{str(path)!r}: {error}")

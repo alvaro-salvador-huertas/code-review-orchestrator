@@ -197,3 +197,85 @@ también queda indeterminado porque faltaba cobertura anterior. Al comparar
 directamente la primera con la tercera, el hallazgo aparece en ambas y la
 línea pasa de 2 a 3. Usa `--output` con un directorio nuevo para conservar
 los tres registros y comparar cada par a mano.
+
+## Seguir un historial de tres o más revisiones
+
+El historial recibe los directorios en el orden que elijas. Para A, B y C
+calcula A → B y B → C. Usa `--repo` para indicar el clon local que conserva
+los objetos Git de los informes. Puedes ejecutar el comando desde otro
+directorio si indicas las rutas correspondientes.
+
+```bash
+python3 -B compare_review_history.py --repo . \
+  runs/revision-a runs/revision-b runs/revision-c
+```
+
+En texto, cada trayectoria muestra las observaciones, su ruta y línea, el
+origen de cada enlace y su motivo. Las transiciones muestran los cambios de
+criterios, las rutas sin cobertura equivalente y las decisiones aplicadas.
+Una trayectoria puede comenzar o acabar en una revisión intermedia. Las
+observaciones sin vínculo aparecen por separado con sus alternativas
+pendientes, si las hay.
+
+El historial solo encadena correspondencias confirmadas entre revisiones
+vecinas. Si B no cubre un archivo observado en A y C, verás los dos extremos
+y el hueco en B. La continuidad a través de B queda abierta. Para examinar
+la semejanza de los extremos, ejecuta `compare_review_runs.py` con A en
+`--anterior` y C en `--posterior`. Esa comparación aporta evidencia sobre
+los extremos del hueco. Una corrección o una reintroducción requiere
+evidencia adicional.
+
+El catálogo mantiene separadas todas las observaciones de una revisión
+aunque compartan archivo, línea e impacto. Sus identificadores combinan
+el puesto de la revisión, una huella de todos los campos del hallazgo y un
+ordinal entre copias idénticas. Los índices visibles ayudan a localizar la
+observación en el informe. Si todos sus campos son idénticos, se muestran
+como indistinguibles. Una decisión por ordinal puede seguir apareciendo en
+el resultado efectivo de la pareja. El historial la señala en
+`decisiones_suspendidas` y mantiene las alternativas que quedarían abiertas
+sin esa decisión, porque la evidencia guardada no distingue las copias.
+
+### Aplicar decisiones por paso
+
+Reutiliza el archivo que produce `compare_review_runs.py --generar-decisiones`
+para ese par ordenado. Indica el número del paso y el archivo. El paso 1
+une R1 con R2 y el paso 2 une R2 con R3. Repite la opción para aportar más
+archivos.
+
+```bash
+python3 -B compare_review_history.py --repo . --format json \
+  --decisiones 1 decisiones-a-b.json \
+  runs/revision-a runs/revision-b runs/revision-c
+```
+
+En JSON, `version` vale 1. `revisiones` contiene las huellas de los informes
+y el catálogo de observaciones. `transiciones` contiene el resultado por
+pareja, con `automatico` dentro del resultado cuando se aplican decisiones.
+`trayectorias` usa referencias al catálogo, con el origen y los motivos
+de cada enlace. El recuento incluye una sola vez cada observación de una
+revisión intermedia. El orden, las huellas y el contenido de los informes
+determinan la salida. Mover intactos los archivos y volver a indicar sus
+rutas conserva el JSON.
+
+El historial devuelve 0 cuando pudo generar el recorrido, incluso si hay
+dudas, novedades o un registro de ejecución fallida o interrumpida. En
+ese último caso, el recuento de hallazgos de la revisión es `null`. Un
+informe válido sin observaciones tiene recuento 0. Un informe malformado,
+un argumento inválido o un archivo de decisiones rechazado produce código
+2 y un diagnóstico en stderr, sin historial en stdout. Esta entrada ofrece
+un recorrido para inspección. Los códigos de `--ci` pertenecen a la CLI
+de dos revisiones.
+
+### Demo del historial
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --historial
+```
+
+La demo guarda tres informes con un revisor simulado local. Busca
+`Trayectoria 1 · R1 → R2 → R3`. El mismo hallazgo pasa de la línea 2 a la 3
+y luego se sigue por un renombre verificado por Git. En ambos pasos
+aparece `Sin cobertura equivalente en R2` para `totales trimestrales.py`.
+Ese otro hallazgo se muestra en R1 y R3 como dos trayectorias separadas.
+Puedes añadir `--output` con un directorio nuevo para conservar los informes
+o `--format json` para inspeccionar las referencias del catálogo.
