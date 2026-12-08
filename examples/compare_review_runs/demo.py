@@ -152,6 +152,35 @@ def pr_summary(root, output_format):
     return compare(repo, old, new, output_format)
 
 
+def search_demo(root):
+    root = root.resolve()
+    root.mkdir()
+    repo = root / "repo.git"
+    archive = root / "revisiones guardadas"
+    archive.mkdir()
+    shifted = "# Daily report\n" + BODY
+    commits = git_fixture(repo, [({}, None), ({REPORT: BODY, HELPER: "flag = False\n"}, 1),
+                                 ({REPORT: shifted, HELPER: "flag = True\n"}, 2)])
+    simulated_review(repo, archive / "inicial", commits[1], commits[2], [REPORT], [])
+    simulated_review(repo, archive / "cálculo", commits[1], commits[3], [REPORT],
+                     [(REPORT, 3, "El subtotal siempre empieza en cero.")])
+    simulated_review(repo, archive / "auxiliar", commits[1], commits[3], [HELPER], [])
+
+    chosen = []
+    print("Revisiones sintéticas de dos commits consecutivos.")
+    for candidate in (commits[2], commits[3]):
+        command = [sys.executable, "-B", str(PROJECT / "find_review_runs.py"), "--root", str(archive),
+                   "--candidate", candidate, "--format", "json"]
+        rows = json.loads(subprocess.check_output(command))["registros"]
+        print(f"Candidato {candidate} · ubicaciones: {len(rows)}")
+        for row in rows:
+            print(f'  {Path(row["directorio"]).relative_to(root)} · selección: {", ".join(row["archivos"])}')
+        selected, = [row for row in rows if REPORT in row["archivos"]]
+        chosen.append(selected["directorio"])
+    print(f"Comparo las dos revisiones que seleccionaron {REPORT}.\n", flush=True)
+    return compare(repo, *chosen, "markdown")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Keep the fixture and reports in a new directory")
@@ -161,6 +190,7 @@ def main(argv=None):
     mode.add_argument("--decisiones", action="store_true", help="Muestra cómo resolver una pareja indeterminada")
     mode.add_argument("--historial", action="store_true", help="Sigue hallazgos a través de tres informes")
     mode.add_argument("--resumen-pr", action="store_true", help="Muestra un resumen Markdown para una PR")
+    mode.add_argument("--buscar", action="store_true", help="Busca por candidato y compara dos registros encontrados")
     args = parser.parse_args(argv)
     if args.format is None:
         args.format = "markdown" if args.resumen_pr else "text"
@@ -170,8 +200,12 @@ def main(argv=None):
         parser.error("--decisiones muestra el recorrido en texto")
     if args.historial and args.format == "markdown":
         parser.error("--historial admite texto y JSON")
+    if args.buscar and args.format != "text":
+        parser.error("--buscar muestra el recorrido en texto con un resumen Markdown")
 
     def run(root):
+        if args.buscar:
+            return search_demo(root)
         if args.historial:
             return history_demo(root, args.format)
         if args.decisiones:
