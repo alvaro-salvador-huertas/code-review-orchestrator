@@ -54,6 +54,62 @@ las incidencias, también disponibles en el JSON. Puede haber más coincidencias
 en los registros o subdirectorios que no se pudieron interpretar o leer.
 Con **2**, el SHA o la raíz son inválidos y el diagnóstico va a stderr.
 
+## Encontrar informes por archivo sin conocer el candidato
+
+¿Qué revisiones seleccionaron `src/informe final.py` y cuáles terminaron con
+un informe disponible? Prueba el inventario desde la raíz del clon con datos
+sintéticos y un revisor simulado local.
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --inventario
+```
+
+La demo enumera tres ubicaciones. El filtro por ruta y estado devuelve dos.
+
+```text
+Selección exacta de src/informe final.py con informe disponible:
+  inicial · 4b4a7eac82875355d86e99d7a7107a60ec515a36 · hallazgos: 0
+  cálculo · 5b39a68185d5af8b03d15c376cd32f5775128d3e · hallazgos: 1
+```
+
+El candidato de la primera es la base de la segunda. La demo pasa ambos
+valores de `registros[].directorio` a `compare_review_runs.py` como
+`--anterior` y `--posterior`. En el Markdown aparece el hallazgo del
+subtotal en la línea 3. La ubicación que seleccionó `tests/informe final.py`
+queda fuera de esta consulta.
+
+Puedes repetir el filtro en JSON y conservar los informes en un temporal.
+
+```bash
+carpeta=$(mktemp -d)
+python3 -B examples/compare_review_runs/demo.py --inventario --output "$carpeta/demo"
+python3 -B find_review_runs.py --root "$carpeta/demo/revisiones guardadas" \
+  --inventory --selected-path 'src/informe final.py' --status informe_disponible --format json
+```
+
+Usa `--inventory` sin filtros para ver toda la colección, o añade uno o ambos
+filtros. Si ya conoces el SHA, usa `--candidate SHA`. Cada fila representa
+una ubicación, incluidas las copias. **Seleccionado** significa que la ruta
+exacta figura en los materiales archivados. **Cero hallazgos** es el
+recuento de todo un informe disponible. **Selección desconocida** significa
+que faltan los materiales que permitirían decidir si se seleccionó la ruta.
+
+El inventario usa los estados `informe_disponible`, `interrumpida` y
+`fallo_tecnico`. En los dos últimos, `hallazgos` vale `null`. Si el SHA solo
+consta en los metadatos del intento, `origen_candidato` vale `"diff_local"`
+y `archivos` vale `null`. Si el intento tampoco conservó esos
+metadatos, se muestra su estado con candidato y base desconocidos. Las
+revisiones identificadas como instantáneas quedan fuera del inventario de diffs.
+
+El código **0** indica que se pudo responder a la consulta, incluso con cero
+filas. Si el filtro de ruta queda indeterminado en ubicaciones que cumplen
+el filtro de estado, el código es **1**, `estado` vale `"incompleta"` y
+`sin_clasificar` cuenta esas ubicaciones. Una carpeta ilegible también
+produce **1** y aparece en `incidencias`. Su contenido es desconocido y
+no se suma a ese contador. En ambos casos stdout conserva las coincidencias
+confirmadas y stderr explica la limitación. Los argumentos inválidos
+producen **2** con el diagnóstico en stderr.
+
 ## Comparar tus registros
 
 Usa los directorios de salida de la revisión estática `review_diff.py`.
