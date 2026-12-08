@@ -38,6 +38,21 @@ recuento de hallazgos es `null`, distinto de un informe válido con cero
 hallazgos. El comando devuelve 0 si leyó ambos informes completos y 2 ante
 un informe incompleto o argumentos incorrectos.
 
+Para pegar un resumen en una PR, añade `--format markdown` al comando de
+comparación. La salida muestra los commits, los hallazgos nuevos, las dudas
+pendientes y en qué revisión falta cobertura. Si aplicas decisiones
+humanas, el resumen usa la clasificación efectiva.
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --resumen-pr
+```
+
+Los informes sintéticos de la demo muestran un límite señalado solo en la
+revisión posterior, una duda sobre la división con parámetros renombrados y
+un archivo con espacios y Unicode que la revisión posterior dejó fuera de
+alcance. Añade `--format json` a la demo para consultar las mismas entradas
+en el resultado estructurado.
+
 El comparador conserva los lados `base`, `candidato` y `snapshot`. Usa los
 objetos de Git para verificar las rutas cuando cambian los commits. Sigue
 renombres de blob idéntico inequívocos. Para un renombre con edición, Git debe
@@ -167,7 +182,7 @@ python3 -B examples/compare_review_runs/demo.py --decisiones
 
 Añade `--ci` para comprobar el resultado efectivo si aportas un archivo con
 `--aplicar-decisiones`, o la comparación automática en las demás ejecuciones.
-Funciona en texto y JSON. Incluye los directorios de ambos informes como
+Funciona en texto, JSON y Markdown. Incluye los directorios de ambos informes como
 artefactos de entrada y conserva en el clon los commits que registraron.
 
 | Código | Resultado con `--ci` |

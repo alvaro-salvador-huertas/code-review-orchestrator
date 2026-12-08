@@ -94,7 +94,9 @@ class CompareReviewRuns(unittest.TestCase):
                 before = snapshot_tree(trial)
                 text = self.cli(repo, trial, "--ci")
                 data = self.cli(repo, trial, "--ci", "--format", "json")
-                self.assertEqual((text.returncode, data.returncode), (code, code), data.stderr)
+                markdown = self.cli(repo, trial, "--ci", "--format", "markdown")
+                self.assertEqual((text.returncode, data.returncode, markdown.returncode),
+                                 (code, code, code), markdown.stderr or data.stderr)
                 self.assertIn(f"{group}: {size}", text.stdout.splitlines())
                 self.assertEqual(json.loads(data.stdout)["recuentos"][group], size)
                 self.assertEqual(before, snapshot_tree(trial))
@@ -111,6 +113,83 @@ class CompareReviewRuns(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         counts = json.loads(result.stdout)["recuentos"]
         self.assertEqual((counts["solo_posterior"], counts["indeterminados"]), (1, 2))
+
+    def test_markdown_demo_matches_json_classifications(self):
+        command = [sys.executable, "-B", str(ROOT / "examples/compare_review_runs/demo.py"), "--resumen-pr"]
+        markdown = subprocess.run(command, capture_output=True, text=True, check=True, timeout=15)
+        structured = subprocess.run([*command, "--format", "json"], capture_output=True, text=True, check=True,
+                                    timeout=15)
+        data = json.loads(structured.stdout)
+        _, new, doubts, gaps = markdown.stdout.split("## ")
+        hit, = data["solo_posterior"]
+        self.assertIn(f'`{hit["archivo"]}`:{hit["linea"]} (candidato) · `{hit["impacto"]}`', new)
+        self.assertEqual(new.count("\n- "), 1)
+        self.assertEqual(doubts.count("\n- "), 2)
+        for row in data["indeterminados"]:
+            self.assertIn(f'Revisión {row["revision"]} · `{row["hallazgo"]["impacto"]}`', doubts)
+        gap, = data["alcance"]["sin_equivalente_posterior"]
+        self.assertEqual(gaps.count("\n- "), 1)
+        self.assertEqual(gap["motivo"], "archivo_fuera_de_alcance")
+        self.assertIn(f'`{gap["archivo"]}` (candidato) · Registrado en la revisión anterior · '
+                      "fuera del alcance de la revisión posterior (lado candidato).", gaps)
+        self.assertEqual(markdown.stderr, "")
+
+    def test_markdown_treats_report_content_as_literal(self):
+        name = "café `` final.py"
+        impact = "`divisor`\n## [enlace](https://example.invalid) <b>HTML</b> @equipo"
+        repo, trial = self.make("literal", {"files": {name: BODY}, "findings": []},
+                                {"files": {name: BODY}, "findings": [[name, 2, impact]]})
+        process = self.cli(repo, trial, "--format", "markdown", "--ci")
+        self.assertEqual(process.returncode, 1, process.stderr)
+        self.assertEqual(process.stderr, "")
+        self.assertIn("- ```café `` final.py```:2 (candidato) · "
+                      "`` `divisor` ## [enlace](https://example.invalid) <b>HTML</b> @equipo ``", process.stdout)
+        self.assertNotIn("\n## [enlace]", process.stdout)
+        self.assertNotIn(str(trial), process.stdout)
+
+    def test_markdown_distinguishes_line_separators_in_paths(self):
+        for separator, marker in (("\u2028", "<U+2028>"), ("\u2029", "<U+2029>")):
+            with self.subTest(marker=marker):
+                paths = {
+                    f"parte{separator}final.py": (f"parte{marker}final.py", "Revisar el total."),
+                    "parte final.py": ("parte final.py", "Revisar la media."),
+                    f"parte{marker}final.py": (f"parte\\{marker}final.py", "Revisar el saldo."),
+                }
+                files = dict.fromkeys(paths, BODY)
+                hits = [[path, 2, message] for path, (_, message) in paths.items()]
+                repo, trial = self.make(f"separator-{ord(separator)}", {"files": files, "findings": []},
+                                        {"files": files, "findings": hits})
+                structured = self.cli(repo, trial, "--format", "json", "--ci")
+                markdown = self.cli(repo, trial, "--format", "markdown", "--ci")
+                self.assertEqual(structured.returncode, 1, structured.stderr)
+                self.assertEqual(markdown.returncode, 1, markdown.stderr)
+                new = json.loads(structured.stdout)["solo_posterior"]
+                self.assertCountEqual([[hit["archivo"], hit["linea"], hit["impacto"]] for hit in new], hits)
+                section = markdown.stdout.split("## Hallazgos nuevos\n\n")[1].split("\n\n## Dudas pendientes")[0]
+                self.assertCountEqual(section.splitlines(), [
+                    f'- `{paths[hit["archivo"]][0]}`:{hit["linea"]} ({hit["lado"]}) · `{hit["impacto"]}`'
+                    for hit in new])
+
+    def test_markdown_distinguishes_incomplete_report_from_excluded_route(self):
+        repo, trial = self.make("incomplete", report([HIT]), report([], incomplete=True))
+        process = self.cli(repo, trial, "--format", "markdown")
+        self.assertEqual(process.returncode, 2, process.stderr)
+        self.assertEqual(process.stderr, "")
+        self.assertIn("**Revisión posterior** · Informe incompleto. Se desconoce el número de hallazgos.",
+                      process.stdout)
+        self.assertIn("falta el informe completo de la revisión posterior.", process.stdout)
+        self.assertIn("La cobertura queda sin determinar", process.stdout)
+        self.assertNotIn("fuera del alcance", process.stdout)
+
+    def test_markdown_distinguishes_absent_route_from_excluded_route(self):
+        other_file = "other.py"
+        repo, trial = self.make("removed", report([HIT]), {"files": {other_file: "OTHER = 99\n"}, "findings": []})
+        process = self.cli(repo, trial, "--format", "markdown", "--ci")
+        self.assertEqual(process.returncode, 2, process.stderr)
+        for path, present, missing in ((FILE, "anterior", "posterior"), (other_file, "posterior", "anterior")):
+            self.assertIn(f'- `{path}` (candidato) · Registrado en la revisión {present} · '
+                          f'la ruta no figura en el commit correspondiente de la revisión {missing}.', process.stdout)
+        self.assertNotIn("fuera del alcance", process.stdout)
 
     def test_archived_response_inconsistent_or_missing_is_incomplete(self):
         repo, trial = self.make("mismatch", report([HIT]), report([HIT]))

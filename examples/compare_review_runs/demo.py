@@ -140,25 +140,44 @@ def manual_decisions(root):
     return int(code != 2)
 
 
+def pr_summary(root, output_format):
+    case = rewritten_pair()
+    quarterly = "cálculo trimestral.py"
+    for role in ("older", "later"):
+        case[role]["files"][quarterly] = "MESES = 2\n"
+    case["later"]["selected"] = ["media.py"]
+    case["later"]["findings"].append(["media.py", 5, "El límite puede truncar la salida."])
+    repo = build_cases(root.resolve(), [case])
+    old, new = (repo.parent / case["id"] / side for side in ("older", "later"))
+    return compare(repo, old, new, output_format)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Keep the fixture and reports in a new directory")
-    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--format", choices=("text", "json", "markdown"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--transitions", action="store_true", help="Also try successive changes in review scope")
     mode.add_argument("--decisiones", action="store_true", help="Muestra cómo resolver una pareja indeterminada")
     mode.add_argument("--historial", action="store_true", help="Sigue hallazgos a través de tres informes")
+    mode.add_argument("--resumen-pr", action="store_true", help="Muestra un resumen Markdown para una PR")
     args = parser.parse_args(argv)
+    if args.format is None:
+        args.format = "markdown" if args.resumen_pr else "text"
     if args.transitions and args.format != "text":
         parser.error("--transitions produces text; use --output to compare the saved reports as JSON")
     if args.decisiones and args.format != "text":
         parser.error("--decisiones muestra el recorrido en texto")
+    if args.historial and args.format == "markdown":
+        parser.error("--historial admite texto y JSON")
 
     def run(root):
         if args.historial:
             return history_demo(root, args.format)
         if args.decisiones:
             return manual_decisions(root)
+        if args.resumen_pr:
+            return pr_summary(root, args.format)
         return transitions(root) if args.transitions else demo(root, args.format)
 
     if args.output is not None:
