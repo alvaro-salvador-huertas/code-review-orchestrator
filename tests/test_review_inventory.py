@@ -294,6 +294,20 @@ class ReviewInventory(unittest.TestCase):
                     self.assertIn("supera el límite", issue["detalle"])
                     self.assertIn(str(path), answer.stderr)
 
+    def test_oversized_result_is_rejected_before_loading_materials(self):
+        complete = self.root / "revisión"
+        data = materials_for({"files": {SOURCE: "total = 0\n"}}, "2" * 40, "1" * 40, {})
+        write_review(complete, data, [])
+        path = complete / "resultado.json"
+        path.write_bytes(path.read_bytes().ljust(131073, b" "))
+        with patch("os.open", wraps=os.open) as opened:
+            result = find_review_runs.search(self.root)
+        opened.assert_not_called()
+        self.assertEqual(result["estado"], "incompleta")
+        issue, = result["incidencias"]
+        self.assertEqual(issue["directorio"], str(complete))
+        self.assertIn("supera el límite", issue["detalle"])
+
     def test_failed_attempt_without_any_commit_evidence(self):
         stopped = self.root / "fallo"
         write_review(stopped, None, [], incomplete=True)
