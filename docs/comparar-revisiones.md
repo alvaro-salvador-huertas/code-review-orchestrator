@@ -54,6 +54,98 @@ las incidencias, también disponibles en el JSON. Puede haber más coincidencias
 en los registros o subdirectorios que no se pudieron interpretar o leer.
 Con **2**, el SHA o la raíz son inválidos y el diagnóstico va a stderr.
 
+## Encontrar informes por archivo sin conocer el candidato
+
+¿Qué revisiones seleccionaron `src/informe final.py` y cuáles terminaron con
+un informe disponible? Prueba el inventario desde la raíz del clon con datos
+sintéticos y un revisor simulado local.
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --inventario
+```
+
+La demo enumera tres ubicaciones. El filtro por ruta y estado devuelve dos.
+
+```text
+Selección exacta de src/informe final.py con informe disponible:
+  inicial · 4b4a7eac82875355d86e99d7a7107a60ec515a36 · hallazgos: 0
+  cálculo · 5b39a68185d5af8b03d15c376cd32f5775128d3e · hallazgos: 1
+```
+
+El candidato de la primera es la base de la segunda. La demo pasa ambos
+valores de `registros[].directorio` a `compare_review_runs.py` como
+`--anterior` y `--posterior`. En el Markdown aparece el hallazgo del
+subtotal en la línea 3. La ubicación que seleccionó `tests/informe final.py`
+queda fuera de esta consulta.
+
+Puedes repetir el filtro en JSON y conservar los informes en un temporal.
+
+```bash
+carpeta=$(mktemp -d)
+python3 -B examples/compare_review_runs/demo.py --inventario --output "$carpeta/demo"
+python3 -B find_review_runs.py --root "$carpeta/demo/revisiones guardadas" \
+  --inventory --selected-path 'src/informe final.py' --status informe_disponible --format json
+```
+
+Usa `--inventory` sin filtros para ver toda la colección, o añade uno o ambos
+filtros. Si ya conoces el SHA, usa `--candidate SHA`. Cada fila representa
+una ubicación, incluidas las copias. Las filas se ordenan por directorio.
+Para dos diffs consecutivos, comprueba qué candidato es la base del siguiente
+antes de asignar los papeles anterior y posterior. **Seleccionado** significa
+que la ruta exacta figura en los materiales archivados. **Cero hallazgos** es el
+recuento de todo un informe disponible. **Selección desconocida** significa
+que faltan los materiales que permitirían decidir si se seleccionó la ruta.
+Los materiales válidos acreditan de uno a tres archivos. Si la selección
+es desconocida, el JSON devuelve `archivos: null`.
+
+El inventario usa los estados `informe_disponible`, `interrumpida` y
+`fallo_tecnico`. En los dos últimos, `hallazgos` vale `null`. Si el SHA solo
+consta en los metadatos del intento, `origen_candidato` vale `"diff_local"`
+y `archivos` vale `null`. Si el intento tampoco conservó esos
+metadatos, se muestra su estado con candidato y base desconocidos. Las
+revisiones identificadas como instantáneas quedan fuera del inventario de diffs.
+
+El código **0** indica que se pudo responder a la consulta, incluso con cero
+filas. Si el filtro de ruta queda indeterminado en ubicaciones que cumplen
+el filtro de estado, el código es **1**, `estado` vale `"incompleta"` y
+`sin_clasificar` cuenta esas ubicaciones. Una carpeta ilegible también
+produce **1** y aparece en `incidencias`. Su contenido es desconocido y
+no se suma a ese contador. En ambos casos stdout conserva las coincidencias
+confirmadas y stderr explica la limitación. Los argumentos inválidos
+producen **2** con el diagnóstico en stderr.
+
+### Qué ubicaciones entran en la búsqueda
+
+Ambos modos buscan intentos de revisión estática guardados. Reconocen su
+procedencia antes de validar el informe. Sirven de indicio los materiales
+con su resultado, o los materiales o el esquema junto al directorio del
+revisor, las instrucciones archivadas o la reserva. También cuenta la ruta
+`revisor/respuesta_original.json`. Si solo queda el resultado, pueden
+reconocer la cabecera histórica por `respuesta` y `revisor`, o por los
+datos del intento que acompañan a la versión o a los metadatos de revisión.
+Así se puede advertir de un campo perdido sin atribuir hallazgos a la copia.
+
+| Evidencia que queda | Efecto para la consulta |
+|---|---|
+| Materiales validados e informe disponible | Una fila con el SHA, la selección exacta y el recuento de hallazgos, incluido cero. |
+| Intento interrumpido válido sin materiales | `hallazgos` y `archivos` valen `null`. Un `diff_local` válido permite identificar al candidato. Sin identidad, el inventario muestra el intento y la búsqueda por SHA comunica una incidencia. |
+| Copia reconocible sin resultado, con un campo obligatorio inválido o con identidades contradictorias | Una incidencia identifica el directorio y el motivo. Se conservan las demás filas verificadas. |
+| Materiales validados de instantánea | Si falta el resultado, bastan para excluir la copia. Si se conserva, se valida el intento antes de excluirlo. Una identidad de diff o un hallazgo del lado candidato en ese informe contradice el modo y produce una incidencia. |
+| Solo insumos de preparación, una reserva suelta, una propuesta o una vista previa | Faltan indicios de una ejecución archivada. La ubicación se omite. |
+
+El límite de lectura de `resultado.json` es de **131.072 bytes**. Superarlo
+en una revisión reconocible produce una incidencia. Un resultado grande
+aislado se omite porque planes y evaluaciones usan el mismo nombre.
+Un resultado que se intenta leer dentro del límite y resulta ilegible
+también puede generar un aviso si no se ha podido determinar su procedencia.
+
+**Completa** significa que se pudo responder para las ubicaciones reconocibles
+dentro de estos límites. Con código **1** puedes pasar las ubicaciones
+verificadas al comparador. Investiga las incidencias y, al filtrar por ruta,
+el contador `sin_clasificar` antes de afirmar que has localizado todas las
+coincidencias. Una selección desconocida deja abierta la posibilidad de que
+se seleccionara el archivo.
+
 ## Comparar tus registros
 
 Usa los directorios de salida de la revisión estática `review_diff.py`.

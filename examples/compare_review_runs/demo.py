@@ -152,19 +152,25 @@ def pr_summary(root, output_format):
     return compare(repo, old, new, output_format)
 
 
-def search_demo(root):
-    root = root.resolve()
+def discovery_collection(root, report, helper, *, consecutive_diffs=False):
     root.mkdir()
     repo = root / "repo.git"
     archive = root / "revisiones guardadas"
     archive.mkdir()
     shifted = "# Daily report\n" + BODY
-    commits = git_fixture(repo, [({}, None), ({REPORT: BODY, HELPER: "flag = False\n"}, 1),
-                                 ({REPORT: shifted, HELPER: "flag = True\n"}, 2)])
-    simulated_review(repo, archive / "inicial", commits[1], commits[2], [REPORT], [])
-    simulated_review(repo, archive / "cálculo", commits[1], commits[3], [REPORT],
-                     [(REPORT, 3, "El subtotal siempre empieza en cero.")])
-    simulated_review(repo, archive / "auxiliar", commits[1], commits[3], [HELPER], [])
+    commits = git_fixture(repo, [({}, None), ({report: BODY, helper: "flag = False\n"}, 1),
+                                 ({report: shifted, helper: "flag = True\n"}, 2)])
+    base = commits[2] if consecutive_diffs else commits[1]
+    simulated_review(repo, archive / "inicial", commits[1], commits[2], [report], [])
+    simulated_review(repo, archive / "cálculo", base, commits[3], [report],
+                     [(report, 3, "El subtotal siempre empieza en cero.")])
+    simulated_review(repo, archive / "auxiliar", base, commits[3], [helper], [])
+    return repo, archive, commits
+
+
+def search_demo(root):
+    root = root.resolve()
+    repo, archive, commits = discovery_collection(root, REPORT, HELPER)
 
     chosen = []
     print("Revisiones sintéticas de dos commits consecutivos.")
@@ -181,6 +187,27 @@ def search_demo(root):
     return compare(repo, *chosen, "markdown")
 
 
+def inventory_demo(root):
+    report = "src/informe final.py"
+    repo, archive, _ = discovery_collection(root.resolve(), report, "tests/informe final.py", consecutive_diffs=True)
+    command = [sys.executable, "-B", str(PROJECT / "find_review_runs.py"), "--root", str(archive), "--inventory"]
+    print("Colección sintética de un revisor simulado. Inventario sin indicar SHA:", flush=True)
+    subprocess.run(command, check=True)
+    print(f"\nSelección exacta de {report} con informe disponible:", flush=True)
+    output = subprocess.check_output([*command, "--selected-path", report, "--status", "informe_disponible",
+                                      "--format", "json"])
+    older, later = json.loads(output)["registros"]
+    if older["commit_base"] == later["commit_candidato"]:
+        older, later = later, older
+    if older["commit_candidato"] != later["commit_base"]:
+        raise ValueError("Las ubicaciones elegidas no corresponden a dos diffs consecutivos")
+    for row in (older, later):
+        print(f'  {Path(row["directorio"]).relative_to(archive)} · {row["commit_candidato"]} · '
+              f'hallazgos: {row["hallazgos"]}')
+    print("\nComparación de las dos ubicaciones en orden base → candidato:", flush=True)
+    return compare(repo, older["directorio"], later["directorio"], "markdown")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Keep the fixture and reports in a new directory")
@@ -191,6 +218,7 @@ def main(argv=None):
     mode.add_argument("--historial", action="store_true", help="Sigue hallazgos a través de tres informes")
     mode.add_argument("--resumen-pr", action="store_true", help="Muestra un resumen Markdown para una PR")
     mode.add_argument("--buscar", action="store_true", help="Busca por candidato y compara dos registros encontrados")
+    mode.add_argument("--inventario", action="store_true", help="Descubre revisiones por archivo y compara dos informes")
     args = parser.parse_args(argv)
     if args.format is None:
         args.format = "markdown" if args.resumen_pr else "text"
@@ -202,8 +230,12 @@ def main(argv=None):
         parser.error("--historial admite texto y JSON")
     if args.buscar and args.format != "text":
         parser.error("--buscar muestra el recorrido en texto con un resumen Markdown")
+    if args.inventario and args.format != "text":
+        parser.error("--inventario muestra el recorrido en texto con un resumen Markdown")
 
     def run(root):
+        if args.inventario:
+            return inventory_demo(root)
         if args.buscar:
             return search_demo(root)
         if args.historial:
