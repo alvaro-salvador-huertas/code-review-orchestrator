@@ -1,5 +1,7 @@
 # v1.7.0 — Encuentra, compara y sigue hallazgos entre revisiones guardadas
 
+[English](release-notes-v1.7.0.md) · **Español**
+
 **Propuesta de versión.** El código está integrado en `main`. La [última versión estable publicada es v1.6.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.6.0).
 
 Tienes dos informes del mismo archivo. Uno registra cero hallazgos y el otro señala un problema. ¿Cuál corresponde al cambio posterior? Puedes localizar ambos informes, elegir el orden y guardar la pareja para repetir la comparación. Prueba el recorrido desde la raíz de un clon de `main` con Python 3.12 y Git.
@@ -16,7 +18,7 @@ Si conoces el SHA completo del candidato, utiliza `find_review_runs.py --root CO
 
 Cada fila representa un directorio. Puede ser una copia y dos revisiones del mismo candidato pueden cubrir archivos diferentes. El inventario se ordena por ubicación. Con código **0** la consulta está completa dentro de los límites de reconocimiento, incluso si devuelve cero filas. Con **1** puedes utilizar las coincidencias verificadas. `incidencias` identifica problemas de lectura, reconocimiento o recorrido y `sin_clasificar` cuenta las ubicaciones cuya selección desconocida impide resolver un filtro de ruta. En un informe disponible, cero es un recuento conocido. Un intento interrumpido puede conservar el candidato y tener `hallazgos: null`.
 
-Guarda el inventario con `--format json`. En `select_review_runs.py` indica `--inventario`, las dos ubicaciones como `--anterior` y `--posterior`, y una ruta libre con `--guardar`. Puedes elegir dos informes disponibles de una búsqueda parcial y el plan conserva esa procedencia. Reabre con `compare_review_runs.py --seleccion PLAN --repo REPOSITORIO`. También puedes comparar directamente con `--anterior` y `--posterior`. [Ejemplo completo con una colección sintética](../README.md#guarda-tu-propia-pareja)
+Guarda el inventario con `--format json`. En `select_review_runs.py` indica `--inventario`, las dos ubicaciones como `--anterior` y `--posterior`, y una ruta libre con `--guardar`. Puedes elegir dos informes disponibles de una búsqueda parcial y el plan conserva esa procedencia. Reabre con `compare_review_runs.py --seleccion PLAN --repo REPOSITORIO`. También puedes comparar directamente con `--anterior` y `--posterior`. [Ejemplo completo con una colección sintética](../README.es.md#guarda-tu-propia-pareja)
 
 El plan v1 guarda rutas absolutas y verifica la identidad al reabrir. La huella cubre los bytes de `resultado.json`, `materiales.json`, `revisor/respuesta_original.json` y, cuando se acredita una invocación, `reserva.json`. Una segunda huella vincula las entradas a los roles y al estado del inventario. Puedes trasladar el plan. Si trasladas un informe, vuelve a elegirlo en su ubicación actual. Un cambio en los artefactos cubiertos invalida la elección. La autoría del plan requiere garantías externas. [Contrato y límites de las huellas](comparar-revisiones.md#guardar-una-pareja-del-inventario-y-repetir-la-comparación)
 
@@ -29,7 +31,7 @@ El plan v1 guarda rutas absolutas y verifica la identidad al reabrir. La huella 
 | `no_observados_en_posterior` | El informe posterior dejó de registrar la observación en un alcance comparable. Confirmar una corrección exige comprobar el comportamiento. |
 | `indeterminados` | La evidencia disponible deja dudas sobre la identidad, el informe o la cobertura. Consulta también `alcance` para saber qué archivos o criterios cambiaron. |
 
-Para preparar el resumen de una PR, añade `--format markdown` a la comparación. Revisa stdout antes de copiarlo a GitHub. Con `--ci`, **0** significa que el alcance es comparable y no hay novedades ni incertidumbre, **1** indica una observación solo posterior y **2** da prioridad a la incertidumbre o al alcance distinto. Un resultado válido con incertidumbre incluye el informe. Un plan rechazado también devuelve **2**, con stdout vacío y el motivo en stderr. [Salida Markdown y CI](comparar-revisiones.md#usar-el-resultado-en-ci)
+Para preparar el resumen de una PR, añade `--format markdown` a la comparación. Revisa stdout antes de copiarlo a GitHub. Por defecto, el comparador devuelve **0** al leer dos informes completos, incluso si hay un hallazgo solo posterior. Un informe incompleto o una entrada inválida devuelve **2**. Con `--ci`, **0** significa que el alcance es comparable y no hay novedades ni incertidumbre, **1** indica una observación solo posterior y **2** da prioridad a la incertidumbre o al alcance distinto. Un resultado válido con incertidumbre incluye el informe. Un plan rechazado también devuelve **2**, con stdout vacío y el motivo en stderr. [Salida Markdown y CI](comparar-revisiones.md#usar-el-resultado-en-ci)
 
 ## Resuelve una duda y sigue su trayectoria
 
