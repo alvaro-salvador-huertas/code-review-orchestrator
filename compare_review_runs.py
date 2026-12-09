@@ -28,6 +28,7 @@ SIDES = {"base": "commit_base", "candidato": "commit_candidato", "snapshot": "co
 MODES = {b"100644", b"100755"}
 BUCKETS = ("en_ambas", "solo_posterior", "no_observados_en_posterior", "indeterminados")
 REVISIONS = ("anterior", "posterior")
+MAX_RESULT_BYTES = 4 * review_diff.MAX_RESPONSE
 DECISIONS_VERSION = 1
 MAX_DECISIONS_FILE = 2 * 1024 * 1024
 RENAME_LIMIT = 200
@@ -141,7 +142,7 @@ def read_review(directory):
 
     state = "ilegible"
     try:
-        record = parse_json(read("resultado.json", 4 * review_diff.MAX_RESPONSE))
+        record = parse_json(read("resultado.json", MAX_RESULT_BYTES))
         require(isinstance(record, dict), "Resultado inválido")
         state = record.get("estado")
         version = record.get("version_registro", 1)

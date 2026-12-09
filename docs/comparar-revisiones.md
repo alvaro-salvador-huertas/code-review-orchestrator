@@ -89,8 +89,10 @@ python3 -B find_review_runs.py --root "$carpeta/demo/revisiones guardadas" \
 
 Usa `--inventory` sin filtros para ver toda la colección, o añade uno o ambos
 filtros. Si ya conoces el SHA, usa `--candidate SHA`. Cada fila representa
-una ubicación, incluidas las copias. **Seleccionado** significa que la ruta
-exacta figura en los materiales archivados. **Cero hallazgos** es el
+una ubicación, incluidas las copias. Las filas se ordenan por directorio.
+Para dos diffs consecutivos, comprueba qué candidato es la base del siguiente
+antes de asignar los papeles anterior y posterior. **Seleccionado** significa
+que la ruta exacta figura en los materiales archivados. **Cero hallazgos** es el
 recuento de todo un informe disponible. **Selección desconocida** significa
 que faltan los materiales que permitirían decidir si se seleccionó la ruta.
 
@@ -109,6 +111,16 @@ produce **1** y aparece en `incidencias`. Su contenido es desconocido y
 no se suma a ese contador. En ambos casos stdout conserva las coincidencias
 confirmadas y stderr explica la limitación. Los argumentos inválidos
 producen **2** con el diagnóstico en stderr.
+
+Ambos modos registran una incidencia si quedan los materiales, el esquema y
+las instrucciones de una revisión pero falta `resultado.json`, incluso si
+se ha perdido el directorio `revisor/`. El límite de lectura de
+`resultado.json` es de 131.072 bytes. Si se conservan el esquema y las
+instrucciones y el resultado supera ese límite, la incidencia identifica
+la ubicación. Un resultado demasiado grande y aislado se omite porque ese
+nombre también se usa en planes y evaluaciones. Con código **1** puedes usar
+las filas confirmadas para comparar informes. Investiga las incidencias y el
+contador `sin_clasificar` del inventario antes de dar la búsqueda por exhaustiva.
 
 ## Comparar tus registros
 

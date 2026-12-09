@@ -9,7 +9,7 @@ import shlex
 import sys
 
 from case_evidence import parse_json, require
-from compare_review_runs import read_review, valid_path, validate_materials
+from compare_review_runs import MAX_RESULT_BYTES, read_review, valid_path, validate_materials
 from project_plan_continuation import regular_bytes
 import review_diff
 
@@ -18,20 +18,21 @@ def record_at(directory, names, *, inventory=False):
     """Reconocer el archivo de revisión, incluso si solo queda su resultado."""
     materials = "materiales.json" in names
     reviewer = "revisor" in names
-    archive = materials or (reviewer and "respuesta.schema.json" in names)
+    schema = "respuesta.schema.json" in names
+    schema_and_prompt = schema and "instrucciones.txt" in names
     if "resultado.json" not in names:
-        if materials and reviewer:
+        if materials and (reviewer or schema_and_prompt):
             raise ValueError("Falta resultado.json")
         return None
 
-    # resultado.json también se usa en planes y evaluaciones. Sin los otros
-    # artefactos, solo su cabecera puede identificar una revisión interrumpida.
+    # Planes y evaluaciones también guardan resultado.json. El esquema junto
+    # al prompt justifica avisar si el límite impide comprobar la cabecera.
     record = None
-    if not archive:
+    if not (materials or (reviewer and schema)):
         path = directory / "resultado.json"
-        if path.lstat().st_size > 4 * review_diff.MAX_RESPONSE:
+        if not schema_and_prompt and path.lstat().st_size > MAX_RESULT_BYTES:
             return None
-        record = parse_json(regular_bytes(path, 4 * review_diff.MAX_RESPONSE))
+        record = parse_json(regular_bytes(path, MAX_RESULT_BYTES))
         if not isinstance(record, dict) or not {"respuesta", "revisor"} <= record.keys():
             return None
 
@@ -50,7 +51,7 @@ def record_at(directory, names, *, inventory=False):
         origin = "materiales"
     else:
         if record is None:
-            record = parse_json(regular_bytes(directory / "resultado.json", 4 * review_diff.MAX_RESPONSE))
+            record = parse_json(regular_bytes(directory / "resultado.json", MAX_RESULT_BYTES))
         if "diff_local" in record:
             review_diff.validate_local_metadata(record["diff_local"])
             base, candidate = review_diff.local_comparison(record["diff_local"])

@@ -140,6 +140,94 @@ class ReviewInventory(unittest.TestCase):
         self.assertEqual([i["directorio"] for i in result["incidencias"]], [str(broken)])
         self.assertIn(str(broken), answer.stderr)
 
+    def test_partial_archives_keep_verified_rows_in_inventory_and_candidate_search(self):
+        self.collection()
+        complete = self.root / "inicial"
+        partial = self.root / "parcial"
+        partial.mkdir()
+        for name in ("materiales.json", "respuesta.schema.json", "instrucciones.txt"):
+            shutil.copyfile(complete / name, partial / name)
+        with_reviewer = self.root / "parcial con revisor"
+        shutil.copytree(partial, with_reviewer)
+        (with_reviewer / "revisor").mkdir()
+
+        oversized = self.root / "extenso"
+        shutil.copytree(self.root / "detenida", oversized)
+        for name in ("respuesta.schema.json", "instrucciones.txt"):
+            shutil.copyfile(complete / name, oversized / name)
+        result = oversized / "resultado.json"
+        result.write_bytes(result.read_bytes().ljust(256 * 1024, b" "))
+
+        unrelated = self.root / "plan"
+        unrelated.mkdir()
+        (unrelated / "respuesta.schema.json").write_text("{}")
+        (unrelated / "resultado.json").write_bytes(b'{"plan": []}'.ljust(256 * 1024, b" "))
+        loose = self.root / "catálogo"
+        loose.mkdir()
+        (loose / "materiales.json").write_text("{}")
+
+        issues = [(oversized, "supera el límite"), (partial, "Falta resultado.json"),
+                  (with_reviewer, "Falta resultado.json")]
+        before = snapshot_tree(self.root)
+        available = ("copia", "cálculo", "inicial", "pruebas")
+        inventory = ("--inventory",)
+        route = ("--selected-path", SOURCE)
+        status = ("--status", "informe_disponible")
+        for args, locations, unknown in (
+                (inventory, ("copia", "cálculo", "detenida", "inicial", "pruebas"), 0),
+                (inventory + route, ("cálculo", "inicial"), 1),
+                (inventory + status, available, 0),
+                (inventory + route + status, ("cálculo", "inicial"), 0),
+                (("--candidate", self.first), ("inicial",), None)):
+            with self.subTest(args=args):
+                answer = self.cli(*args)
+                data = json.loads(answer.stdout)
+                self.assertEqual((answer.returncode, data["estado"]), (1, "incompleta"))
+                self.assertEqual(data.get("sin_clasificar"), unknown)
+                self.assertEqual([r["directorio"] for r in data["registros"]],
+                                 [str(self.root / name) for name in locations])
+                initial, = [r for r in data["registros"] if r["directorio"] == str(complete)]
+                self.assertEqual((initial["archivos"], initial["hallazgos"]), ([SOURCE], 0))
+                self.assertEqual([i["directorio"] for i in data["incidencias"]], [str(d) for d, _ in issues])
+                for issue, (directory, reason) in zip(data["incidencias"], issues, strict=True):
+                    self.assertIn(reason, issue["detalle"])
+                    self.assertIn(str(directory), answer.stderr)
+                    self.assertIn(issue["detalle"], answer.stderr)
+        self.assertEqual(snapshot_tree(self.root), before)
+
+    def test_recognizable_result_limit_counts_utf8_bytes(self):
+        write_review(self.root / "intento", None, [], incomplete=True)
+        directory = self.root / "intento"
+        (directory / "respuesta.schema.json").write_text("{}")
+        (directory / "instrucciones.txt").write_text("Revisar el total.")
+        path = directory / "resultado.json"
+        record = json.loads(path.read_bytes())
+        record.update(estado="interrumpida", detalle="Revisión interrumpida")
+        raw = json.dumps(record, ensure_ascii=False).encode("utf-8")
+        limit = 128 * 1024
+        for size in (limit - 1, limit, limit + 1, 2 * limit):
+            with self.subTest(size=size):
+                content = raw.ljust(size, b" ")
+                path.write_bytes(content)
+                self.assertEqual(path.stat().st_size, size)
+                self.assertLess(len(content.decode("utf-8")), size)
+                self.assertEqual(json.loads(content), record)
+                answer = self.cli("--inventory", "--status", "interrumpida")
+                data = json.loads(answer.stdout)
+                self.assertEqual(data["sin_clasificar"], 0)
+                if size <= limit:
+                    self.assertEqual((answer.returncode, answer.stderr, data["estado"], data["incidencias"]),
+                                     (0, "", "completa", []))
+                    row, = data["registros"]
+                    self.assertEqual((row["directorio"], row["archivos"], row["hallazgos"]),
+                                     (str(directory), None, None))
+                else:
+                    self.assertEqual((answer.returncode, data["estado"], data["registros"]), (1, "incompleta", []))
+                    issue, = data["incidencias"]
+                    self.assertEqual(issue["directorio"], str(directory))
+                    self.assertIn("supera el límite", issue["detalle"])
+                    self.assertIn(str(path), answer.stderr)
+
     def test_failed_attempt_without_any_commit_evidence(self):
         stopped = self.root / "fallo"
         write_review(stopped, None, [], incomplete=True)
