@@ -146,6 +146,60 @@ el contador `sin_clasificar` antes de afirmar que has localizado todas las
 coincidencias. Una selección desconocida deja abierta la posibilidad de que
 se seleccionara el archivo.
 
+## Guardar una pareja del inventario y repetir la comparación
+
+Para elegir una vez qué ubicación es anterior y cuál es posterior, prueba
+la demo desde la raíz del clon. Genera informes sintéticos con fixtures
+locales, filtra por `src/informe final.py`, guarda la elección y muestra
+el Markdown. El listado empieza por `later`. La comparación empieza por
+`older`, la ubicación elegida como anterior.
+
+```bash
+python3 -B examples/compare_review_runs/demo.py --seleccion
+```
+
+Puedes conservar los datos con `--output` y repetir la elección. La demo
+deja el inventario filtrado en `inventario.json`. Para tu colección, guarda
+la salida de `find_review_runs.py --root COLECCIÓN --inventory --format json`
+con los filtros que necesites.
+
+```bash
+carpeta=$(mktemp -d)
+python3 -B examples/compare_review_runs/demo.py --seleccion --output "$carpeta/demo"
+python3 -B select_review_runs.py --inventario "$carpeta/demo/inventario.json" \
+  --anterior 'revisiones guardadas/older' --posterior 'revisiones guardadas/later' \
+  --guardar "$carpeta/mi-pareja.json"
+python3 -B compare_review_runs.py --seleccion "$carpeta/mi-pareja.json" \
+  --repo "$carpeta/demo/repo.git" --format markdown
+```
+
+Los directorios pueden ser absolutos o relativos a la carpeta del JSON de
+inventario. Al guardar, la CLI muestra la ubicación, la base, el candidato,
+el estado, la selección y el total de hallazgos de cada rol. Admite dos
+informes del mismo candidato y dos ubicaciones con idéntica evidencia. En
+ese último caso lo indica expresamente. Los roles los decide quien revisa.
+
+El inventario puede proceder de una búsqueda incompleta (código **1**).
+La pareja se puede guardar si ambas ubicaciones figuran una sola vez entre
+las coincidencias y sus informes siguen disponibles. El plan conserva el
+estado de la búsqueda. Un informe disponible con cero hallazgos sirve
+para comparar. Un intento interrumpido, una selección desconocida o una
+ubicación ausente de las filas verificadas impiden guardar esa pareja.
+
+El selector devuelve **0** al guardar y **2** con el diagnóstico en stderr
+si rechaza la entrada o el destino está ocupado. Lee el inventario y abre
+solo los dos directorios elegidos. El plan JSON de versión 1 guarda las
+rutas absolutas, los metadatos comprobados y la huella de los artefactos
+que el lector utilizó en ese momento. Un inventario anterior a la selección
+solo permite contrastar los metadatos que contiene.
+
+Puedes mover el plan y reabrirlo desde cualquier directorio. Si mueves un
+registro, vuelve a inventariar y a guardar la pareja con las rutas actuales.
+Si cambian los roles guardados o una huella, el comparador devuelve **2**,
+explica el motivo en stderr y deja stdout vacío. La lectura válida admite
+texto, JSON, Markdown, `--ci` y decisiones existentes con los mismos códigos
+del comparador. Para generar decisiones nuevas usa los directorios explícitos.
+
 ## Comparar tus registros
 
 Usa los directorios de salida de la revisión estática `review_diff.py`.

@@ -208,6 +208,32 @@ def inventory_demo(root):
     return compare(repo, older["directorio"], later["directorio"], "markdown")
 
 
+def selection_demo(root):
+    root = root.resolve()
+    report = "src/informe final.py"
+    case = {"id": "revisiones guardadas",
+            "older": {"files": {report: "subtotal = 1\n"}, "findings": []},
+            "later": {"files": {report: "subtotal = 0\n"},
+                      "findings": [(report, 1, "El subtotal siempre empieza en cero.")]}}
+    repo = build_cases(root, [case])
+    inventory, plan = root / "inventario.json", root / "pareja.json"
+    cli = [sys.executable, "-B"]
+    output = subprocess.check_output([*cli, PROJECT / "find_review_runs.py", "--root", root / case["id"],
+                                      "--inventory", "--selected-path", report, "--format", "json"])
+    inventory.write_bytes(output)
+    print(f"Inventario sintético filtrado por {report}. Ubicaciones disponibles:")
+    for row in json.loads(output)["registros"]:
+        print(f'  {Path(row["directorio"]).relative_to(inventory.parent)} · {row["commit_candidato"]} · '
+              f'hallazgos: {row["hallazgos"]}')
+    print("\nElijo anterior = revisiones guardadas/older y posterior = revisiones guardadas/later.", flush=True)
+    subprocess.run([*cli, PROJECT / "select_review_runs.py", "--inventario", inventory,
+                    "--anterior", "revisiones guardadas/older", "--posterior", "revisiones guardadas/later",
+                    "--guardar", plan], check=True)
+    print("\nReabro pareja.json para obtener el Markdown:", flush=True)
+    return subprocess.run([*cli, PROJECT / "compare_review_runs.py", "--repo", repo,
+                           "--seleccion", plan, "--format", "markdown"]).returncode
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Keep the fixture and reports in a new directory")
@@ -219,6 +245,7 @@ def main(argv=None):
     mode.add_argument("--resumen-pr", action="store_true", help="Muestra un resumen Markdown para una PR")
     mode.add_argument("--buscar", action="store_true", help="Busca por candidato y compara dos registros encontrados")
     mode.add_argument("--inventario", action="store_true", help="Descubre revisiones por archivo y compara dos informes")
+    mode.add_argument("--seleccion", action="store_true", help="Elige dos ubicaciones y reabre la pareja guardada")
     args = parser.parse_args(argv)
     if args.format is None:
         args.format = "markdown" if args.resumen_pr else "text"
@@ -232,8 +259,12 @@ def main(argv=None):
         parser.error("--buscar muestra el recorrido en texto con un resumen Markdown")
     if args.inventario and args.format != "text":
         parser.error("--inventario muestra el recorrido en texto con un resumen Markdown")
+    if args.seleccion and args.format != "text":
+        parser.error("--seleccion muestra el recorrido en texto con un resumen Markdown")
 
     def run(root):
+        if args.seleccion:
+            return selection_demo(root)
         if args.inventario:
             return inventory_demo(root)
         if args.buscar:
