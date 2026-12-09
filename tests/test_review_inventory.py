@@ -195,6 +195,72 @@ class ReviewInventory(unittest.TestCase):
                     self.assertIn(issue["detalle"], answer.stderr)
         self.assertEqual(snapshot_tree(self.root), before)
 
+    def test_damaged_review_keeps_its_location_and_other_matches(self):
+        self.collection()
+        complete = self.root / "cálculo"
+        partial = self.root / "copia parcial"
+        shutil.copytree(complete, partial, ignore=shutil.ignore_patterns("resultado.json", "materiales.json"))
+        (partial / "reserva.json").write_bytes(json_bytes({"max_invocaciones": 1}))
+        header = self.root / "cabecera dañada"
+        shutil.copytree(self.root / "detenida", header)
+        for name in ("instrucciones.txt", "respuesta.schema.json"):
+            shutil.copyfile(complete / name, header / name)
+        path = header / "resultado.json"
+        record = json.loads(path.read_bytes())
+        del record["respuesta"]
+        path.write_bytes(json_bytes(record))
+
+        for args, locations in (
+                (("--inventory", "--selected-path", SOURCE, "--status", "informe_disponible"),
+                 ("cálculo", "inicial")),
+                (("--candidate", self.second), ("copia", "cálculo", "detenida", "pruebas"))):
+            with self.subTest(args=args):
+                answer = self.cli(*args)
+                data = json.loads(answer.stdout)
+                self.assertEqual((answer.returncode, data["estado"]), (1, "incompleta"))
+                self.assertEqual(data.get("sin_clasificar", 0), 0)
+                self.assertEqual([r["directorio"] for r in data["registros"]],
+                                 [str(self.root / name) for name in locations])
+                self.assertEqual([i["directorio"] for i in data["incidencias"]], [str(header), str(partial)])
+                for issue, reason in zip(data["incidencias"], ("respuesta", "resultado.json"), strict=True):
+                    self.assertIn(reason, issue["detalle"])
+                    self.assertIn(issue["directorio"], answer.stderr)
+                    self.assertIn(issue["detalle"], answer.stderr)
+
+    def test_materials_distinguish_partial_snapshot_and_contradictory_diff(self):
+        self.collection()
+        snapshot = self.root / "instantánea"
+        data = materials_for({"snapshot": True, "files": {"total.cpp": "int valor;\n"}},
+                             self.second, self.first, {})
+        write_review(snapshot, data, [])
+        (snapshot / "resultado.json").unlink()
+        shutil.rmtree(snapshot / "revisor")
+        damaged = self.root / "detenida"
+        shutil.copyfile(self.root / "inicial/materiales.json", damaged / "materiales.json")
+        answer = self.cli("--inventory", "--status", "interrumpida")
+        result = json.loads(answer.stdout)
+        self.assertEqual((answer.returncode, result["registros"], result["sin_clasificar"]), (1, [], 0))
+        issue, = result["incidencias"]
+        self.assertEqual(issue["directorio"], str(damaged))
+        self.assertIn("diff_local", issue["detalle"])
+        self.assertIn(str(damaged), answer.stderr)
+
+    def test_snapshot_materials_do_not_hide_a_contradictory_report(self):
+        complete = self.root / "revisión"
+        files = {"total.cpp": "int valor;\n"}
+        candidate, base = "2" * 40, "1" * 40
+        data = materials_for({"files": files}, candidate, base, {})
+        write_review(complete, data, [("total.cpp", 1, "Contrastar el valor inicial.")])
+        snapshot = materials_for({"snapshot": True, "files": files}, candidate, base, {})
+        (complete / "materiales.json").write_bytes(json_bytes(snapshot))
+        answer = self.cli("--inventory")
+        result = json.loads(answer.stdout)
+        self.assertEqual((answer.returncode, result["registros"], result["sin_clasificar"]), (1, [], 0))
+        issue, = result["incidencias"]
+        self.assertEqual(issue["directorio"], str(complete))
+        self.assertIn("lado fuera del alcance", issue["detalle"])
+        self.assertIn(issue["detalle"], answer.stderr)
+
     def test_recognizable_result_limit_counts_utf8_bytes(self):
         write_review(self.root / "intento", None, [], incomplete=True)
         directory = self.root / "intento"
@@ -261,3 +327,33 @@ class ReviewInventory(unittest.TestCase):
                          [str(self.root / "cálculo"), str(self.root / "inicial")])
         self.assertEqual([i["directorio"] for i in result["incidencias"]], [str(inaccessible)])
         self.assertIn(str(inaccessible), stderr.getvalue())
+
+    def test_partial_original_can_be_listed_without_stat_permission(self):
+        complete = self.root / "completa"
+        data = materials_for({"files": {SOURCE: "total = 0\n"}}, "2" * 40, "1" * 40, {})
+        write_review(complete, data, [])
+        partial = self.root / "archivo parcial"
+        reviewer = partial / "revisor"
+        shutil.copytree(complete / "revisor", reviewer)
+        original = reviewer / "respuesta_original.json"
+        lstat, scandir = Path.lstat, os.scandir
+
+        def cannot_stat(path):
+            if path == original:
+                raise PermissionError(errno.EACCES, "Permiso denegado", str(path))
+            return lstat(path)
+
+        for can_list, expected_issue in ((True, partial), (False, reviewer)):
+            with self.subTest(can_list=can_list):
+                def list_directory(path):
+                    if not can_list and Path(path) == reviewer:
+                        raise PermissionError(errno.EACCES, "Permiso denegado", str(path))
+                    return scandir(path)
+
+                with patch.object(Path, "lstat", cannot_stat), patch("os.scandir", side_effect=list_directory):
+                    result = find_review_runs.search(self.root)
+                self.assertEqual((result["estado"], result["sin_clasificar"]), ("incompleta", 0))
+                self.assertEqual([row["directorio"] for row in result["registros"]], [str(complete)])
+                issue, = result["incidencias"]
+                self.assertEqual(issue["directorio"], str(expected_issue))
+                self.assertIn("Falta resultado.json" if can_list else "Permiso denegado", issue["detalle"])

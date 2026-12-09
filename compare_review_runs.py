@@ -28,6 +28,7 @@ SIDES = {"base": "commit_base", "candidato": "commit_candidato", "snapshot": "co
 MODES = {b"100644", b"100755"}
 BUCKETS = ("en_ambas", "solo_posterior", "no_observados_en_posterior", "indeterminados")
 REVISIONS = ("anterior", "posterior")
+REPORT_STATES = ("informe_disponible", "interrumpida", "fallo_tecnico")
 MAX_RESULT_BYTES = 4 * review_diff.MAX_RESPONSE
 DECISIONS_VERSION = 1
 MAX_DECISIONS_FILE = 2 * 1024 * 1024
@@ -131,53 +132,73 @@ def validate_materials(materials):
                     "Diff discordante con los textos")
 
 
-def read_review(directory):
-    """Leer el contrato compartido por los informes reales y los fixtures del evaluador."""
-    artifacts = {}
+class ReviewArchive:
+    """Lectura acotada de una ubicación y huellas de los artefactos consultados."""
 
-    def read(name, limit):
-        raw = regular_bytes(directory / name, limit)
-        artifacts[name] = digest(raw)
+    def __init__(self, directory):
+        self.directory = directory
+        self.artifacts = {}
+
+    def read(self, name, limit):
+        raw = regular_bytes(self.directory / name, limit)
+        self.artifacts[name] = digest(raw)
         return raw
 
-    state = "ilegible"
-    try:
-        record = parse_json(read("resultado.json", MAX_RESULT_BYTES))
-        require(isinstance(record, dict), "Resultado inválido")
-        state = record.get("estado")
-        version = record.get("version_registro", 1)
-        if (state in ("fallo_tecnico", "interrumpida") and type(version) is int and version in (1, 2)
-                and "respuesta" in record and record["respuesta"] is None and "revisor" in record
-                and (record["revisor"] is None or isinstance(record["revisor"], dict))):
-            message = "El registro no contiene un informe finalizado"
-            detail = record.get("detalle")
-            return Review(state, message, artifacts=artifacts,
-                          incomplete_detail=detail if isinstance(detail, str) and detail else message)
-        require(state == "informe_disponible", "El registro no contiene un informe finalizado")
-        require(type(version) is int and version in (1, 2), "Versión de registro desconocida")
-        reviewer = record.get("revisor")
-        require(isinstance(reviewer, dict) and reviewer.get("estado") == "finalizada"
-                and type(reviewer.get("codigo_salida")) is int and reviewer["codigo_salida"] == 0
-                and not reviewer.get("error_registro"), "Fallo técnico del revisor")
-        origin = reviewer.get("procedencia")
-        synthetic = origin == "fixture_sintetico"
-        require(type(reviewer.get("invocaciones")) is int and reviewer["invocaciones"] == (0 if synthetic else 1),
-                "Presupuesto de invocaciones incoherente")
-        if not synthetic:
-            reservation = parse_json(read("reserva.json", 4096))
-            require(isinstance(reservation, dict) and type(reservation.get("max_invocaciones")) is int
-                    and reservation["max_invocaciones"] == 1, "Reserva de invocación inválida")
-        materials = parse_json(read("materiales.json", review_diff.MAX_MATERIALS))
-        validate_materials(materials)
-        response = review_diff.validate_response(
-            read("revisor/respuesta_original.json", review_diff.MAX_RESPONSE), materials)
-        require(json.dumps(record.get("respuesta"), sort_keys=True) == json.dumps(response, sort_keys=True),
-                "Respuesta archivada inconsistente")
-        return Review(state, materials=materials, findings=response["hallazgos"],
-                      provenance=origin if origin in ("fixture_sintetico", "doble_local") else None,
-                      artifacts=artifacts)
-    except (OSError, ValueError, RecursionError) as error:
-        return Review(state if isinstance(state, str) else "ilegible", str(error), artifacts=artifacts)
+    @cached_property
+    def result(self):
+        return parse_json(self.read("resultado.json", MAX_RESULT_BYTES))
+
+    @cached_property
+    def materials(self):
+        data = parse_json(self.read("materiales.json", review_diff.MAX_MATERIALS))
+        validate_materials(data)
+        return data
+
+    def review(self):
+        state = "ilegible"
+        try:
+            record = self.result
+            require(isinstance(record, dict), "Resultado inválido")
+            state = record.get("estado")
+            version = record.get("version_registro", 1)
+            require(state in REPORT_STATES, "El registro no contiene un informe finalizado")
+            require(type(version) is int and version in (1, 2), "Versión de registro desconocida")
+            if state != "informe_disponible":
+                require("respuesta" in record and record["respuesta"] is None,
+                        "El resultado de un intento incompleto debe incluir respuesta nula")
+                require("revisor" in record and (record["revisor"] is None or isinstance(record["revisor"], dict)),
+                        "Campo revisor ausente o inválido en el resultado del intento")
+                message = "El registro no contiene un informe finalizado"
+                detail = record.get("detalle")
+                return Review(state, message, artifacts=self.artifacts,
+                              incomplete_detail=detail if isinstance(detail, str) and detail else message)
+            reviewer = record.get("revisor")
+            require(isinstance(reviewer, dict) and reviewer.get("estado") == "finalizada"
+                    and type(reviewer.get("codigo_salida")) is int and reviewer["codigo_salida"] == 0
+                    and not reviewer.get("error_registro"), "Fallo técnico del revisor")
+            origin = reviewer.get("procedencia")
+            synthetic = origin == "fixture_sintetico"
+            require(type(reviewer.get("invocaciones")) is int and reviewer["invocaciones"] == (0 if synthetic else 1),
+                    "Presupuesto de invocaciones incoherente")
+            if not synthetic:
+                reservation = parse_json(self.read("reserva.json", 4096))
+                require(isinstance(reservation, dict) and type(reservation.get("max_invocaciones")) is int
+                        and reservation["max_invocaciones"] == 1, "Reserva de invocación inválida")
+            materials = self.materials
+            response = review_diff.validate_response(
+                self.read("revisor/respuesta_original.json", review_diff.MAX_RESPONSE), materials)
+            require(json.dumps(record.get("respuesta"), sort_keys=True) == json.dumps(response, sort_keys=True),
+                    "Respuesta archivada inconsistente")
+            return Review(state, materials=materials, findings=response["hallazgos"],
+                          provenance=origin if origin in ("fixture_sintetico", "doble_local") else None,
+                          artifacts=self.artifacts)
+        except (OSError, ValueError, RecursionError) as error:
+            return Review(state if isinstance(state, str) else "ilegible", str(error), artifacts=self.artifacts)
+
+
+def read_review(directory):
+    """Leer el contrato compartido por los informes reales y los fixtures del evaluador."""
+    return ReviewArchive(directory).review()
 
 
 class LocalGit:

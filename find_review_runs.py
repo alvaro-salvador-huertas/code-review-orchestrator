@@ -6,61 +6,94 @@ import json
 import os
 from pathlib import Path
 import shlex
+import stat
 import sys
 
-from case_evidence import parse_json, require
-from compare_review_runs import MAX_RESULT_BYTES, read_review, valid_path, validate_materials
-from project_plan_continuation import regular_bytes
+from case_evidence import require
+from compare_review_runs import MAX_RESULT_BYTES, REPORT_STATES, ReviewArchive, valid_path
 import review_diff
 
 
+def has_review_artifacts(directory, names):
+    """Distinguir el archivo de ejecución del workspace que solo prepara materiales y esquema."""
+    if {"materiales.json", "resultado.json"} <= names:
+        return True
+    prepared = bool(names & {"materiales.json", "respuesta.schema.json"})
+    if prepared and names & {"instrucciones.txt", "reserva.json"}:
+        return True
+    reviewer = directory / "revisor"
+    if "revisor" not in names or not stat.S_ISDIR(reviewer.lstat().st_mode):
+        return False
+    if prepared:
+        return True
+    # Los revisores de casos guardan respuesta_original.txt. El de diffs usa JSON.
+    try:
+        (reviewer / "respuesta_original.json").lstat()
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        # Un directorio puede permitir enumerar nombres sin permitir stat de sus hijos.
+        try:
+            with os.scandir(reviewer) as entries:
+                return any(entry.name == "respuesta_original.json" for entry in entries)
+        except PermissionError:
+            return False  # os.walk registrará el error de enumeración.
+    return True
+
+
+def has_review_header(record):
+    """Indicios de un intento, incluso cuando su cabecera ya no pasa la validación."""
+    if not isinstance(record, dict):
+        return False
+    fields = record.keys()
+    if {"respuesta", "revisor"} <= fields:
+        return True
+    agent = bool(fields & {"respuesta", "revisor"})
+    review_metadata = bool(fields & {"revision_humana", "diff_local"})
+    # Una evaluación también puede estar interrumpida y una propuesta puede contener diff_local.
+    return (agent and (review_metadata or "version_registro" in fields)
+            or record.get("estado") in REPORT_STATES and (review_metadata or "respuesta" in fields))
+
+
 def record_at(directory, names, *, inventory=False):
-    """Reconocer el archivo de revisión, incluso si solo queda su resultado."""
-    materials = "materiales.json" in names
-    reviewer = "revisor" in names
-    schema = "respuesta.schema.json" in names
-    schema_and_prompt = schema and "instrucciones.txt" in names
-    if "resultado.json" not in names:
-        if materials and (reviewer or schema_and_prompt):
-            raise ValueError("Falta resultado.json")
+    archive = ReviewArchive(directory)
+    has_result = "resultado.json" in names
+    if not has_review_artifacts(directory, names):
+        if not has_result or (directory / "resultado.json").lstat().st_size > MAX_RESULT_BYTES:
+            return None
+        if not has_review_header(archive.result):
+            return None
+
+    data = archive.materials if "materiales.json" in names else None
+    snapshot = data is not None and data.get("modo") == "snapshot"
+    if snapshot and not has_result:
         return None
 
-    # Planes y evaluaciones también guardan resultado.json. El esquema junto
-    # al prompt justifica avisar si el límite impide comprobar la cabecera.
-    record = None
-    if not (materials or (reviewer and schema)):
-        path = directory / "resultado.json"
-        if not schema_and_prompt and path.lstat().st_size > MAX_RESULT_BYTES:
-            return None
-        record = parse_json(regular_bytes(path, MAX_RESULT_BYTES))
-        if not isinstance(record, dict) or not {"respuesta", "revisor"} <= record.keys():
-            return None
-
-    review = read_review(directory)
+    require(has_result, "Falta resultado.json")
+    review = archive.review()
     require(review.findings is not None or review.incomplete_detail is not None,
             review.error or "Registro de revisión inválido")
-    data = review.materials
-    if data is None and materials:
-        data = parse_json(regular_bytes(directory / "materiales.json", review_diff.MAX_MATERIALS))
-        validate_materials(data)
+    local = None
+    if "diff_local" in archive.result:
+        metadata = archive.result["diff_local"]
+        review_diff.validate_local_metadata(metadata)
+        local = review_diff.local_comparison(metadata)
+        require(local[0] != local[1], "Diff con commits iguales")
+    if snapshot:
+        require(local is None, "Los materiales de instantánea contradicen el diff_local del intento")
+        return None
     if data is not None:
-        if data.get("modo") == "snapshot":
-            return None
         base, candidate = data["commit_base"], data["commit_candidato"]
+        require(local is None or local == (base, candidate), "diff_local no coincide con los materiales")
         files = [entry["archivo"] for entry in data["archivos"]]
         origin = "materiales"
-    else:
-        if record is None:
-            record = parse_json(regular_bytes(directory / "resultado.json", MAX_RESULT_BYTES))
-        if "diff_local" in record:
-            review_diff.validate_local_metadata(record["diff_local"])
-            base, candidate = review_diff.local_comparison(record["diff_local"])
-            require(base != candidate, "Diff con commits iguales")
-            origin = "diff_local"
-        else:
-            require(inventory, "Faltan materiales y metadatos de diff para identificar el candidato")
-            base = candidate = origin = None
+    elif local is not None:
+        base, candidate = local
+        origin = "diff_local"
         files = None
+    else:
+        require(inventory, "Faltan materiales y metadatos de diff para identificar el candidato")
+        base = candidate = origin = files = None
     row = {"directorio": str(directory), "commit_base": base, "commit_candidato": candidate,
            "estado": review.state, "archivos": files,
            "hallazgos": None if review.findings is None else len(review.findings)}
@@ -118,7 +151,7 @@ def main(argv=None):
     mode.add_argument("--candidate", help="SHA completo del candidato")
     mode.add_argument("--inventory", action="store_true", help="Enumera ubicaciones sin conocer el candidato")
     parser.add_argument("--selected-path", metavar="RUTA", help="Inventario: ruta exacta en la selección archivada")
-    parser.add_argument("--status", choices=("informe_disponible", "interrumpida", "fallo_tecnico"),
+    parser.add_argument("--status", choices=REPORT_STATES,
                         help="Inventario: estado archivado del informe")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args(argv)
