@@ -154,6 +154,20 @@ class ReviewArchive:
         validate_materials(data)
         return data
 
+    def verified_local_commits(self, *, has_materials):
+        """Contrastar la identidad opcional del intento con los materiales archivados."""
+        if "diff_local" not in self.result:
+            return None
+        metadata = self.result["diff_local"]
+        review_diff.validate_local_metadata(metadata)
+        commits = review_diff.local_comparison(metadata)
+        require(commits[0] != commits[1], "Diff con commits iguales")
+        if has_materials:
+            data = self.materials
+            require(data.get("modo") != "snapshot", "Los materiales de instantánea contradicen el diff_local del intento")
+            require(commits == (data["commit_base"], data["commit_candidato"]), "diff_local no coincide con los materiales")
+        return commits
+
     def review(self):
         state = "ilegible"
         try:
@@ -1104,9 +1118,14 @@ def selected_pair(locations):
         require(isinstance(location, str) and Path(location).is_absolute()
                 and ".." not in Path(location).parts, f"{role}: se requiere el directorio absoluto guardado")
         directory = Path(location)
-        review = read_review(directory)
+        archive = ReviewArchive(directory)
+        review = archive.review()
         require(review.findings is not None, f"{role} {location!r}: {review.state} · {review.error}")
         require("candidato" in review.commits, f"{role} {location!r}: se requiere un informe de diff")
+        try:
+            archive.verified_local_commits(has_materials=True)
+        except ValueError as error:
+            raise ValueError(f"{role} {location!r}: {error}") from error
         entries[role] = {"directorio": location, "commit_base": review.commits["base"],
                          "commit_candidato": review.commits["candidato"], "estado": review.state,
                          "archivos": list(review.files), "hallazgos": len(review.findings), "huella": review.fingerprint}

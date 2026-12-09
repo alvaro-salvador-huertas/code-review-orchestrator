@@ -191,3 +191,57 @@ class ReviewSelection(unittest.TestCase):
         del entries["posterior"]
         self.plan.write_text(json.dumps(plan))
         self.rejected(self.compare(), "anterior y posterior")
+
+    def test_stale_inventory_cannot_bypass_diff_identity(self):
+        data = self.scan()
+        result = self.new / "resultado.json"
+        record = json.loads(result.read_bytes())
+        row = next(r for r in data["registros"] if r["directorio"] == str(self.new))
+        record["diff_local"] = {"base": row["commit_base"], "candidato": "a" * 40}
+        result.write_text(json.dumps(record))
+        current = self.cli("find_review_runs.py", "--root", self.archive, "--inventory", "--format", "json")
+        self.assertEqual(current.returncode, 1)
+        issue, = json.loads(current.stdout)["incidencias"]
+        self.assertEqual(issue["directorio"], str(self.new))
+        self.rejected(self.select(), issue["detalle"])
+        self.assertFalse(self.plan.exists())
+
+        record["diff_local"]["candidato"] = row["commit_candidato"]
+        result.write_text(json.dumps(record))
+        self.assertEqual(self.select().returncode, 0)
+        record["diff_local"]["base"] = row["commit_candidato"]
+        result.write_text(json.dumps(record))
+        self.rejected(self.compare(), "posterior")
+
+    def test_rejects_contradictory_inventory_without_discarding_valid_partial_queries(self):
+        data = self.scan()
+        other = dict(data["registros"][0], directorio=str(self.archive / "otra"))
+        alternate_path = f"{self.new.parent}/./{self.new.name}"
+        cases = {
+            "recuento": {"registros": [*data["registros"], dict(other, hallazgos=None)]},
+            "colisión": {"estado": "incompleta", "incidencias": [{"directorio": str(self.new), "detalle": "Ilegible"}]},
+            "contador": {"estado": "incompleta", "sin_clasificar": 1},
+            "incidencia": {"estado": "incompleta", "incidencias": [{"directorio": str(self.old)}]},
+            "misma incidencia": {"estado": "incompleta", "incidencias": [{"directorio": alternate_path,
+                                                                         "detalle": "Ilegible"}]},
+            "misma fila": {"registros": [*data["registros"], dict(data["registros"][0], directorio=alternate_path)]},
+        }
+        for name, changes in cases.items():
+            with self.subTest(case=name):
+                target = self.area / f"{name}.json"
+                self.inventory.write_text(json.dumps({**data, **changes}))
+                self.rejected(self.select(target=target), "inventario")
+                self.assertFalse(target.exists())
+
+    def test_reserved_invocation_keeps_its_bytes_in_the_fingerprint(self):
+        record_path = self.old / "resultado.json"
+        record = json.loads(record_path.read_bytes())
+        record["revisor"].update(procedencia="doble_local", invocaciones=1)
+        record_path.write_text(json.dumps(record))
+        reservation = self.old / "reserva.json"
+        reservation.write_text('{"max_invocaciones": 1}')
+        self.scan()
+        self.assertEqual(self.select().returncode, 0)
+        self.assertEqual(self.compare().returncode, 0)
+        reservation.write_bytes(reservation.read_bytes() + b"\n")
+        self.rejected(self.compare(), "anterior")

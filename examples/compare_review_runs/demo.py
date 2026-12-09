@@ -219,7 +219,8 @@ def selection_demo(root):
     inventory, plan = root / "inventario.json", root / "pareja.json"
     cli = [sys.executable, "-B"]
     output = subprocess.check_output([*cli, PROJECT / "find_review_runs.py", "--root", root / case["id"],
-                                      "--inventory", "--selected-path", report, "--format", "json"])
+                                      "--inventory", "--selected-path", report, "--status", "informe_disponible",
+                                      "--format", "json"])
     inventory.write_bytes(output)
     print(f"Inventario sintético filtrado por {report}. Ubicaciones disponibles:")
     for row in json.loads(output)["registros"]:
@@ -229,6 +230,10 @@ def selection_demo(root):
     subprocess.run([*cli, PROJECT / "select_review_runs.py", "--inventario", inventory,
                     "--anterior", "revisiones guardadas/older", "--posterior", "revisiones guardadas/later",
                     "--guardar", plan], check=True)
+    entries = json.loads(plan.read_bytes())["revisiones"]
+    print("Huellas de los informes guardadas en el plan:")
+    for role, entry in entries.items():
+        print(f'  {role} · {entry["huella"]}')
     print("\nReabro pareja.json para obtener el Markdown:", flush=True)
     return subprocess.run([*cli, PROJECT / "compare_review_runs.py", "--repo", repo,
                            "--seleccion", plan, "--format", "markdown"]).returncode

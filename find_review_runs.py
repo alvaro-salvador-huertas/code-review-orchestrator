@@ -73,19 +73,12 @@ def record_at(directory, names, *, inventory=False):
     review = archive.review()
     require(review.findings is not None or review.incomplete_detail is not None,
             review.error or "Registro de revisión inválido")
-    local = None
-    if "diff_local" in archive.result:
-        metadata = archive.result["diff_local"]
-        review_diff.validate_local_metadata(metadata)
-        local = review_diff.local_comparison(metadata)
-        require(local[0] != local[1], "Diff con commits iguales")
+    local = archive.verified_local_commits(has_materials=has_materials)
     if has_materials:
         data = archive.materials
         if data.get("modo") == "snapshot":
-            require(local is None, "Los materiales de instantánea contradicen el diff_local del intento")
             return None
         base, candidate = data["commit_base"], data["commit_candidato"]
-        require(local is None or local == (base, candidate), "diff_local no coincide con los materiales")
         files = [entry["archivo"] for entry in data["archivos"]]
         origin = "materiales"
     elif local is not None:

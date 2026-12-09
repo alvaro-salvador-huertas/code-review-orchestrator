@@ -185,20 +185,38 @@ las coincidencias y sus informes siguen disponibles. El plan conserva el
 estado de la búsqueda. Un informe disponible con cero hallazgos sirve
 para comparar. Un intento interrumpido, una selección desconocida o una
 ubicación ausente de las filas verificadas impiden guardar esa pareja.
+Si el JSON contiene filas contradictorias, por ejemplo una ubicación que
+también figura como incidencia, regenera el inventario antes de elegir.
 
 El selector devuelve **0** al guardar y **2** con el diagnóstico en stderr
-si rechaza la entrada o el destino está ocupado. Lee el inventario y abre
-solo los dos directorios elegidos. El plan JSON de versión 1 guarda las
-rutas absolutas, los metadatos comprobados y la huella de los artefactos
-que el lector utilizó en ese momento. Un inventario anterior a la selección
-solo permite contrastar los metadatos que contiene.
+si rechaza la entrada o el destino está ocupado. Elige un nombre libre en
+una carpeta existente fuera de los dos informes. El selector lee el inventario
+(hasta 32 MiB) y abre solo los dos directorios elegidos. El plan JSON de
+versión 1 guarda las rutas absolutas, los metadatos comprobados y una huella por informe. El
+lector calcula SHA-256 sobre los bytes de `resultado.json`, `materiales.json`
+y `revisor/respuesta_original.json`. También cuenta `reserva.json` cuando
+el registro acredita una invocación. Cambiar incluso espacios en esos
+archivos altera la huella. Las instrucciones y el esquema quedan fuera.
+Una segunda huella vincula las entradas con sus roles y el estado del
+inventario. Estas comprobaciones detectan cambios respecto al plan guardado.
+La autoría del plan requiere una garantía externa. Las huellas se fijan al
+guardar la pareja. Un inventario anterior solo permite contrastar los
+metadatos que contiene.
 
 Puedes mover el plan y reabrirlo desde cualquier directorio. Si mueves un
 registro, vuelve a inventariar y a guardar la pareja con las rutas actuales.
 Si cambian los roles guardados o una huella, el comparador devuelve **2**,
-explica el motivo en stderr y deja stdout vacío. La lectura válida admite
-texto, JSON, Markdown, `--ci` y decisiones existentes con los mismos códigos
-del comparador. Para generar decisiones nuevas usa los directorios explícitos.
+explica el motivo en stderr y deja stdout vacío. Una reapertura válida
+produce el mismo texto, JSON o Markdown que la comparación directa. Con
+`--ci`, una novedad confirmada produce **1** y una incertidumbre o diferencia
+de alcance produce **2** con el informe en stdout. La incertidumbre tiene
+prioridad si se dan ambas condiciones. Inventariar y guardar la elección
+funcionan sin Git. Al comparar commits distintos, indica con `--repo` dónde
+están sus objetos locales para verificar la cobertura.
+
+Para generar decisiones nuevas usa los directorios explícitos. Las decisiones
+ya guardadas para esa pareja se pueden aplicar al reabrir el plan con
+`--aplicar-decisiones decisiones.json --format markdown`.
 
 ## Comparar tus registros
 
