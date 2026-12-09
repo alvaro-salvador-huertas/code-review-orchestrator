@@ -154,6 +154,20 @@ class ReviewArchive:
         validate_materials(data)
         return data
 
+    def verified_local_commits(self, *, has_materials):
+        """Contrastar la identidad opcional del intento con los materiales archivados."""
+        if "diff_local" not in self.result:
+            return None
+        metadata = self.result["diff_local"]
+        review_diff.validate_local_metadata(metadata)
+        commits = review_diff.local_comparison(metadata)
+        require(commits[0] != commits[1], "Diff con commits iguales")
+        if has_materials:
+            data = self.materials
+            require(data.get("modo") != "snapshot", "Los materiales de instantánea contradicen el diff_local del intento")
+            require(commits == (data["commit_base"], data["commit_candidato"]), "diff_local no coincide con los materiales")
+        return commits
+
     def review(self):
         state = "ilegible"
         try:
@@ -1096,12 +1110,62 @@ def exit_code(result, ci):
     return int(bool(result["solo_posterior"]))
 
 
+def selected_pair(locations):
+    """Leer una vez los dos registros de diff y describir los mismos objetos que se compararán."""
+    reviews, entries = [], {}
+    for role in REVISIONS:
+        location = locations[role]
+        require(isinstance(location, str) and Path(location).is_absolute()
+                and ".." not in Path(location).parts, f"{role}: se requiere el directorio absoluto guardado")
+        directory = Path(location)
+        archive = ReviewArchive(directory)
+        review = archive.review()
+        require(review.findings is not None, f"{role} {location!r}: {review.state} · {review.error}")
+        require("candidato" in review.commits, f"{role} {location!r}: se requiere un informe de diff")
+        try:
+            archive.verified_local_commits(has_materials=True)
+        except ValueError as error:
+            raise ValueError(f"{role} {location!r}: {error}") from error
+        entries[role] = {"directorio": location, "commit_base": review.commits["base"],
+                         "commit_candidato": review.commits["candidato"], "estado": review.state,
+                         "archivos": list(review.files), "hallazgos": len(review.findings), "huella": review.fingerprint}
+        reviews.append(review)
+    require(not Path(locations["anterior"]).samefile(locations["posterior"]),
+            "Anterior y posterior deben ser dos ubicaciones distintas")
+    return reviews, entries
+
+
+def selection_digest(inventory_state, entries):
+    # Una inversión completa de roles o un cambio de ruta entre copias también cambia esta huella.
+    return digest(json.dumps([inventory_state, entries], sort_keys=True, ensure_ascii=True).encode("ascii"))
+
+
+def read_selection(path):
+    plan = parse_json(regular_bytes(path, 64 * 1024))
+    require(isinstance(plan, dict) and set(plan) == {"version", "estado_inventario", "revisiones", "huella_seleccion"}
+            and type(plan["version"]) is int and plan["version"] == 1
+            and plan["estado_inventario"] in ("completa", "incompleta"), "Formato de selección no reconocido")
+    entries = plan["revisiones"]
+    require(isinstance(entries, dict) and set(entries) == set(REVISIONS)
+            and all(isinstance(e, dict) and "directorio" in e for e in entries.values()),
+            "La selección requiere las ubicaciones anterior y posterior")
+    require(plan["huella_seleccion"] == selection_digest(plan["estado_inventario"], entries),
+            "La selección guardada cambió. Vuelve a elegir las ubicaciones y los roles.")
+    reviews, actual = selected_pair({role: entries[role]["directorio"] for role in REVISIONS})
+    for role in REVISIONS:
+        require(entries[role] == actual[role] and type(entries[role].get("hallazgos")) is int,
+                f"{role} {actual[role]['directorio']!r}: el informe ya no coincide con la selección guardada")
+    return reviews
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "Elige --anterior y --posterior o reabre una pareja con --seleccion PLAN."))
     parser.add_argument("--repo", type=Path, default=Path("."),
                         help="Repositorio local con los commits (predeterminado: .)")
-    parser.add_argument("--anterior", required=True, type=Path, help="Directorio del informe anterior")
-    parser.add_argument("--posterior", required=True, type=Path, help="Directorio del informe posterior")
+    parser.add_argument("--anterior", type=Path, help="Directorio del informe anterior")
+    parser.add_argument("--posterior", type=Path, help="Directorio del informe posterior")
+    parser.add_argument("--seleccion", type=Path, metavar="PLAN", help="Reabre en modo lectura una pareja guardada")
     parser.add_argument("--format", choices=("text", "json", "markdown"), default="text", help="Formato de salida")
     parser.add_argument("--ci", action="store_true",
                         help="Salida 1 si hay hallazgos solo posteriores y 2 ante incertidumbre o alcance distinto")
@@ -1111,7 +1175,17 @@ def main(argv=None):
     manual.add_argument("--aplicar-decisiones", type=Path, metavar="ARCHIVO",
                         help="Aplica las decisiones del JSON al mismo par ordenado de informes")
     args = parser.parse_args(argv)
-    reviews = read_review(args.anterior), read_review(args.posterior)
+    if args.seleccion is None:
+        if args.anterior is None or args.posterior is None:
+            parser.error("Indica --anterior y --posterior, o bien --seleccion PLAN")
+        reviews = read_review(args.anterior), read_review(args.posterior)
+    else:
+        if args.anterior or args.posterior or args.generar_decisiones:
+            parser.error("--seleccion no se combina con --anterior, --posterior ni --generar-decisiones")
+        try:
+            reviews = read_selection(args.seleccion)
+        except (ValueError, OSError, RecursionError) as error:
+            parser.error(f"{str(args.seleccion)!r}: {error}")
     result, scopes, doubts = automatic_comparison(*reviews, LocalGit(args.repo))
     path = args.generar_decisiones or args.aplicar_decisiones
     if path is not None:
