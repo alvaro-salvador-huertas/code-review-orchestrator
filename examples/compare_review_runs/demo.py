@@ -21,6 +21,7 @@ HELPER = "helper.py"
 BODY = "def total():\n    subtotal = 0\n    return subtotal\n"
 CRITERIA = ["Check how the report computes its total."]
 IMPACT = "Review the initialization of subtotal."
+CLI = [sys.executable, "-B", "-m", "code_review_orchestrator"]
 
 
 def simulated_review(repo, directory, base, candidate, files, observations):
@@ -39,9 +40,9 @@ def simulated_review(repo, directory, base, candidate, files, observations):
 
 
 def compare(repo, earlier, later, output_format, *extra):
-    command = [sys.executable, "-B", str(PROJECT / "compare_review_runs.py"), "--repo", str(repo),
+    command = [*CLI, "compare", "--repo", str(repo),
                "--anterior", str(earlier), "--posterior", str(later), "--format", output_format, *extra]
-    return subprocess.run(command, check=False).returncode
+    return subprocess.run(command, cwd=PROJECT, check=False).returncode
 
 
 def demo(root, output_format):
@@ -95,9 +96,9 @@ def history_demo(root, output_format):
         simulated_review(repo, directory, commits[1], candidate, files, observations)
     if output_format == "text":
         print("Demo sintética. Se usó un revisor simulado local.", flush=True)
-    command = [sys.executable, "-B", str(PROJECT / "compare_review_history.py"),
+    command = [*CLI, "history",
                "--repo", str(repo), "--format", output_format, *directories]
-    return subprocess.run(command, check=False).returncode
+    return subprocess.run(command, cwd=PROJECT, check=False).returncode
 
 
 def manual_decisions(root):
@@ -175,9 +176,9 @@ def search_demo(root):
     chosen = []
     print("Revisiones sintéticas de dos commits consecutivos.")
     for candidate in (commits[2], commits[3]):
-        command = [sys.executable, "-B", str(PROJECT / "find_review_runs.py"), "--root", str(archive),
+        command = [*CLI, "inventory", "--root", str(archive),
                    "--candidate", candidate, "--format", "json"]
-        rows = json.loads(subprocess.check_output(command))["registros"]
+        rows = json.loads(subprocess.check_output(command, cwd=PROJECT))["registros"]
         print(f"Candidato {candidate} · ubicaciones: {len(rows)}")
         for row in rows:
             print(f'  {Path(row["directorio"]).relative_to(root)} · selección: {", ".join(row["archivos"])}')
@@ -190,12 +191,12 @@ def search_demo(root):
 def inventory_demo(root):
     report = "src/informe final.py"
     repo, archive, _ = discovery_collection(root.resolve(), report, "tests/informe final.py", consecutive_diffs=True)
-    command = [sys.executable, "-B", str(PROJECT / "find_review_runs.py"), "--root", str(archive), "--inventory"]
+    command = [*CLI, "inventory", "--root", str(archive), "--inventory"]
     print("Colección sintética de un revisor simulado. Inventario sin indicar SHA:", flush=True)
-    subprocess.run(command, check=True)
+    subprocess.run(command, cwd=PROJECT, check=True)
     print(f"\nSelección exacta de {report} con informe disponible:", flush=True)
     output = subprocess.check_output([*command, "--selected-path", report, "--status", "informe_disponible",
-                                      "--format", "json"])
+                                      "--format", "json"], cwd=PROJECT)
     older, later = json.loads(output)["registros"]
     if older["commit_base"] == later["commit_candidato"]:
         older, later = later, older
@@ -217,26 +218,25 @@ def selection_demo(root):
                       "findings": [(report, 1, "El subtotal siempre empieza en cero.")]}}
     repo = build_cases(root, [case])
     inventory, plan = root / "inventario.json", root / "pareja.json"
-    cli = [sys.executable, "-B"]
-    output = subprocess.check_output([*cli, PROJECT / "find_review_runs.py", "--root", root / case["id"],
+    output = subprocess.check_output([*CLI, "inventory", "--root", root / case["id"],
                                       "--inventory", "--selected-path", report, "--status", "informe_disponible",
-                                      "--format", "json"])
+                                      "--format", "json"], cwd=PROJECT)
     inventory.write_bytes(output)
     print(f"Inventario sintético filtrado por {report}. Ubicaciones disponibles:")
     for row in json.loads(output)["registros"]:
         print(f'  {Path(row["directorio"]).relative_to(inventory.parent)} · {row["commit_candidato"]} · '
               f'hallazgos: {row["hallazgos"]}')
     print("\nElijo anterior = revisiones guardadas/older y posterior = revisiones guardadas/later.", flush=True)
-    subprocess.run([*cli, PROJECT / "select_review_runs.py", "--inventario", inventory,
+    subprocess.run([*CLI, "select", "--inventario", inventory,
                     "--anterior", "revisiones guardadas/older", "--posterior", "revisiones guardadas/later",
-                    "--guardar", plan], check=True)
+                    "--guardar", plan], cwd=PROJECT, check=True)
     entries = json.loads(plan.read_bytes())["revisiones"]
     print("Huellas de los informes guardadas en el plan:")
     for role, entry in entries.items():
         print(f'  {role} · {entry["huella"]}')
     print("\nReabro pareja.json para obtener el Markdown:", flush=True)
-    return subprocess.run([*cli, PROJECT / "compare_review_runs.py", "--repo", repo,
-                           "--seleccion", plan, "--format", "markdown"]).returncode
+    return subprocess.run([*CLI, "compare", "--repo", repo,
+                           "--seleccion", plan, "--format", "markdown"], cwd=PROJECT).returncode
 
 
 def main(argv=None):
@@ -283,7 +283,7 @@ def main(argv=None):
         return transitions(root) if args.transitions else demo(root, args.format)
 
     if args.output is not None:
-        return run(args.output)
+        return run(args.output.absolute())
     with tempfile.TemporaryDirectory(prefix="cro-compare-demo-") as directory:
         return run(Path(directory) / "fixture")
 

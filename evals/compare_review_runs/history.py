@@ -13,7 +13,7 @@ if not __package__:
 
 from evals.compare_review_runs.evaluate import PROJECT, check_invariants, exact_baseline, expected_sets, extract, score
 from case_evidence import digest, snapshot_tree
-from saved_reviews import comparison
+from code_review_orchestrator.saved_reviews import comparison
 from evals.compare_review_runs.fixtures import write_review
 import review_diff
 

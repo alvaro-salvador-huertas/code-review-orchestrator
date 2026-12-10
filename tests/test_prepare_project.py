@@ -13,10 +13,10 @@ import unittest
 from unittest.mock import patch
 
 from case_evidence import digest
-import prepare_project as prepare
-from project_planning import plan as plan_data
-from project_planning import continuation as continuity
-from project_planning import task_config
+from code_review_orchestrator.planning import prepare_project as prepare
+from code_review_orchestrator.planning import plan as plan_data
+from code_review_orchestrator.planning import continuation as continuity
+from code_review_orchestrator.planning import task_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -246,16 +246,22 @@ class PreparationTests(unittest.TestCase):
         legacy = ("plan_project.py", "project_plan.py", "project_plan_continuation.py",
                   "project_task_config.py", "case_evidence.py", "repair_project.py", "review_case.py",
                   "repair_case.py", "process_environment.py", "prompts/planner_project.md")
+        previous = ("plan_project.py", "project_planning/__init__.py", "project_planning/plan.py",
+                    "project_planning/continuation.py", "project_planning/task_config.py", *legacy[4:])
         plan = concrete()
-        plan["preguntas_pendientes"] = ["¿Confirmar dominio?", "¿Confirmar alcance?"]
+        plan["preguntas_pendientes"] = ["¿Confirmar dominio?", "¿Confirmar alcance?", "¿Confirmar formato?"]
         original = synthetic_record(self.tmp / "original-anterior", plan)
         prior = synthetic_record(self.tmp / "continuacion-anterior", parent=original, version=2,
                                  answers={"r0:p1": "Dominio confirmado."}, controller_sources=legacy)
-        current = synthetic_record(self.tmp / "continuacion-actual", parent=prior, version=3,
-                                   answers={"r0:p2": "Alcance confirmado."})
+        packaged = synthetic_record(self.tmp / "continuacion-en-paquete", parent=prior, version=3,
+                                    answers={"r0:p2": "Alcance confirmado."}, controller_sources=previous)
+        current = synthetic_record(self.tmp / "continuacion-actual", parent=packaged, version=3,
+                                   answers={"r0:p3": "Formato confirmado."})
         before = snapshot(prior)
+        before_packaged = snapshot(packaged)
         self.assertEqual(self.call(current, self.tmp / "salida-cadena")[0], 0)
         self.assertEqual(snapshot(prior), before)
+        self.assertEqual(snapshot(packaged), before_packaged)
 
         mixed = ("project_planning/plan.py" if name == "project_plan.py" else name for name in legacy)
         with self.assertRaisesRegex(ValueError, "Claves inválidas: fuentes del controlador"):

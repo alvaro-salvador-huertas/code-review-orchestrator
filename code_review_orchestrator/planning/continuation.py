@@ -22,13 +22,20 @@ MAX_MESSAGE = 4 * 1024 * 1024
 MAX_ARTIFACTS = 64
 MAX_ANSWER_TEXT = 8000
 MATERIALS = ("solicitud.txt", "contexto.json", "respuesta.schema.json", "instrucciones.md")
-PLANNING_SOURCES = ("project_planning/__init__.py", "project_planning/plan.py",
-                    "project_planning/continuation.py", "project_planning/task_config.py")
+_PREVIOUS_PLANNING_SOURCES = ("project_planning/__init__.py", "project_planning/plan.py",
+                              "project_planning/continuation.py", "project_planning/task_config.py")
+PLANNING_DIRECTORY = "code_review_orchestrator/planning"
+PLANNING_SOURCES = ("code_review_orchestrator/__init__.py", *(
+    f"{PLANNING_DIRECTORY}/{name}" for name in ("__init__.py", "plan.py", "continuation.py", "task_config.py")))
 _CONTROLLER_SUPPORT = ("case_evidence.py", "repair_project.py", "review_case.py", "repair_case.py",
                        "process_environment.py", "prompts/planner_project.md")
-LEGACY_CONTROLLER_SOURCES = ("plan_project.py", "project_plan.py", "project_plan_continuation.py",
-                             "project_task_config.py", *_CONTROLLER_SUPPORT)
-CONTROLLER_SOURCES = ("plan_project.py", *PLANNING_SOURCES, *_CONTROLLER_SUPPORT)
+CONTROLLER_SOURCES = (f"{PLANNING_DIRECTORY}/plan_project.py", *PLANNING_SOURCES, *_CONTROLLER_SUPPORT)
+_CONTROLLER_SOURCE_LAYOUTS = (
+    set(CONTROLLER_SOURCES),
+    {"plan_project.py", *_PREVIOUS_PLANNING_SOURCES, *_CONTROLLER_SUPPORT},
+    {"plan_project.py", "project_plan.py", "project_plan_continuation.py",
+     "project_task_config.py", *_CONTROLLER_SUPPORT},
+)
 
 
 def encoded(value):
@@ -328,8 +335,8 @@ def load_parent(path):
             require(type(controller["commit"]) is str and re.fullmatch(r"[0-9a-f]{40}", controller["commit"])
                     and result.get("commit_controlador") == controller["commit"], "Commit del controlador incoherente")
             sources = controller["fuentes_sha256"]
-            legacy = type(sources) is dict and sources.keys() == set(LEGACY_CONTROLLER_SOURCES)
-            fields(sources, LEGACY_CONTROLLER_SOURCES if legacy else CONTROLLER_SOURCES, "fuentes del controlador")
+            require(type(sources) is dict and sources.keys() in _CONTROLLER_SOURCE_LAYOUTS,
+                    "Claves inválidas: fuentes del controlador")
             require(all(type(sha) is str and re.fullmatch(r"[0-9a-f]{64}", sha) for sha in sources.values()),
                     "Identidad del controlador inválida")
             require(all(materials[n] == parent.materials[n] for n in ("solicitud.txt", "contexto.json")),

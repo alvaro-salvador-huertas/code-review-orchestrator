@@ -36,7 +36,7 @@ TASKS = ("inspect-json", "export-csv")
 
 def task_config(task="inspect-json"):
     if not isinstance(task, str):
-        from project_planning.task_config import ConfiguredTask
+        from code_review_orchestrator.planning.task_config import ConfiguredTask
         require(isinstance(task, ConfiguredTask), "Selección de tarea inválida")
         return task.config
     require(task in TASKS, "Tarea de proyecto desconocida")
@@ -258,7 +258,8 @@ def freeze_flow(root, destination, max_attempts, task="inspect-json"):
             target.write_bytes(task.materials[name])
     for name in ("orchestrate_project.py", "project_flow.py", "project_flow_runner.py",
                  "repair_project.py", "review_project.py", "review_case.py",
-                 *(("project_planning/__init__.py", "project_planning/task_config.py") if generic else ()),
+                 *(("code_review_orchestrator/__init__.py", "code_review_orchestrator/planning/__init__.py",
+                    "code_review_orchestrator/planning/task_config.py") if generic else ()),
                  *(("project_delivery.py",) if config.get("multiples") else ())):
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -393,7 +394,7 @@ def validate_delivery(delivery_run, project_root=PROJECT, *, allow_failures=Fals
     try:
         record = delivery.json("resultado.json")
         if record["tipo"] in ("orquestacion_configurable_v1", "orquestacion_configurable_v2"):
-            from project_planning.task_config import ConfiguredTask
+            from code_review_orchestrator.planning.task_config import ConfiguredTask
             require(isinstance(task, ConfiguredTask) and task.reference_state is not None,
                     "La vía configurable requiere la referencia de confianza anterior al agente")
             require(reference.state == task.reference_state and reference.read("tarea.json") == task.raw,

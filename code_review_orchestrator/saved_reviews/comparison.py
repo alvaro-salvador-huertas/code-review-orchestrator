@@ -19,7 +19,7 @@ import tokenize
 import unicodedata
 
 from case_evidence import digest, parse_json, require
-from project_planning.continuation import regular_bytes, utf8
+from code_review_orchestrator.planning.continuation import regular_bytes, utf8
 import review_diff
 
 
@@ -1157,8 +1157,8 @@ def read_selection(path):
     return reviews
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__, epilog=(
         "Elige --anterior y --posterior o reabre una pareja con --seleccion PLAN."))
     parser.add_argument("--repo", type=Path, default=Path("."),
                         help="Repositorio local con los commits (predeterminado: .)")

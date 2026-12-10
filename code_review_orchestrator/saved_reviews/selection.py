@@ -7,7 +7,7 @@ import shlex
 
 from case_evidence import parse_json, require
 from .comparison import REPORT_STATES, REVISIONS, selected_pair, selection_digest, valid_path
-from project_planning.continuation import regular_bytes
+from code_review_orchestrator.planning.continuation import regular_bytes
 from review_diff import MAX_FINDINGS, OID, json_bytes, save_preview
 
 
@@ -105,8 +105,8 @@ def choose(inventory, locations):
             "huella_seleccion": selection_digest(state, entries)}
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__, epilog=(
         "Lee el inventario y los dos informes. Las ubicaciones relativas parten de la carpeta del inventario. "
         "Salida 0 si se guardó la pareja, 2 si se rechazó."))
     parser.add_argument("--inventario", type=Path, required=True, help="Inventario JSON guardado (solo lectura)")

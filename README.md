@@ -35,6 +35,22 @@ The inventory lists `later` first because it sorts by directory. The demo explic
 
 The later review reports that the subtotal always starts at zero on line 1 of the candidate file. The earlier review covered the same file and recorded zero findings.
 
+## Unified command line
+
+In a checkout that includes the unified CLI, run `python3 -m code_review_orchestrator --help` from the repository root. No installation is needed. Use the same arguments with the new subcommand, or add `--help` for its options.
+
+| Historical script | After `python3 -m code_review_orchestrator` |
+| --- | --- |
+| `find_review_runs.py` | `inventory` |
+| `select_review_runs.py` | `select` |
+| `compare_review_runs.py` | `compare` |
+| `compare_review_history.py` | `history` |
+| `plan_project.py` | `plan` |
+| `prepare_project.py` | `prepare` |
+| `plan_pr_review.py` | `plan-pr-review` |
+
+Use the unified CLI for new commands. The v1.7.0 examples below use the historical scripts shipped with that tag.
+
 <a id="uso-desde-la-raíz-del-proyecto"></a>
 <a id="cómo-funciona"></a>
 <a id="roles-y-decisiones"></a>

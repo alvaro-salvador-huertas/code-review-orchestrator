@@ -67,7 +67,7 @@ las rutas históricas sigue conservado literalmente en la procedencia.
 Se permiten destinos dentro de la raíz y externos. Se excluyen:
 
 - Cualquier destino con `..`, componentes ocultos, barra inversa o nombres de
-  `project_planning.task_config.PRIVATE`: `.git`, `runs`, `__pycache__`, `.agents`, `.codex`,
+  `code_review_orchestrator.planning.task_config.PRIVATE`: `.git`, `runs`, `__pycache__`, `.agents`, `.codex`,
   `.aws`, `.venv`. Se aplica a **todos los componentes de la ruta absoluta**,
   también fuera de la raíz; se reutiliza `relative_path()` tras absolutizarla.
 - `tasks/`, `evals/` y `prompts/`, y sus descendientes, directamente bajo la raíz

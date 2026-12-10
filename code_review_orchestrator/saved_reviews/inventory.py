@@ -136,8 +136,8 @@ def search(root, candidate=None, *, selected_path=None, status=None):
             "incidencias": sorted(issues, key=lambda row: (row["directorio"], row["detalle"]))}
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__, epilog=(
         "Salida: 0 búsqueda completa, 1 búsqueda incompleta, 2 argumentos inválidos."))
     parser.add_argument("--root", required=True, type=Path, help="Carpeta donde buscar, incluido su propio registro")
     mode = parser.add_mutually_exclusive_group(required=True)

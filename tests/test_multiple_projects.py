@@ -13,7 +13,7 @@ import test_configurable_projects as fixtures
 import orchestrate_project as controller
 import project_delivery as bundles
 import project_flow
-from project_planning import task_config as project_task_config
+from code_review_orchestrator.planning import task_config as project_task_config
 import repair_project
 import review_project
 

@@ -271,7 +271,7 @@ La lista debe ser no vacía y sin rutas repetidas. Cada elemento tiene exactamen
 `ruta` y `estado_inicial`, con las mismas restricciones de nombres Python de la
 raíz que v1. Se rechazan rutas de directorios, enlaces en Git, estados iniciales
 distintos de Git, autoridades editables y colisiones con la infraestructura del
-controlador enumerada en `project_planning.task_config.PROTECTED`. No autoriza borrados,
+controlador enumerada en `code_review_orchestrator.planning.task_config.PROTECTED`. No autoriza borrados,
 renombrados, subdirectorios, paquetes locales ni instalación de dependencias.
 La selección no exige limpiar o sustituir el árbol actual: reconstruye la base
 Git y comprueba la conservación del proyecto original.

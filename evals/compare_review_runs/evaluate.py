@@ -12,7 +12,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT))
 
 from case_evidence import snapshot_tree
-from saved_reviews import comparison
+from code_review_orchestrator.saved_reviews import comparison
 from evals.compare_review_runs.fixtures import build_cases
 
 

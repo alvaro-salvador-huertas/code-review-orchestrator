@@ -2,26 +2,26 @@
 
 ## Saved-review commands
 
-Run the entry points below with `python3` from the checkout. Use `--help` for the argument list or see the [saved-review guide](docs/comparar-revisiones.md) for examples and exit codes.
+Run `python3 -m code_review_orchestrator --help` from the checkout. Use `--help` for the argument list or see the [saved-review guide](docs/comparar-revisiones.md) for examples and exit codes.
 
 | Entry point | Implementation |
 | --- | --- |
-| [`find_review_runs.py`](find_review_runs.py) | [`saved_reviews/inventory.py`](saved_reviews/inventory.py) discovers and filters archived reports. |
-| [`select_review_runs.py`](select_review_runs.py) | [`saved_reviews/selection.py`](saved_reviews/selection.py) saves the ordered pair from an inventory. |
-| [`compare_review_runs.py`](compare_review_runs.py) | [`saved_reviews/comparison.py`](saved_reviews/comparison.py) reads reports, checks saved pairs and compares findings. |
-| [`compare_review_history.py`](compare_review_history.py) | [`saved_reviews/history.py`](saved_reviews/history.py) groups findings across consecutive reviews. |
+| [`find_review_runs.py`](find_review_runs.py) | [`code_review_orchestrator/saved_reviews/inventory.py`](code_review_orchestrator/saved_reviews/inventory.py) discovers and filters archived reports. |
+| [`select_review_runs.py`](select_review_runs.py) | [`code_review_orchestrator/saved_reviews/selection.py`](code_review_orchestrator/saved_reviews/selection.py) saves the ordered pair from an inventory. |
+| [`compare_review_runs.py`](compare_review_runs.py) | [`code_review_orchestrator/saved_reviews/comparison.py`](code_review_orchestrator/saved_reviews/comparison.py) reads reports, checks saved pairs and compares findings. |
+| [`compare_review_history.py`](compare_review_history.py) | [`code_review_orchestrator/saved_reviews/history.py`](code_review_orchestrator/saved_reviews/history.py) groups findings across consecutive reviews. |
 
 The root scripts forward the CLI and existing Python imports to the same implementation. Code inside `saved_reviews` imports its sibling modules directly. The [demos](examples/compare_review_runs/demo.py) and CLI tests invoke the root scripts, while the [evaluations](evals/compare_review_runs) use the package. The saved-review reader shares bounded file reads with the planning continuation module.
 
 ## Planning and preparation
 
-Run [`plan_project.py`](plan_project.py), [`prepare_project.py`](prepare_project.py) and [`plan_pr_review.py`](plan_pr_review.py) as scripts from the checkout. Their internal modules are grouped in `project_planning/`.
+Run [`plan_project.py`](plan_project.py), [`prepare_project.py`](prepare_project.py) and [`plan_pr_review.py`](plan_pr_review.py) as scripts from the checkout. Their internal modules are grouped in `code_review_orchestrator/planning/`.
 
 | Module | Responsibility |
 | --- | --- |
-| [`plan.py`](project_planning/plan.py) | Schema, Git context, reference validation and proposal rendering. |
-| [`continuation.py`](project_planning/continuation.py) | Bounded reads, archived plans and their provenance, and continuation templates. |
-| [`task_config.py`](project_planning/task_config.py) | Trusted task configuration and Git helpers. The project flow copies this module and the package initializer into its frozen controller tree. |
+| [`plan.py`](code_review_orchestrator/planning/plan.py) | Schema, Git context, reference validation and proposal rendering. |
+| [`continuation.py`](code_review_orchestrator/planning/continuation.py) | Bounded reads, archived plans and their provenance, and continuation templates. |
+| [`task_config.py`](code_review_orchestrator/planning/task_config.py) | Trusted task configuration and Git helpers. The project flow copies this module and the package initializer into its frozen controller tree. |
 
 ## Other root modules
 

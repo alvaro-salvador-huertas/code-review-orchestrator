@@ -215,8 +215,8 @@ def terminal_text(result):
     return "\n".join(lines)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path("."), help="Repositorio local con los commits")
     parser.add_argument("--format", choices=("text", "json"), default="text", help="Formato de salida")
     parser.add_argument("--decisiones", nargs=2, action="append", default=[], metavar=("PASO", "ARCHIVO"),
