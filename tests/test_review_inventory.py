@@ -332,9 +332,11 @@ class ReviewInventory(unittest.TestCase):
             return scandir(path)
 
         stdout, stderr = StringIO(), StringIO()
-        with patch("os.scandir", side_effect=selective_scandir), redirect_stdout(stdout), redirect_stderr(stderr):
+        with patch.object(find_review_runs.os, "scandir", side_effect=selective_scandir) as scan, \
+                redirect_stdout(stdout), redirect_stderr(stderr):
             code = find_review_runs.main(["--root", str(self.root), "--inventory", "--selected-path", SOURCE,
                                           "--status", "informe_disponible", "--format", "json"])
+        scan.assert_any_call(str(inaccessible))
         result = json.loads(stdout.getvalue())
         self.assertEqual((code, result["estado"], result["sin_clasificar"]), (1, "incompleta", 0))
         self.assertEqual([r["directorio"] for r in result["registros"]],
