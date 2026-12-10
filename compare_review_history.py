@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Reconstruye trayectorias de hallazgos entre revisiones locales consecutivas."""
 
-import sys
+from saved_reviews import history as _implementation
 
-from saved_reviews import history
+main = _implementation.main
+__all__ = [name for name in vars(_implementation) if not name.startswith("_")]
+
+
+def __getattr__(name):
+    return getattr(_implementation, name)
 
 
 if __name__ == "__main__":
-    raise SystemExit(history.main())
-
-# Los imports históricos acceden al mismo módulo que usa el punto de entrada.
-sys.modules[__name__] = history
+    raise SystemExit(main())

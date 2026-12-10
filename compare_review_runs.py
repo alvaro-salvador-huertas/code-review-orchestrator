@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Compara dos informes guardados usando solo los registros y objetos Git locales."""
 
-import sys
+from saved_reviews import comparison as _implementation
 
-from saved_reviews import comparison
+main = _implementation.main
+__all__ = [name for name in vars(_implementation) if not name.startswith("_")]
+
+
+def __getattr__(name):
+    return getattr(_implementation, name)
 
 
 if __name__ == "__main__":
-    raise SystemExit(comparison.main())
-
-# Los imports históricos acceden al mismo módulo que usa el punto de entrada.
-sys.modules[__name__] = comparison
+    raise SystemExit(main())
