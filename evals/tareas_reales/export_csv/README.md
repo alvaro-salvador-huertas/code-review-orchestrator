@@ -54,9 +54,15 @@ exportador no sustituye los valores declarados en `consulta_codigo_salida` y
 Desde la raíz del repositorio, con Python 3.12 y biblioteca estándar:
 
 ```bash
-python3 -B evals/tareas_reales/export_csv/evaluar.py --project .
+python3 -B evals/tareas_reales/export_csv/evaluar.py --project . --unified-cli
 python3 -B evals/tareas_reales/export_csv/comprobar_evaluador.py
 ```
+
+`--unified-cli` ejecuta `export-runs` del checkout indicado y conserva el
+directorio temporal de las consultas para comprobar la columna `origen`.
+Para una entrega del contrato 004, ejecuta el evaluador protegido con
+`--project` apuntando a la copia candidata. Esa modalidad sigue evaluando
+su archivo `export_runs.py`.
 
 El primer comando evalúa el proyecto indicado; `--project` admite una ruta
 absoluta a otra copia. Ambos evaluadores se reutilizan ahora desde `tests/`:

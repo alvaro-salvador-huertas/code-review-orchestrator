@@ -46,29 +46,24 @@ class EvaluateReviewDiffTests(unittest.TestCase):
             evaluation.prepare(self.experiment, root=self.root)
         manifest, cases = evaluation.validate_preparation(self.experiment)
         self.assertIn("fuentes/code_review_orchestrator/diff_review/timeout_diagnostics.py", manifest["sha256"])
-        self.assertIn("fuentes/reviewer_configuration.py", manifest["sha256"])
+        self.assertNotIn("fuentes/review_diff.py", manifest["sha256"])
+        self.assertNotIn("fuentes/reviewer_configuration.py", manifest["sha256"])
         another = evaluation.build_repository(self.parent / "other.git", cases)
         self.assertEqual([c["id"] for c in cases], evaluation.IDS)
         self.assertEqual(sum(bool(c["expectativa"]["defectos"]) for c in cases), 4)
         for case in cases:
             with self.subTest(case=case["id"]):
                 self.assertEqual(another[case["id"]], case["commits"])
-                cmd = [sys.executable, "-B", "-E", "-s",
-                       str(self.experiment / "preparacion/fuentes/review_diff.py"), "--repo",
+                cmd = [sys.executable, "-B", "-E", "-s", "-m", "code_review_orchestrator", "review-diff", "--repo",
                        str(self.experiment / "preparacion/repo.git"), "--base", case["commits"]["base"],
                        "--candidate", case["commits"]["candidato"], "--file", "module.py"]
                 for criterion in case["criterios"]:
                     cmd += ["--criterion", criterion]
-                proc = subprocess.run(cmd, capture_output=True, timeout=15, check=True)
+                proc = subprocess.run(cmd, cwd=self.experiment / "preparacion/fuentes",
+                                      capture_output=True, timeout=15, check=True)
                 preview = json.loads(proc.stdout)
                 self.assertEqual(preview, evaluation.read_json(self.experiment / "preparacion" /
                                                               (case["id"] + ".json")))
-                if case["id"] == "caso_01":
-                    unified = subprocess.run(
-                        [*cmd[:4], "-m", "code_review_orchestrator", "review-diff", *cmd[5:]],
-                        cwd=self.experiment / "preparacion/fuentes",
-                        capture_output=True, timeout=15, check=True)
-                    self.assertEqual((unified.stdout, unified.stderr), (proc.stdout, proc.stderr))
                 self.assertEqual(set(preview["materiales"]), {"version", "commit_base", "commit_candidato",
                                  "criterios", "archivos", "pruebas_ejecutadas"})
                 self.assertEqual(len(preview["materiales"]["archivos"]), 1)

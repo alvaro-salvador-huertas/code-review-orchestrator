@@ -11,10 +11,10 @@ Run `python3 -m code_review_orchestrator --help` from the checkout. Use the unif
 | `plan` | `plan_project.py` | Older walkthroughs and scripts invoke it for plans, continuations and templates. Its name appears in archived provenance. |
 | `prepare` | `prepare_project.py` | Older walkthroughs and scripts invoke it to prepare a draft from a saved plan. |
 | `plan-pr-review` | `plan_pr_review.py` | Historical release notes invoke its propose, answer, inspect and preview actions. |
-| `review-diff` | `review_diff.py` | Existing preview commands use the script path. The diff evaluator includes that entry point in frozen source copies. |
-| `inspect-run` | `inspect_run.py` | The inspect-json task treats this path as the candidate and invokes it in acceptance and isolated evaluations. |
+| `review-diff` | `review_diff.py` | Existing preview commands and earlier evaluation copies use the script path. New campaigns invoke the module from the frozen source tree. |
+| `inspect-run` | `inspect_run.py` | The inspect-json task evaluates this specific candidate path. Checkout acceptance and contrasts use `--unified-cli`. |
 | `inspect-project` | `inspect_project.py` | Existing inspection scripts and historical docs use the file path. |
-| `export-runs` | `export_runs.py` | The export-csv task evaluates this specific candidate path. |
+| `export-runs` | `export_runs.py` | The export-csv task evaluates this specific candidate path. Acceptance of the checkout uses `--unified-cli`. |
 
 These scripts also expose their existing Python symbols. The entry-point tests cover `python3`, `python3 -m`, `runpy` and loading scripts by file path. Package code and new tests import the implementations directly.
 
@@ -31,7 +31,7 @@ These scripts also expose their existing Python symbols. The entry-point tests c
 
 The [saved-review demos](examples/compare_review_runs/demo.py) and active guides use the unified CLI. Run commands generated through it from the controller checkout. Previously generated commands may name the frozen or historical script directly. Saved previews can be reopened through either entry point.
 
-Evaluation fixtures live in [`evals/`](evals/). The inspect-json contrasts copy the packaged reader along with the entry script when using the current checkout. The project flow stages standalone evaluator and authority files at the paths expected by subprocesses and saved records.
+Evaluation fixtures live in [`evals/`](evals/). With `--unified-cli`, the inspect-json contrasts stage the reader and dispatcher in a portable copy and invoke the module from that directory. The project flow passes only `--project` to its evaluators. That keeps the original candidate-file contract for inspect-json and export-csv.
 
 ## Other Python files at the root
 
@@ -39,7 +39,7 @@ Evaluation fixtures live in [`evals/`](evals/). The inspect-json contrasts copy 
 | --- | --- |
 | `run_case.py`, `orchestrate_case.py`, `orchestrate_project.py`, `review_case.py`, `review_project.py`, `repair_case.py`, `repair_project.py` | Documented lifecycle commands. Several also run from frozen controllers or provide the runtime used by those copies. |
 | `evaluate_review_diff.py`, `evaluate_reviewer.py` | Evaluation entry points with executable copies in their frozen archives. |
-| `reviewer_configuration.py` | Historical import path for reviewer settings, also retained in frozen diff evaluations. |
+| `reviewer_configuration.py` | Historical import path for reviewer settings, also present in earlier frozen diff evaluations. |
 | `python_evaluator.py` | Evaluator entry point used by setup instructions and CI. |
 | `project_flow_runner.py`, `project_test_inventory.py`, `project_test_runner.py` | Standalone subprocess runners and inventory utility. Evaluation guides also show direct invocation. Frozen references, container mounts and provenance checks use their basenames. |
 | `bounded_output.py`, `case_config.py`, `case_evidence.py`, `process_environment.py` | Runtime support copied alongside standalone controllers or passed to the isolation runtime. The environment and evidence files also appear in historical source manifests. |

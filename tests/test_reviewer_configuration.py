@@ -44,7 +44,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.source = self.root / "source"
         self.source.mkdir()
-        for name in evaluation.SOURCES:
+        for name in (*evaluation.SOURCES, "review_diff.py"):
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((PROJECT / name).read_bytes())

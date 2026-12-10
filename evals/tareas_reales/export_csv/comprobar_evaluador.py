@@ -30,12 +30,13 @@ class EvaluatorTests(unittest.TestCase):
         (self.project / "protegido.py").write_text("# No se importa ni ejecuta.\n", encoding="utf-8")
 
     def run_case(self, method="test_01_columnas_y_correspondencia", *, stdout=GOOD,
-                 stderr=b"", code=0, response=None):
+                 stderr=b"", code=0, response=None, unified_cli=False):
         temporary = tempfile.TemporaryDirectory(prefix="respuesta-", dir=self.root)
         self.addCleanup(temporary.cleanup)
         self.inputs = Path(temporary.name)
         case = evaluar.AcceptanceTests(method)
         case.project = self.project
+        case.unified_cli = unified_cli
 
         def prepare():
             # No se crea export_runs.py. Solo se ejercitan el lanzador y las
@@ -79,6 +80,20 @@ class EvaluatorTests(unittest.TestCase):
         for name in ("OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "PYTHONPATH"):
             self.assertNotIn(name, options["env"])
         self.assertNotEqual(options["env"]["HOME"], os.environ.get("HOME"))
+        self.assertFalse((self.project / "export_runs.py").exists())
+
+    def test_cli_unificada_conserva_cwd_y_solo_usa_el_paquete_elegido(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "SINTETICA_NO_HEREDAR",
+                                     "PYTHONPATH": "SINTETICA_NO_HEREDAR"}):
+            result, calls = self.run_case(unified_cli=True)
+        self.assert_passed(result)
+        self.assertEqual(calls[0].args[0], [str(Path(sys.executable).resolve()), "-B", "-m",
+                                           "code_review_orchestrator", "export-runs", "consulta.json"])
+        self.assertEqual(calls[0].kwargs["cwd"], self.inputs)
+        environment = calls[0].kwargs["env"]
+        self.assertEqual(environment["PYTHONPATH"], str(self.project))
+        self.assertEqual(environment["PYTHONSAFEPATH"], "1")
+        self.assertNotIn("OPENAI_API_KEY", environment)
         self.assertFalse((self.project / "export_runs.py").exists())
 
     def test_rechaza_salida_incorrecta(self):
