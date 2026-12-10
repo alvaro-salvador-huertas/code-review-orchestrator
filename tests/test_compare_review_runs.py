@@ -11,7 +11,7 @@ from evals.compare_review_runs.evaluate import CASES, evaluate
 from evals.compare_review_runs.fixtures import build_cases
 from evals.compare_review_runs.stress import ADVANCED, advanced_case
 from examples.compare_review_runs.demo import simulated_review
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 
 
 ROOT = Path(__file__).resolve().parents[1]

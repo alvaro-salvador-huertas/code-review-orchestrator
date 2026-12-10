@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 import warnings
 
-import inspect_run
+from code_review_orchestrator.inspection import run as inspect_run
 from evals.tareas_reales.inspect_json import comprobar_anidamiento, comprobar_hallazgos, evaluar
 
 

@@ -20,7 +20,7 @@ import unicodedata
 
 from case_evidence import digest, parse_json, require
 from code_review_orchestrator.planning.continuation import regular_bytes, utf8
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 
 
 SIDES = {"base": "commit_base", "candidato": "commit_candidato", "snapshot": "commit_snapshot"}

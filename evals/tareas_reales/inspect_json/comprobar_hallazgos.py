@@ -26,6 +26,23 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def copy_inspector(project, destination):
+    files = ("inspect_run.py", "case_evidence.py")
+    implementation = "code_review_orchestrator/inspection/run.py"
+    if (project / implementation).is_file():
+        files += ("code_review_orchestrator/__init__.py",
+                  "code_review_orchestrator/inspection/__init__.py", implementation)
+    identities = {}
+    for name in files:
+        source, target = project / name, destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        identities[name] = sha256(target)
+        if identities[name] != sha256(source):
+            raise AssertionError(f"El inspector congelado difiere de su fuente: {name}")
+    return identities
+
+
 class HallazgosTests(unittest.TestCase):
     project = None
     output = None
@@ -39,12 +56,7 @@ class HallazgosTests(unittest.TestCase):
         self.logs.mkdir()
         self.program = self.fixture.root / "programa"
         self.program.mkdir()
-        for name in ("inspect_run.py", "case_evidence.py"):
-            source = self.project / name
-            shutil.copyfile(source, self.program / name)
-            self.assertEqual(sha256(source), sha256(self.program / name))
-        write_json(self.logs / "programa.json", {
-            name: sha256(self.program / name) for name in ("inspect_run.py", "case_evidence.py")})
+        write_json(self.logs / "programa.json", copy_inspector(self.project, self.program))
 
     def query(self, name):
         log = self.logs / name

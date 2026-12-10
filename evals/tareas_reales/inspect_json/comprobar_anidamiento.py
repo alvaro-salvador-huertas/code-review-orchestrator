@@ -17,7 +17,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from evals.tareas_reales.inspect_json import evaluar
-from evals.tareas_reales.inspect_json.comprobar_hallazgos import sha256
+from evals.tareas_reales.inspect_json.comprobar_hallazgos import copy_inspector, sha256
 from repair_case import run_process, write_json
 
 
@@ -67,11 +67,7 @@ class AnidamientoTests(unittest.TestCase):
         self.logs.mkdir()
         self.program = self.fixture.root / "programa"
         self.program.mkdir()
-        for name in ("inspect_run.py", "case_evidence.py"):
-            shutil.copyfile(self.project / name, self.program / name)
-            self.assertEqual(sha256(self.project / name), sha256(self.program / name))
-        write_json(self.logs / "programa.json", {
-            name: sha256(self.program / name) for name in ("inspect_run.py", "case_evidence.py")})
+        write_json(self.logs / "programa.json", copy_inspector(self.project, self.program))
 
     def compare(self, left, right, code, name="consulta"):
         log = self.logs / name

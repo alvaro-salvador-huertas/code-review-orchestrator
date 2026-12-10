@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import repair_case
 import review_case
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 from code_review_orchestrator.diff_review import timeout_diagnostics
 from code_review_orchestrator.diff_review.timeout_diagnostics import JSONL_TAIL_BYTES, boottime_seconds, jsonl_tail_summary
 

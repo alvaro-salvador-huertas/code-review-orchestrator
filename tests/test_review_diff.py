@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from case_evidence import digest
-from review_diff import GitQueryError, json_bytes, prepare, run_review, validate_response
+from code_review_orchestrator.diff_review.review_diff import GitQueryError, json_bytes, prepare, run_review, validate_response
 
 
 def shallow_pr_clone(repo, base, head, shallow):
@@ -77,7 +77,7 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertEqual((self.repo / ".git" / "index").read_bytes(), index)
         self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.head)
 
-    def pr_cli(self, base, head, *options):
+    def pr_cli(self, base, head, *options, unified=False):
         gh = self.root / "gh"
         gh.write_text(
             "#!/bin/sh\n"
@@ -88,9 +88,11 @@ class ReviewDiffTests(unittest.TestCase):
         )
         gh.chmod(0o700)
         cli = Path(__file__).resolve().parents[1] / "review_diff.py"
+        entry = ["-m", "code_review_orchestrator", "review-diff"] if unified else [str(cli)]
         return subprocess.run(
-            [sys.executable, "-B", str(cli), "--repo", str(self.repo),
+            [sys.executable, "-B", *entry, "--repo", str(self.repo),
              "--pr-url", "https://github.com/example/project/pull/7", *options],
+            cwd=cli.parent if unified else None,
             env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"]},
             capture_output=True, timeout=15,
         )
@@ -265,6 +267,16 @@ class ReviewDiffTests(unittest.TestCase):
             "--file", "app.py", "--file", "other.py", "--criterion", self.criteria[0],
             "--criterion", quoted, "--criterion=--help", *options,
         ])
+        unified = self.pr_cli(advanced, candidate, "--file", "app.py", "--criterion", self.criteria[0],
+                              "--file", "other.py", "--criterion", quoted, "--criterion=--help",
+                              *options, unified=True)
+        self.assertEqual(unified.returncode, 0, unified.stderr)
+        unified_preview = json.loads(unified.stdout)
+        unified_command = unified_preview.pop("comando_vista_previa")
+        self.assertEqual(unified_command, [*command[:2], "-m", "code_review_orchestrator", "review-diff",
+                                           *command[3:]])
+        self.assertEqual(unified_preview, {key: value for key, value in preview.items()
+                                          if key != "comando_vista_previa"})
         gh_log = self.root / "gh.called"
         (self.root / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
         replay = subprocess.run(command, cwd=self.root, capture_output=True, timeout=15,
@@ -275,6 +287,10 @@ class ReviewDiffTests(unittest.TestCase):
         for key in ("estado", "materiales", "instrucciones", "esquema", "seleccion_revisor"):
             self.assertEqual(repeated[key], preview[key])
         self.assertNotIn("comando_vista_previa", repeated)
+        replay_unified = subprocess.run(unified_command, cwd=Path(__file__).resolve().parents[1],
+                                       capture_output=True, timeout=15)
+        self.assertEqual((replay_unified.returncode, replay_unified.stdout, replay_unified.stderr),
+                         (replay.returncode, replay.stdout, replay.stderr))
 
     def test_pr_preview_excludes_changes_only_in_advanced_base(self):
         self.git("checkout", "-qb", "advanced", self.base)
@@ -405,7 +421,7 @@ class ReviewDiffTests(unittest.TestCase):
             final_path.write_bytes(json_bytes({"resumen": "Valor cambiado.", "hallazgos": [finding]}))
             return {"estado": "finalizada", "codigo_salida": 0, "invocaciones": 1}
 
-        with patch("review_diff.invoke_reviewer", side_effect=simulate) as reviewer:
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=simulate) as reviewer:
             result = run_review(materials, output)
             with self.assertRaises(FileExistsError):
                 run_review(materials, output)
@@ -429,7 +445,7 @@ class ReviewDiffTests(unittest.TestCase):
                 ]}))
                 return {"estado": "finalizada", "codigo_salida": 0, "invocaciones": 1}
 
-            with self.subTest(altered=altered), patch("review_diff.invoke_reviewer", side_effect=simulate):
+            with self.subTest(altered=altered), patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=simulate):
                 result = run_review(materials, self.root / f"run-{altered}")
                 self.assertEqual(result["estado"], "fallo_tecnico")
                 self.assertIsNone(result["respuesta"])
@@ -441,7 +457,7 @@ class ReviewDiffTests(unittest.TestCase):
                "inicio_utc": "2026-01-01T00:00:00Z", "fin_utc": "2026-01-01T00:03:00Z",
                "duracion_segundos": 180.1, "limite_segundos": 180, "error": None}
         output = self.root / "old-timeout"
-        with patch("review_diff.invoke_reviewer", return_value=old):
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", return_value=old):
             result = run_review(self.prepare(), output)
         self.assertEqual(result["estado"], "fallo_tecnico")
         self.assertIsNone(result["respuesta"])

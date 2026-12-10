@@ -14,6 +14,10 @@ COMMANDS = {
     "plan": (".planning.plan_project", "Draft or continue a project plan."),
     "prepare": (".planning.prepare_project", "Export a draft task from a saved plan."),
     "plan-pr-review": (".planning.plan_pr_review", "Plan or inspect the scope of a diff review."),
+    "review-diff": (".diff_review.review_diff", "List changed files or review a selected diff."),
+    "inspect-run": (".inspection.run", "Inspect a saved orchestration run."),
+    "inspect-project": (".inspection.project", "Read a project orchestration summary."),
+    "export-runs": (".exporting.csv_runs", "Export inspector JSON documents to CSV."),
 }
 
 
@@ -23,7 +27,7 @@ def main(argv=None):
                              for name, (_, description) in COMMANDS.items())
     parser = argparse.ArgumentParser(
         prog=PROG,
-        description="Work with saved reviews and project plans from the checkout.",
+        description="Review diffs, inspect runs and work with project plans from the checkout.",
         usage="%(prog)s COMMAND [ARGS]",
         epilog=f"Commands:\n{descriptions}\n\nRun %(prog)s COMMAND --help for its arguments.",
         formatter_class=argparse.RawDescriptionHelpFormatter,

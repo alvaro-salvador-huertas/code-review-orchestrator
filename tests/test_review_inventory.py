@@ -14,7 +14,7 @@ from unittest.mock import patch
 from case_evidence import snapshot_tree
 from evals.compare_review_runs.fixtures import git_fixture, materials_for, write_review
 import find_review_runs
-from review_diff import json_bytes
+from code_review_orchestrator.diff_review.review_diff import json_bytes
 
 
 PROJECT = Path(__file__).resolve().parents[1]

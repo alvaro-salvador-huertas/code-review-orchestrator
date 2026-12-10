@@ -13,6 +13,10 @@ ENTRY_POINTS = {
     "plan_project": ("plan", "planning.plan_project", ("run_plan", "request_text")),
     "prepare_project": ("prepare", "planning.prepare_project", ("export_preparation",)),
     "plan_pr_review": ("plan-pr-review", "planning.plan_pr_review", ("inspect_proposal", "propose")),
+    "review_diff": ("review-diff", "diff_review.review_diff", ("prepare", "from_preview")),
+    "inspect_run": ("inspect-run", "inspection.run", ("read_inspection",)),
+    "inspect_project": ("inspect-project", "inspection.project", ("read_inspection",)),
+    "export_runs": ("export-runs", "exporting.csv_runs", ("COLUMNS", "parse_arguments")),
 }
 
 RUN_AFTER_IMPORT = """
@@ -106,6 +110,12 @@ class CommandEntryPoints(unittest.TestCase):
                 self.assertIn(f"python3 -m code_review_orchestrator {command}", help_text.stdout)
                 expected = self.python(f"{name}.py", "--help")
                 self.assertEqual(expected.returncode, 0, expected.stderr)
-                self.assertEqual(" ".join(expected.stdout.split()).replace(
-                    f"{name}.py", f"python3 -m code_review_orchestrator {command}"),
-                    " ".join(help_text.stdout.split()))
+                historical = " ".join(expected.stdout.split())
+                invocation = " ".join(help_text.stdout.split())
+                self.assertIn(f"{name}.py", historical)
+                legacy_prog = "python3 -B export_runs.py" if command == "export-runs" else f"{name}.py"
+                if command == "review-diff":
+                    historical = historical.replace("plan_pr_review.py --help",
+                        "python3 -m code_review_orchestrator plan-pr-review --help")
+                self.assertEqual(historical.replace(legacy_prog, f"python3 -m code_review_orchestrator {command}"),
+                                 invocation)

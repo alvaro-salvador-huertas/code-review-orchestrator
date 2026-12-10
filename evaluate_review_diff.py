@@ -13,7 +13,7 @@ from evaluate_reviewer import (
     record_git, requested_configuration, save_json,
 )
 from process_environment import process_environment
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 from code_review_orchestrator.diff_review import reviewer_configuration as reviewer_config
 from review_case import REASONING_EFFORTS, validate_codex_provider
 
@@ -25,7 +25,9 @@ BASE_SOURCES = (*RUNTIME_FILES, "review_diff.py", "evaluate_review_diff.py", COR
                 "docs/evaluacion-review-diff.md")
 LEGACY_SOURCES = (*BASE_SOURCES, "timeout_diagnostics.py")
 SOURCES = (*BASE_SOURCES, "reviewer_configuration.py", "code_review_orchestrator/__init__.py",
+           "code_review_orchestrator/__main__.py",
            "code_review_orchestrator/diff_review/__init__.py",
+           "code_review_orchestrator/diff_review/review_diff.py",
            "code_review_orchestrator/diff_review/timeout_diagnostics.py",
            "code_review_orchestrator/diff_review/reviewer_configuration.py")
 IDS = [f"caso_{i:02d}" for i in range(1, 9)]
