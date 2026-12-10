@@ -22,7 +22,7 @@ import evaluate_review_diff as evaluation
 import plan_pr_review
 import review_case
 import review_diff
-import reviewer_configuration as configuration
+from code_review_orchestrator.diff_review import reviewer_configuration as configuration
 
 # unittest carga este módulo como tests.* por ruta y como módulo suelto con discover -s tests.
 if __package__:

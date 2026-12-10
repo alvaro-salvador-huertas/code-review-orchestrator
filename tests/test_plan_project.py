@@ -13,9 +13,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-import plan_project as planner
-import project_plan
-import project_task_config
+from code_review_orchestrator.planning import plan_project as planner
+from code_review_orchestrator.planning import plan as project_plan
+from code_review_orchestrator.planning import task_config as project_task_config
 import review_case
 from case_evidence import digest
 from process_environment import process_environment

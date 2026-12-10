@@ -12,8 +12,8 @@ from unittest.mock import MagicMock, patch
 import repair_case
 import review_case
 import review_diff
-import timeout_diagnostics
-from timeout_diagnostics import JSONL_TAIL_BYTES, boottime_seconds, jsonl_tail_summary
+from code_review_orchestrator.diff_review import timeout_diagnostics
+from code_review_orchestrator.diff_review.timeout_diagnostics import JSONL_TAIL_BYTES, boottime_seconds, jsonl_tail_summary
 
 
 class TimeoutDiagnosticsTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class TimeoutDiagnosticsTests(unittest.TestCase):
                 patch("repair_case.timestamp", side_effect=[
                     "2026-01-01T00:00:00Z", "2026-01-01T00:06:40Z", "2026-01-01T00:06:41Z"]), \
                 patch("repair_case.time.monotonic", side_effect=[10, 190, 191]), \
-                patch("timeout_diagnostics.boottime_seconds", side_effect=boot) as clock:
+                patch.object(timeout_diagnostics, "boottime_seconds", side_effect=boot) as clock:
             result = repair_case.run_process(
                 ["fixture"], self.root, self.log, 180,
                 stdout_name="eventos.jsonl", timeout_diagnostics=enabled,
@@ -78,7 +78,7 @@ class TimeoutDiagnosticsTests(unittest.TestCase):
             self.assertIsNone(boottime_seconds())
 
     def test_default_keeps_old_process_record_without_diagnostic_or_tail_read(self):
-        with patch("timeout_diagnostics.jsonl_tail_summary") as read:
+        with patch.object(timeout_diagnostics, "jsonl_tail_summary") as read:
             result = self.simulated_timeout(enabled=False)
         self.assertNotIn("diagnostico_timeout", result)
         read.assert_not_called()
@@ -88,7 +88,7 @@ class TimeoutDiagnosticsTests(unittest.TestCase):
         })
 
     def test_tail_read_failure_preserves_original_timeout_and_timing(self):
-        with patch("timeout_diagnostics.jsonl_tail_summary", side_effect=OSError("fixture")):
+        with patch.object(timeout_diagnostics, "jsonl_tail_summary", side_effect=OSError("fixture")):
             result = self.simulated_timeout()
         diagnostic = result["diagnostico_timeout"]
         self.assertEqual(diagnostic["duracion_monotonica_segundos"], 180)
@@ -343,7 +343,7 @@ class JsonlTailTests(unittest.TestCase):
             readers.append(reader)
             return reader
 
-        with patch("timeout_diagnostics.os.fdopen", side_effect=tracked_open):
+        with patch.object(timeout_diagnostics.os, "fdopen", side_effect=tracked_open):
             summary = jsonl_tail_summary(self.path)
         self.assertTrue(summary["cola_limitada"])
         self.assertEqual(summary["ultimo_evento"], {"tipo": "turn.started"})

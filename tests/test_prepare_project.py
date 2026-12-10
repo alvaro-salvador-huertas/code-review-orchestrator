@@ -13,10 +13,10 @@ import unittest
 from unittest.mock import patch
 
 from case_evidence import digest
-import prepare_project as prepare
-import project_plan as plan_data
-import project_plan_continuation as continuity
-import project_task_config as task_config
+from code_review_orchestrator.planning import prepare_project as prepare
+from code_review_orchestrator.planning import plan as plan_data
+from code_review_orchestrator.planning import continuation as continuity
+from code_review_orchestrator.planning import task_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +33,7 @@ def concrete():
 
 
 def synthetic_record(path, plan=None, *, parent=None, answers=None, decisions=None,
-                     version=1, references=None, legacy=False, request=None):
+                     version=1, references=None, legacy=False, request=None, controller_sources=None):
     """Construir evidencia ficticia completa, sin ejecutar planificador, Git o modelos.
 
     Las reservas/resultados son datos sintéticos para el lector, nunca invocaciones.
@@ -99,9 +99,10 @@ def synthetic_record(path, plan=None, *, parent=None, answers=None, decisions=No
                 proposal["estado"] = "necesita_aclaraciones"
         if pending:
             proposal["estado"] = "necesita_aclaraciones"
+        sources = continuity.CONTROLLER_SOURCES if controller_sources is None else controller_sources
         provenance.update(continuacion=meta, controlador={
             "commit": "1" * 40, "fuentes_sha256": {
-                name: digest(("fuente ficticia: " + name).encode()) for name in continuity.CONTROLLER_SOURCES}})
+                name: digest(("fuente ficticia: " + name).encode()) for name in sources}})
     if legacy:
         prompt = materials["instrucciones.md"] + b"\nLee solicitud.txt y contexto.json. Devuelve solo el JSON del esquema.\n"
     else:
@@ -240,6 +241,32 @@ class PreparationTests(unittest.TestCase):
                 before = snapshot(source)
                 self.assertEqual(self.call(source, self.tmp / f"salida-{index}")[0], 0)
                 self.assertEqual(snapshot(source), before)
+
+    def test_fuentes_historicas_en_cadena_actual_y_rechazo_de_mezcla(self):
+        legacy = ("plan_project.py", "project_plan.py", "project_plan_continuation.py",
+                  "project_task_config.py", "case_evidence.py", "repair_project.py", "review_case.py",
+                  "repair_case.py", "process_environment.py", "prompts/planner_project.md")
+        previous = ("plan_project.py", "project_planning/__init__.py", "project_planning/plan.py",
+                    "project_planning/continuation.py", "project_planning/task_config.py", *legacy[4:])
+        plan = concrete()
+        plan["preguntas_pendientes"] = ["¿Confirmar dominio?", "¿Confirmar alcance?", "¿Confirmar formato?"]
+        original = synthetic_record(self.tmp / "original-anterior", plan)
+        prior = synthetic_record(self.tmp / "continuacion-anterior", parent=original, version=2,
+                                 answers={"r0:p1": "Dominio confirmado."}, controller_sources=legacy)
+        packaged = synthetic_record(self.tmp / "continuacion-en-paquete", parent=prior, version=3,
+                                    answers={"r0:p2": "Alcance confirmado."}, controller_sources=previous)
+        current = synthetic_record(self.tmp / "continuacion-actual", parent=packaged, version=3,
+                                   answers={"r0:p3": "Formato confirmado."})
+        before = snapshot(prior)
+        before_packaged = snapshot(packaged)
+        self.assertEqual(self.call(current, self.tmp / "salida-cadena")[0], 0)
+        self.assertEqual(snapshot(prior), before)
+        self.assertEqual(snapshot(packaged), before_packaged)
+
+        mixed = ("project_planning/plan.py" if name == "project_plan.py" else name for name in legacy)
+        with self.assertRaisesRegex(ValueError, "Claves inválidas: fuentes del controlador"):
+            synthetic_record(self.tmp / "procedencia-mixta", parent=original, version=2,
+                             answers={"r0:p1": "Dominio confirmado."}, controller_sources=mixed)
 
     def test_v2_borrador_con_supuesto_heredado_no_reclasifica_origen(self):
         plan = concrete()
@@ -524,7 +551,7 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse((moved / "salida").exists())
 
     def test_proteccion_de_infraestructura_y_reservas_coincide_con_motor(self):
-        import project_flow
+        from code_review_orchestrator.projects import flow as project_flow
         self.assertEqual(prepare.RESERVED_MATERIALS, set(project_flow.SUPPORT) | {"project_test_inventory.py"})
         self.assertIn("prepare_project.py", task_config.PROTECTED)
         plan = concrete()

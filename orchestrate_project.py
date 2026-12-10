@@ -13,7 +13,7 @@ from uuid import uuid4
 from case_evidence import digest, parse_json, read_regular, require
 from repair_case import timestamp, write_json
 from repair_project import PROJECT, StopProject, cli_progress, develop, required, tree_state
-from project_flow import (TASKS, delivery_diff, file_identity, preparation_authorized, task_config,
+from code_review_orchestrator.projects.flow import (TASKS, delivery_diff, file_identity, preparation_authorized, task_config,
                           evaluate_flow, freeze_flow, validate_delivery, validate_inventory)
 from review_project import run_delivery_review, validate_verdict
 
@@ -60,7 +60,7 @@ def feedback_from(delivery, record, review=None, *, task=None):
 def run_orchestration(task=None, root=PROJECT, max_attempts=2, *, progress=None, task_config_path=None):
     root = Path(root).resolve()
     if task_config_path is not None:
-        from project_task_config import load_task
+        from code_review_orchestrator.planning.task_config import load_task
         require(task is None, "No combinar tarea posicional con --task-config")
         selection = load_task(root, task_config_path)
         config = task_config(selection)
@@ -72,7 +72,7 @@ def run_orchestration(task=None, root=PROJECT, max_attempts=2, *, progress=None,
     generic = config.get("configurable", False)
     multiple = config.get("multiples", False)
     if multiple:
-        import project_delivery as bundle
+        from code_review_orchestrator.projects import delivery as bundle
     editable, limits = config.get("editable"), config["limites"]
     started = time.monotonic()
     result = {"tipo": config["tipo"], "tarea": task, "registro": None, "inicio_utc": timestamp(),

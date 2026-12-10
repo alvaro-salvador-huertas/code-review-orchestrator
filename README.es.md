@@ -47,6 +47,22 @@ python3 -B inspect_run.py --run examples/inspect_run/aprobada
 | Localizar y comparar informes ya guardados | [Inventario, selección y reapertura](docs/comparar-revisiones.md#guardar-una-pareja-del-inventario-y-repetir-la-comparación) | Descubrir y elegir solo requiere Python. Para comprobar cobertura entre commits distintos pueden hacer falta sus objetos Git locales. |
 | Resolver una duda, seguir un hallazgo o preparar el texto de una PR | [Decisiones para una pareja](docs/comparar-revisiones.md#resolver-parejas-indeterminadas) e [historial por pasos](docs/comparar-revisiones.md#seguir-un-historial-de-tres-o-más-revisiones) | Informes en el orden elegido. El comparador escribe Markdown en stdout para que lo revises y compartas. |
 
+## CLI unificada
+
+En un clon que incluya la CLI unificada, ejecuta `python3 -m code_review_orchestrator --help` desde la raíz. No requiere instalación. Usa los mismos argumentos con el nuevo subcomando o añade `--help` para consultar sus opciones.
+
+| Script histórico | A continuación de `python3 -m code_review_orchestrator` |
+| --- | --- |
+| `find_review_runs.py` | `inventory` |
+| `select_review_runs.py` | `select` |
+| `compare_review_runs.py` | `compare` |
+| `compare_review_history.py` | `history` |
+| `plan_project.py` | `plan` |
+| `prepare_project.py` | `prepare` |
+| `plan_pr_review.py` | `plan-pr-review` |
+
+Usa la CLI unificada en las nuevas invocaciones. Los ejemplos de v1.7.0 que siguen usan los scripts históricos de ese tag.
+
 ## Guarda tu propia pareja
 
 Este ejemplo utiliza las herramientas incluidas en v1.7.0. En Bash conserva los datos de la demo, consulta la colección y crea un plan nuevo. Ejecútalo desde la raíz del clon en la misma terminal.

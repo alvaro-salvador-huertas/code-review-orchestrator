@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from case_evidence import digest
 import orchestrate_project as controller
-import project_flow
+from code_review_orchestrator.projects import flow as project_flow
 import repair_project
 import review_case
 import review_project
@@ -60,7 +60,7 @@ class ExportCsvFlowTests(unittest.TestCase):
         self.git("add", "inventory_parent.py", "tests/test_inherited.py")
         self.commit_base()
         self.config = project_flow.task_config("export-csv")
-        for name in (*project_flow.SUPPORT, "orchestrate_project.py", "project_flow.py", "project_flow_runner.py",
+        for name in (*project_flow.SUPPORT, *project_flow.FLOW_SOURCES, "orchestrate_project.py", "project_flow_runner.py",
                      "project_test_inventory.py", "review_case.py", "review_project.py",
                      self.config["desarrollo"], self.config["revision"]):
             self.write(name, (ROOT / name).read_text())
@@ -73,7 +73,8 @@ class ExportCsvFlowTests(unittest.TestCase):
     def select_base(self):
         self.write(self.config["contrato"], f"# Contrato de marcador simulado, no CSV real\nBase: `{self.base}`\n")
         # Solo la copia del controlador del fixture admite su commit sintético.
-        self.write("project_flow.py", (ROOT / "project_flow.py").read_text().replace(project_flow.CSV_BASE, self.base))
+        flow = Path(project_flow.__file__).relative_to(ROOT)
+        self.write(flow, (ROOT / flow).read_text().replace(project_flow.CSV_BASE, self.base))
 
     def configure(self, **options):
         self.settings.write_text(json.dumps(options))

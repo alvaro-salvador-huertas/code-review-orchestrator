@@ -15,7 +15,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from evals.compare_review_runs.evaluate import evaluate
-from saved_reviews import comparison
+from code_review_orchestrator.saved_reviews import comparison
 from evals.compare_review_runs.fixtures import git_fixture, materials_for, write_review
 
 

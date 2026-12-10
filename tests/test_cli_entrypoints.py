@@ -6,10 +6,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRY_POINTS = {
-    "find_review_runs": ("inventory", ("search",)),
-    "select_review_runs": ("selection", ("choose",)),
-    "compare_review_runs": ("comparison", ("compare", "read_review", "LocalGit")),
-    "compare_review_history": ("history", ("history",)),
+    "find_review_runs": ("inventory", "saved_reviews.inventory", ("search",)),
+    "select_review_runs": ("select", "saved_reviews.selection", ("choose",)),
+    "compare_review_runs": ("compare", "saved_reviews.comparison", ("compare", "read_review", "LocalGit")),
+    "compare_review_history": ("history", "saved_reviews.history", ("history",)),
+    "plan_project": ("plan", "planning.plan_project", ("run_plan", "request_text")),
+    "prepare_project": ("prepare", "planning.prepare_project", ("export_preparation",)),
+    "plan_pr_review": ("plan-pr-review", "planning.plan_pr_review", ("inspect_proposal", "propose")),
 }
 
 RUN_AFTER_IMPORT = """
@@ -58,7 +61,7 @@ for symbol in symbols:
 """
 
 
-class SavedReviewEntryPoints(unittest.TestCase):
+class CommandEntryPoints(unittest.TestCase):
     def python(self, *args):
         return subprocess.run([sys.executable, "-B", "-W", "default", *args], cwd=ROOT,
                               capture_output=True, text=True, timeout=15)
@@ -84,9 +87,25 @@ class SavedReviewEntryPoints(unittest.TestCase):
                                       self.python("-c", LOAD_FROM_PATH, path, "--help"))
 
     def test_historical_exports_share_the_implementation_in_both_import_orders(self):
-        for legacy, (name, symbols) in ENTRY_POINTS.items():
+        for legacy, (_, module, symbols) in ENTRY_POINTS.items():
             for order in ("legacy", "package"):
                 with self.subTest(script=legacy, first=order):
                     result = self.python("-c", CHECK_IMPORT_ORDER, legacy,
-                                         f"saved_reviews.{name}", order, "main", *symbols)
+                                         f"code_review_orchestrator.{module}", order, "main", *symbols)
                     self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_package_help_lists_commands_and_dispatches_subcommand_help(self):
+        prefix = ("-m", "code_review_orchestrator")
+        overview = self.python(*prefix, "--help")
+        self.assertEqual(overview.returncode, 0, overview.stderr)
+        self.assertIn("COMMAND --help", overview.stdout)
+        for name, (command, _, _) in ENTRY_POINTS.items():
+            with self.subTest(command=command):
+                help_text = self.python(*prefix, command, "--help")
+                self.assertEqual(help_text.returncode, 0, help_text.stderr)
+                self.assertIn(f"python3 -m code_review_orchestrator {command}", help_text.stdout)
+                expected = self.python(f"{name}.py", "--help")
+                self.assertEqual(expected.returncode, 0, expected.stderr)
+                self.assertEqual(" ".join(expected.stdout.split()).replace(
+                    f"{name}.py", f"python3 -m code_review_orchestrator {command}"),
+                    " ".join(help_text.stdout.split()))

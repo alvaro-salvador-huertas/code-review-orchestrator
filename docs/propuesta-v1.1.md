@@ -14,7 +14,7 @@ Solo estas dos opciones obligatorias y ayuda; sin selección de modelo, ejecuci�
 respuestas nuevas, sustitución de base ni sobrescritura.
 
 Reutilizar `load_parent()` de
-[project_plan_continuation.py](../project_plan_continuation.py), sin implementar
+[code_review_orchestrator/planning/continuation.py](../code_review_orchestrator/planning/continuation.py), sin implementar
 otro lector ni aceptar `propuesta.md` o `propuesta.json` sueltos. Lee resultado,
 manifiestos, materiales, respuesta original, propuesta JSON/Markdown y ancestros;
 contrasta integridad y continuidad. Admite envoltorios v1/v2/v3, con respuesta del
@@ -139,7 +139,7 @@ instalar dependencias o incorporar código. Se reutiliza el lector, no
 
 ## El límite de la aceptación inicialmente fallida
 
-[preparation_authorized()](../project_flow.py) exige regresión superada y
+[preparation_authorized()](../code_review_orchestrator/projects/flow.py) exige regresión superada y
 aceptación con `fallos_asercion`; para tareas configurables, métodos y aserciones
 fallidas positivos y cero errores. La acreditación completa incluye identidades,
 informes, códigos y cierres textuales. Una aceptación ya superada, un error de

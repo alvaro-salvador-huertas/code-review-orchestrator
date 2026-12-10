@@ -78,7 +78,7 @@ def run_process(command, workspace, log_dir, timeout, prompt=None,
         return run_bounded(command, workspace, log_dir, timeout, limits=output_limits,
                            monitor_command=monitor_command, env_policy=env_policy)
     if timeout_diagnostics:
-        from timeout_diagnostics import boottime_seconds, jsonl_tail_summary
+        from code_review_orchestrator.diff_review.timeout_diagnostics import boottime_seconds, jsonl_tail_summary
     log_dir.mkdir(exist_ok=True)
     started = time.monotonic()
     boot_started = boottime_seconds() if timeout_diagnostics else None

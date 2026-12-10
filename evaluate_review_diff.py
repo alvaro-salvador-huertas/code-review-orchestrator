@@ -14,17 +14,20 @@ from evaluate_reviewer import (
 )
 from process_environment import process_environment
 import review_diff
-import reviewer_configuration as reviewer_config
+from code_review_orchestrator.diff_review import reviewer_configuration as reviewer_config
 from review_case import REASONING_EFFORTS, validate_codex_provider
 
 
 PROJECT = Path(__file__).resolve().parent
 CORPUS = "evals/review_diff/casos.json"
 FIXTURES = "evals/review_diff/informes_sinteticos.json"
-LEGACY_SOURCES = tuple(dict.fromkeys((*RUNTIME_FILES, "review_diff.py", "evaluate_review_diff.py",
-                                     "timeout_diagnostics.py", CORPUS, FIXTURES,
-                                     "docs/evaluacion-review-diff.md")))
-SOURCES = (*LEGACY_SOURCES, "reviewer_configuration.py")
+BASE_SOURCES = (*RUNTIME_FILES, "review_diff.py", "evaluate_review_diff.py", CORPUS, FIXTURES,
+                "docs/evaluacion-review-diff.md")
+LEGACY_SOURCES = (*BASE_SOURCES, "timeout_diagnostics.py")
+SOURCES = (*BASE_SOURCES, "reviewer_configuration.py", "code_review_orchestrator/__init__.py",
+           "code_review_orchestrator/diff_review/__init__.py",
+           "code_review_orchestrator/diff_review/timeout_diagnostics.py",
+           "code_review_orchestrator/diff_review/reviewer_configuration.py")
 IDS = [f"caso_{i:02d}" for i in range(1, 9)]
 ORIGIN = "evaluacion_diff_python_v1"
 

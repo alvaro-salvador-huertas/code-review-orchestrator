@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import orchestrate_project
-import project_flow
+from code_review_orchestrator.projects import flow as project_flow
 import python_evaluator as sandbox
 from process_environment import process_environment
 from repair_case import run_process, write_json

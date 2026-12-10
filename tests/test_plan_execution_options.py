@@ -6,8 +6,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-import plan_project as planner
-import project_plan_continuation as continuity
+from code_review_orchestrator.planning import plan_project as planner
+from code_review_orchestrator.planning import continuation as continuity
 import review_case
 from repair_project import tree_state
 import test_plan_project as initial

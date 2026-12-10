@@ -8,10 +8,10 @@ import re
 import stat
 
 from case_evidence import digest, parse_json, require
-from project_plan import (MAX_REQUEST, PYTHON_FILE, plan_state, render_proposal,
-                          response_schema, validate_response, validate_reference_metadata,
-                          validate_reference_material)
-from project_task_config import fields, relative_path
+from .plan import (MAX_REQUEST, PYTHON_FILE, plan_state, render_proposal,
+                   response_schema, validate_response, validate_reference_metadata,
+                   validate_reference_material)
+from .task_config import fields, relative_path
 
 
 MAX_DEPTH = 8  # original + ocho revisiones; se comprueba antes de recorrer padres
@@ -22,10 +22,20 @@ MAX_MESSAGE = 4 * 1024 * 1024
 MAX_ARTIFACTS = 64
 MAX_ANSWER_TEXT = 8000
 MATERIALS = ("solicitud.txt", "contexto.json", "respuesta.schema.json", "instrucciones.md")
-CONTROLLER_SOURCES = ("plan_project.py", "project_plan.py", "project_plan_continuation.py",
-                      "project_task_config.py", "case_evidence.py", "repair_project.py",
-                      "review_case.py", "repair_case.py", "process_environment.py",
-                      "prompts/planner_project.md")
+_PREVIOUS_PLANNING_SOURCES = ("project_planning/__init__.py", "project_planning/plan.py",
+                              "project_planning/continuation.py", "project_planning/task_config.py")
+PLANNING_DIRECTORY = "code_review_orchestrator/planning"
+PLANNING_SOURCES = ("code_review_orchestrator/__init__.py", *(
+    f"{PLANNING_DIRECTORY}/{name}" for name in ("__init__.py", "plan.py", "continuation.py", "task_config.py")))
+_CONTROLLER_SUPPORT = ("case_evidence.py", "repair_project.py", "review_case.py", "repair_case.py",
+                       "process_environment.py", "prompts/planner_project.md")
+CONTROLLER_SOURCES = (f"{PLANNING_DIRECTORY}/plan_project.py", *PLANNING_SOURCES, *_CONTROLLER_SUPPORT)
+_CONTROLLER_SOURCE_LAYOUTS = (
+    set(CONTROLLER_SOURCES),
+    {"plan_project.py", *_PREVIOUS_PLANNING_SOURCES, *_CONTROLLER_SUPPORT},
+    {"plan_project.py", "project_plan.py", "project_plan_continuation.py",
+     "project_task_config.py", *_CONTROLLER_SUPPORT},
+)
 
 
 def encoded(value):
@@ -324,9 +334,11 @@ def load_parent(path):
             fields(controller, ("commit", "fuentes_sha256"), "controlador")
             require(type(controller["commit"]) is str and re.fullmatch(r"[0-9a-f]{40}", controller["commit"])
                     and result.get("commit_controlador") == controller["commit"], "Commit del controlador incoherente")
-            fields(controller["fuentes_sha256"], CONTROLLER_SOURCES, "fuentes del controlador")
-            require(all(type(sha) is str and re.fullmatch(r"[0-9a-f]{64}", sha)
-                        for sha in controller["fuentes_sha256"].values()), "Identidad del controlador inválida")
+            sources = controller["fuentes_sha256"]
+            require(type(sources) is dict and sources.keys() in _CONTROLLER_SOURCE_LAYOUTS,
+                    "Claves inválidas: fuentes del controlador")
+            require(all(type(sha) is str and re.fullmatch(r"[0-9a-f]{64}", sha) for sha in sources.values()),
+                    "Identidad del controlador inválida")
             require(all(materials[n] == parent.materials[n] for n in ("solicitud.txt", "contexto.json")),
                     "Solicitud o contexto original alterados")
             require(materials.get("referencias.json") == parent.materials.get("referencias.json"),
