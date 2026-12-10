@@ -4,7 +4,7 @@ import json
 import re
 
 from case_evidence import digest, parse_json, require
-from project_task_config import PROTECTED, fields, git, relative_path
+from .task_config import PROTECTED, fields, git, relative_path
 
 
 MAX_REQUEST = 16000

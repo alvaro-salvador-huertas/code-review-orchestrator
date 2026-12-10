@@ -12,7 +12,8 @@ from process_environment import process_environment
 
 TYPE = "orquestacion_configurable_v1"
 MULTIPLE = "orquestacion_configurable_v2"
-# Infraestructura que la selección de confianza nunca puede hacer editable.
+# La selección solo admite editables en la raíz. Los nombres históricos de la
+# infraestructura de planificación siguen reservados para leer planes anteriores.
 PROTECTED = {"orchestrate_project.py", "project_flow.py", "project_flow_runner.py", "python_evaluator.py", "bounded_output.py",
              "project_task_config.py", "project_delivery.py", "project_test_inventory.py",
              "repair_project.py", "review_project.py", "review_case.py", "repair_case.py",

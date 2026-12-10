@@ -60,7 +60,7 @@ def feedback_from(delivery, record, review=None, *, task=None):
 def run_orchestration(task=None, root=PROJECT, max_attempts=2, *, progress=None, task_config_path=None):
     root = Path(root).resolve()
     if task_config_path is not None:
-        from project_task_config import load_task
+        from project_planning.task_config import load_task
         require(task is None, "No combinar tarea posicional con --task-config")
         selection = load_task(root, task_config_path)
         config = task_config(selection)

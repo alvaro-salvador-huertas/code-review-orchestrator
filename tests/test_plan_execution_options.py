@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import plan_project as planner
-import project_plan_continuation as continuity
+from project_planning import continuation as continuity
 import review_case
 from repair_project import tree_state
 import test_plan_project as initial

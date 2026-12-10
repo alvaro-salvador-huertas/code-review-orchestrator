@@ -11,13 +11,13 @@ import time
 from uuid import uuid4
 
 from case_evidence import digest, read_regular, require
-from project_plan import (MAX_REQUEST, base_context, plan_state, render_proposal,
-                          response_schema, validate_response, read_references, reference_path,
-                          reference_paths, validate_reference_material, REFERENCE_FIELDS)
-from project_plan_continuation import (CONTROLLER_SOURCES, MAX_ANSWERS, MAX_MESSAGE, continuation_data,
-                                      assumptions, encoded, export_template, load_parent, model_data,
-                                      questions, regular_bytes)
-from project_task_config import git
+from project_planning.continuation import (CONTROLLER_SOURCES, MAX_ANSWERS, MAX_MESSAGE, continuation_data,
+                                           assumptions, encoded, export_template, load_parent, model_data,
+                                           questions, regular_bytes)
+from project_planning.plan import (MAX_REQUEST, base_context, plan_state, render_proposal,
+                                   response_schema, validate_response, read_references, reference_path,
+                                   reference_paths, validate_reference_material, REFERENCE_FIELDS)
+from project_planning.task_config import git
 from repair_case import ProcessInterrupted, timestamp, write_json
 from repair_project import tree_state
 from review_case import invoke_reviewer as invoke_read_only

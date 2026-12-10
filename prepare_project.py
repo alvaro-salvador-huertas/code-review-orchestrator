@@ -9,13 +9,12 @@ import sys
 from urllib.parse import quote
 
 from case_evidence import digest, parse_json, require
-from project_plan_continuation import encoded, load_parent, regular_bytes
-from project_task_config import LIMITS, relative_path
+from project_planning.continuation import PLANNING_SOURCES, encoded, load_parent, regular_bytes
+from project_planning.task_config import LIMITS, relative_path
 
 
 PROJECT = Path(__file__).resolve().parent
-SOURCES = ("prepare_project.py", "project_plan_continuation.py", "project_plan.py",
-           "project_task_config.py", "case_evidence.py", "process_environment.py")
+SOURCES = ("prepare_project.py", *PLANNING_SOURCES, "case_evidence.py", "process_environment.py")
 AUTHORITIES = {"tasks", "evals", "prompts"}
 # Utilidades reservadas por la congelación de materiales del motor.
 RESERVED_MATERIALS = {"repair_case.py", "run_case.py", "case_config.py",

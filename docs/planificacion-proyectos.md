@@ -130,7 +130,7 @@ sin repetir la llamada ni modificar los registros originales.
 
 ## Esquema cerrado de propuesta v1
 
-El esquema se define en [project_plan.py](../project_plan.py), mediante
+El esquema se define en [project_planning/plan.py](../project_planning/plan.py), mediante
 `response_schema()`, y se guarda en cada registro. No es una configuración
 ejecutable v1/v2 del motor. La respuesta del modelo exige exactamente estas claves:
 
@@ -160,10 +160,10 @@ El controlador valida localmente incluso si Codex recibió el esquema.
 Las rutas deben cumplir `[A-Za-z_][A-Za-z0-9_]*\.py` en la raíz, sin directorios,
 enlaces, rutas absolutas ni infraestructura protegida. `crear` exige ausencia
 en la base Git; `modificar`, presencia como archivo regular. No se permiten
-borrados ni dependencias ajenas a la biblioteca estándar. Los nuevos módulos
-`plan_project.py` y `project_plan.py` se añaden a la protección de infraestructura
-de las configuraciones v2; la validación del plan los prohíbe también. No se
-cambian las reglas históricas de configuración v1 ni los presupuestos del motor.
+borrados ni dependencias ajenas a la biblioteca estándar. `plan_project.py` y los
+nombres históricos de la implementación siguen reservados para validar planes
+guardados y configuraciones v2. Los módulos de `project_planning/` quedan fuera
+del alcance editable, limitado a la raíz.
 
 Una propuesta `dentro_del_alcance` necesita requisitos, alcance, archivos y
 criterios. `pendiente_de_aclaracion` necesita preguntas y puede no definir todavía
@@ -513,7 +513,7 @@ frente a quien pudiera reescribir coherentemente toda la evidencia**.
 
 ### Límites y salidas
 
-Los límites de [project_plan_continuation.py](../project_plan_continuation.py)
+Los límites de [project_planning/continuation.py](../project_planning/continuation.py)
 son explícitos y no provocan truncamiento silencioso:
 
 | Recurso | Máximo |

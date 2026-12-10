@@ -7,7 +7,7 @@ import shlex
 
 from case_evidence import parse_json, require
 from .comparison import REPORT_STATES, REVISIONS, selected_pair, selection_digest, valid_path
-from project_plan_continuation import regular_bytes
+from project_planning.continuation import regular_bytes
 from review_diff import MAX_FINDINGS, OID, json_bytes, save_preview
 
 

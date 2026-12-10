@@ -19,7 +19,7 @@ import tokenize
 import unicodedata
 
 from case_evidence import digest, parse_json, require
-from project_plan_continuation import regular_bytes, utf8
+from project_planning.continuation import regular_bytes, utf8
 import review_diff
 
 

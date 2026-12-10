@@ -11,7 +11,17 @@ Run the entry points below with `python3` from the checkout. Use `--help` for th
 | [`compare_review_runs.py`](compare_review_runs.py) | [`saved_reviews/comparison.py`](saved_reviews/comparison.py) reads reports, checks saved pairs and compares findings. |
 | [`compare_review_history.py`](compare_review_history.py) | [`saved_reviews/history.py`](saved_reviews/history.py) groups findings across consecutive reviews. |
 
-The root scripts forward the CLI and existing Python imports to the same implementation. Code inside `saved_reviews` imports its sibling modules directly. The [demos](examples/compare_review_runs/demo.py) and CLI tests invoke the root scripts, while the [evaluations](evals/compare_review_runs) use the package. `review_diff.py`, `case_evidence.py` and `project_plan_continuation.py` are shared with other workflows, so they still live at the root.
+The root scripts forward the CLI and existing Python imports to the same implementation. Code inside `saved_reviews` imports its sibling modules directly. The [demos](examples/compare_review_runs/demo.py) and CLI tests invoke the root scripts, while the [evaluations](evals/compare_review_runs) use the package. The saved-review reader shares bounded file reads with the planning continuation module.
+
+## Planning and preparation
+
+Run [`plan_project.py`](plan_project.py), [`prepare_project.py`](prepare_project.py) and [`plan_pr_review.py`](plan_pr_review.py) as scripts from the checkout. Their internal modules are grouped in `project_planning/`.
+
+| Module | Responsibility |
+| --- | --- |
+| [`plan.py`](project_planning/plan.py) | Schema, Git context, reference validation and proposal rendering. |
+| [`continuation.py`](project_planning/continuation.py) | Bounded reads, archived plans and their provenance, and continuation templates. |
+| [`task_config.py`](project_planning/task_config.py) | Trusted task configuration and Git helpers. The project flow copies this module and the package initializer into its frozen controller tree. |
 
 ## Other root modules
 
@@ -19,7 +29,6 @@ These groups can be reviewed independently in future PRs. Preserve documented co
 
 | Responsibility | Documented commands | Supporting modules and subprocess scripts |
 | --- | --- | --- |
-| Planning and preparation | `plan_project.py`, `prepare_project.py`, `plan_pr_review.py` | `project_plan.py`, `project_plan_continuation.py`, `project_task_config.py` |
 | Case and project lifecycle | `run_case.py`, `orchestrate_case.py`, `orchestrate_project.py`, `review_case.py`, `review_project.py`, `repair_case.py`, `repair_project.py` | `case_config.py`, `case_evidence.py`, `project_flow.py`, `project_delivery.py` |
 | Run inspection and export | `inspect_run.py`, `inspect_project.py`, `export_runs.py` | |
 | Diff review and its evaluation | `review_diff.py`, `evaluate_review_diff.py`, `evaluate_reviewer.py` | `reviewer_configuration.py`, `timeout_diagnostics.py` |

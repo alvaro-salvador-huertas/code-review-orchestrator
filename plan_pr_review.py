@@ -9,8 +9,8 @@ import tempfile
 
 from case_evidence import parse_json, require, snapshot_tree
 from plan_project import PLANNING_SECONDS, request_text
-from project_plan import MAX_REQUEST
-from project_plan_continuation import MAX_MESSAGE, regular_bytes, utf8
+from project_planning.plan import MAX_REQUEST
+from project_planning.continuation import MAX_MESSAGE, regular_bytes, utf8
 from review_case import invoke_reviewer as invoke_read_only
 import review_diff as diff
 

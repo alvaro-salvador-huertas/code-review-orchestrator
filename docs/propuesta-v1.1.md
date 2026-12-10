@@ -14,7 +14,7 @@ Solo estas dos opciones obligatorias y ayuda; sin selección de modelo, ejecuci�
 respuestas nuevas, sustitución de base ni sobrescritura.
 
 Reutilizar `load_parent()` de
-[project_plan_continuation.py](../project_plan_continuation.py), sin implementar
+[project_planning/continuation.py](../project_planning/continuation.py), sin implementar
 otro lector ni aceptar `propuesta.md` o `propuesta.json` sueltos. Lee resultado,
 manifiestos, materiales, respuesta original, propuesta JSON/Markdown y ancestros;
 contrasta integridad y continuidad. Admite envoltorios v1/v2/v3, con respuesta del
