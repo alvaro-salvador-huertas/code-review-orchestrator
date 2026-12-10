@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from evals.tareas_reales.inspect_json.comprobar_hallazgos import copy_inspector
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples/inspect_run"
@@ -106,8 +108,8 @@ class TestInspectDemo(unittest.TestCase):
             cwd = Path(temporary)
             root = cwd / "clon con espacios"
             shutil.copytree(EXAMPLES, root / "examples/inspect_run")
-            for name in ("inspect_run.py", "case_evidence.py"):
-                shutil.copyfile(ROOT / name, root / name)
+            sources = copy_inspector(ROOT, root)
+            self.assertIn("code_review_orchestrator/inspection/run.py", sources)
             before = snapshot(root)
             for scenario, state, run_code, query_code in (
                 ("aprobada", "aprobada", 0, 0),
