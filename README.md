@@ -4,22 +4,22 @@
 
 Code Review Orchestrator helps maintainers decide whether to accept a code change proposed by an agent. It runs independent tests for scoped Python tasks, supports static code review against explicit criteria, and preserves the evidence behind each decision. If you already have saved reviews, you can compare their findings offline and save the exact pair for later. A person chooses the scope and decides whether to merge.
 
-The latest stable release is [v1.6.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.6.0). The saved-review workflow is available on `main` and proposed for [v1.7.0](docs/release-notes-v1.7.0.md).
+The latest stable release is [v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0). See the [published release notes](docs/release-notes-v1.7.0.md).
 
 <a id="inicio-rápido-sin-credenciales"></a>
 
 ## Quick start
 
-To get `main`, clone the public repository. This step uses the network.
+Clone the public repository at the v1.7.0 tag. This step uses the network.
 
 ```bash
-git clone https://github.com/alvaro-salvador-huertas/code-review-orchestrator.git
+git clone --branch v1.7.0 https://github.com/alvaro-salvador-huertas/code-review-orchestrator.git
 cd code-review-orchestrator
 ```
 
 From the repository root, run the [selection demo](examples/compare_review_runs/demo.py) with Python 3.12 and Git. It creates a temporary Git repository and two synthetic reviews. The demo runs offline without credentials, model calls or Podman.
 
-> **Version note:** This demo requires the current `main` branch and is planned for v1.7.0. It is not available in v1.6.0.
+> **Version note:** This demo is available starting with [v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0).
 
 ```bash
 python3 -B examples/compare_review_runs/demo.py --seleccion
@@ -51,7 +51,7 @@ The later review reports that the subtotal always starts at zero on line 1 of th
 
 ## Save and reopen a pair
 
-This example also uses the saved-review tools on `main`. Run it in one Bash shell from the repository root. It keeps the demo files so you can repeat each step yourself.
+This example uses the saved-review tools included in v1.7.0. Run it in one Bash shell from the repository root. It keeps the demo files so you can repeat each step yourself.
 
 ```bash
 work=$(mktemp -d)
@@ -105,4 +105,4 @@ The demo uses synthetic data. For the code integrated in PR #71, the ordinary te
 
 ## Documentation and releases
 
-Start with the [proposed v1.7.0 notes](docs/release-notes-v1.7.0.md) for the comparison rules and examples. The [detailed comparison guide (Spanish)](docs/comparar-revisiones.md) covers archived formats, matching rules and manual decisions. Earlier notes are available in Spanish for [v1.6.0](docs/notas-v1.6.0.md), [v1.5.0](docs/notas-v1.5.0.md), [v1.4.0](docs/notas-v1.4.0.md), [v1.3.0](docs/notas-v1.3.0.md) and [v1.2.0](docs/notas-v1.2.0.md). [Published releases](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases)
+Start with the [v1.7.0 release notes](docs/release-notes-v1.7.0.md) for the comparison rules and examples. The [detailed comparison guide (Spanish)](docs/comparar-revisiones.md) covers archived formats, matching rules and manual decisions. Earlier notes are available in Spanish for [v1.6.0](docs/notas-v1.6.0.md), [v1.5.0](docs/notas-v1.5.0.md), [v1.4.0](docs/notas-v1.4.0.md), [v1.3.0](docs/notas-v1.3.0.md) and [v1.2.0](docs/notas-v1.2.0.md). [Published releases](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases)
