@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import orchestrate_project as controller
-import project_flow
+from code_review_orchestrator.projects import flow as project_flow
 from code_review_orchestrator.planning import task_config as project_task_config
 import repair_project
 import review_case
@@ -20,10 +20,8 @@ from process_environment import process_environment
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TASK_CONFIG_SOURCES = ("code_review_orchestrator/__init__.py", "code_review_orchestrator/planning/__init__.py",
-                       "code_review_orchestrator/planning/task_config.py")
-ENGINE = ("orchestrate_project.py", "project_flow.py", "repair_project.py", "review_project.py",
-          *TASK_CONFIG_SOURCES, "project_flow_runner.py", "project_test_inventory.py", "review_case.py",
+ENGINE = ("orchestrate_project.py", *project_flow.FLOW_SOURCES, "repair_project.py", "review_project.py",
+          *project_flow.TASK_CONFIG_SOURCES, "project_flow_runner.py", "project_test_inventory.py", "review_case.py",
           "inspect_project.py", "export_runs.py", *project_flow.SUPPORT)
 ACCEPTANCE = '''import argparse
 from pathlib import Path
@@ -194,7 +192,7 @@ sys.exit(setting.get('exit_code', 0))
                 self.assertEqual(result["invocaciones"], {"desarrollador": 1, "revisor": 1, "total": 2})
                 frozen = Path(result["registro"])/"referencia"
                 self.assertEqual(json.loads((frozen/"tarea.json").read_text()), config)
-                for source in TASK_CONFIG_SOURCES:
+                for source in (*project_flow.FLOW_SOURCES, *project_flow.TASK_CONFIG_SOURCES):
                     self.assertEqual((frozen / source).read_bytes(), (ROOT / source).read_bytes())
                 self.assertEqual(result["procedencia"]["pruebas_esperadas"]["regresion"],
                     ["test_base.Base.test_reference", "test_child.Child.test_inherited", "test_child.Child.test_own"])

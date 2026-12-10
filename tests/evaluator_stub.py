@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 from unittest.mock import patch
 
-import project_flow
+from code_review_orchestrator.projects import flow as project_flow
 
 
 STUB = r'''

@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-import project_flow
+from code_review_orchestrator.projects import flow as project_flow
 import python_evaluator as sandbox
 from repair_case import run_process
 from repair_project import StopProject
@@ -252,7 +252,7 @@ except OSError:
             (project/'tests/test_ok.py').write_text('import unittest\nimport candidate\n'
                 'class Good(unittest.TestCase):\n    def test_ok(self): self.assertEqual(candidate.value(), 42)\n')
             (frozen/'project_flow_runner.py').write_bytes(
-                Path(project_flow.__file__).with_name('project_flow_runner.py').read_bytes())
+                (project_flow.PROJECT / 'project_flow_runner.py').read_bytes())
             command = project_flow.evaluation_command(frozen, project, log, 'regresion')
             result = sandbox.run_isolated(command, project, log, 15,
                 materials=(frozen/'project_flow_runner.py', frozen/'autoridades'),

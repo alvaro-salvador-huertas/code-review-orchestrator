@@ -45,14 +45,16 @@ class EvaluateReviewDiffTests(unittest.TestCase):
         with patch("review_diff.invoke_reviewer", side_effect=AssertionError("No modelo")):
             evaluation.prepare(self.experiment, root=self.root)
         manifest, cases = evaluation.validate_preparation(self.experiment)
-        self.assertIn("fuentes/timeout_diagnostics.py", manifest["sha256"])
+        self.assertIn("fuentes/code_review_orchestrator/diff_review/timeout_diagnostics.py", manifest["sha256"])
+        self.assertIn("fuentes/reviewer_configuration.py", manifest["sha256"])
         another = evaluation.build_repository(self.parent / "other.git", cases)
         self.assertEqual([c["id"] for c in cases], evaluation.IDS)
         self.assertEqual(sum(bool(c["expectativa"]["defectos"]) for c in cases), 4)
         for case in cases:
             with self.subTest(case=case["id"]):
                 self.assertEqual(another[case["id"]], case["commits"])
-                cmd = [sys.executable, "-B", str(self.root / "review_diff.py"), "--repo",
+                cmd = [sys.executable, "-B", "-E", "-s",
+                       str(self.experiment / "preparacion/fuentes/review_diff.py"), "--repo",
                        str(self.experiment / "preparacion/repo.git"), "--base", case["commits"]["base"],
                        "--candidate", case["commits"]["candidato"], "--file", "module.py"]
                 for criterion in case["criterios"]:

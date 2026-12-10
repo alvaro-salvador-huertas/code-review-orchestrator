@@ -307,10 +307,10 @@ sección siguiente y conserva la vía histórica.
 | --- | --- |
 | [repair_project.py](../../../repair_project.py): `CONTRACT`, `ACCEPTANCE`, `EDITABLE`, `freeze`, `run_project`, `build_prompt`, `main` | Fija contrato 003, aceptación JSON e `inspect_run.py`; `freeze` exige `required(source / EDITABLE)`. La precondición busca literalmente `unrecognized arguments: --format json`; las rutas, prompts, procedencia y diff fijan inspect-json. El control de alcance indexa el modo previo del archivo. |
 | [orchestrate_project.py](../../../orchestrate_project.py): `main`, `run_orchestration` | CLI y validación interna solo admiten inspect-json. Exige el diagnóstico inicial anterior, lee `starting` como archivo existente, lo escribe en el primer workspace y compara modos anteriores. Las entregas, diffs, continuidad y feedback parten de esos bytes. |
-| [project_flow.py](../../../project_flow.py): `TYPE`, `SUITES`, `freeze_flow`, `evaluate_flow`, `validate_delivery` | Fija el tipo `orquestacion_inspect_json_v1`, los prompts y cuatro suites: aceptación, regresión, hallazgos y anidamiento de JSON. Incluso en la evaluación inicial calcula el hash con `required(workspace / EDITABLE)`. Valida contrato 003, originales existentes, diffs de inspect_run y entradas previas del inventario. |
+| [project_flow.py](../../../code_review_orchestrator/projects/flow.py): `TYPE`, `SUITES`, `freeze_flow`, `evaluate_flow`, `validate_delivery` | Fija el tipo `orquestacion_inspect_json_v1`, los prompts y cuatro suites: aceptación, regresión, hallazgos y anidamiento de JSON. Incluso en la evaluación inicial calcula el hash con `required(workspace / EDITABLE)`. Valida contrato 003, originales existentes, diffs de inspect_run y entradas previas del inventario. |
 | [project_flow_runner.py](../../../project_flow_runner.py): `--project`, `--report`, `--acceptance`, `--checks-output` | Ya puede ejecutar esta aceptación externa mediante `--acceptance`; conserva identidades y subtests. CSV no necesita `--checks-output` ni las suites auxiliares específicas de JSON. La selección de suites y sus límites se hace en `project_flow.py`. |
 | [review_project.py](../../../review_project.py): `validate_evidence`, `run_review`, `run_delivery_review`, `run_isolated_review` | La vía histórica exige el rechazo y la reevaluación originales de inspect-json: debe permanecer intacta. La revisión de entregas y la aislada dependen del tipo/procedencia inspect-json y de la validación de `project_flow`. `response_schema`, `validate_verdict`, `_run_review` y `review_dependencies` fijan `inspect_run.py` para archivo, líneas o selección. |
-| [project_flow.py](../../../project_flow.py): `delivery_review_evidence`, `delivery_review_materials` | Entrega al revisor contrato 003, candidato y original de inspect_run, `test_inspect_run.py`, evaluador JSON, diff y resumen de evidencia. Debe seleccionar materiales propios de CSV y representar la ausencia inicial sin fabricar un original. |
+| [project_flow.py](../../../code_review_orchestrator/projects/flow.py): `delivery_review_evidence`, `delivery_review_materials` | Entrega al revisor contrato 003, candidato y original de inspect_run, `test_inspect_run.py`, evaluador JSON, diff y resumen de evidencia. Debe seleccionar materiales propios de CSV y representar la ausencia inicial sin fabricar un original. |
 
 Adaptación mínima prevista en la preparación inicial:
 
@@ -351,7 +351,7 @@ siguiente conecta la nueva vía, sin crear el exportador ni reanudar el experime
 ## Integración CSV validada con simulaciones
 
 El controlador comparte el bucle de intentos entre las dos selecciones conocidas,
-sin plugins. [project_flow.py](../../../project_flow.py) concentra contrato,
+sin plugins. [project_flow.py](../../../code_review_orchestrator/projects/flow.py) concentra contrato,
 base, archivo editable, prompts, suites y límites de cada selección. Las
 interfaces, autoridades y presupuestos de `inspect-json` se conservan.
 

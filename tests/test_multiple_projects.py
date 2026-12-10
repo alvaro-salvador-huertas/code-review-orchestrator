@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 import test_configurable_projects as fixtures
 import orchestrate_project as controller
-import project_delivery as bundles
-import project_flow
+from code_review_orchestrator.projects import delivery as bundles
+from code_review_orchestrator.projects import flow as project_flow
 from code_review_orchestrator.planning import task_config as project_task_config
 import repair_project
 import review_project
@@ -51,7 +51,7 @@ class MultipleProjectTests(unittest.TestCase):
 
     def setUp(self):
         fixtures.ConfigurableProjectTests.setUp(self)
-        self.write('project_delivery.py', (fixtures.ROOT/'project_delivery.py').read_text())
+        self.write(project_flow.DELIVERY_SOURCE, (fixtures.ROOT / project_flow.DELIVERY_SOURCE).read_text())
         self.write('reglas.py', ORIGINAL)
         (self.root/'reglas.py').chmod(0o755)
         self.write('util.py', 'def cero(): return 0\ndef siete(): return 7\n')

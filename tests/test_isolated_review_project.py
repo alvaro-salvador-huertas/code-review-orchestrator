@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-import project_flow
+from code_review_orchestrator.projects import flow as project_flow
 import repair_project
 import review_case
 import review_project as controller

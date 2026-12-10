@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import orchestrate_project as controller
-import project_flow
+from code_review_orchestrator.projects import flow as project_flow
 import repair_project
 import review_case
 import review_project
@@ -60,7 +60,7 @@ class ProjectFlowTests(unittest.TestCase):
         self.write("tests/test_inspect_run.py", fixture.REGRESSION.replace("class Regression", "class Inspector"))
         self.git("add", "tests/test_inspect_run.py")
         self.commit_base()
-        for name in (*project_flow.SUPPORT, "orchestrate_project.py", "project_flow.py", "project_flow_runner.py",
+        for name in (*project_flow.SUPPORT, *project_flow.FLOW_SOURCES, "orchestrate_project.py", "project_flow_runner.py",
                      "review_case.py", "review_project.py", project_flow.DEVELOPER_PROMPT, project_flow.REVIEW_PROMPT):
             self.write(name, (ROOT / name).read_text())
         from evaluator_stub import install

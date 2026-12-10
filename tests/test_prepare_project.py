@@ -551,7 +551,7 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse((moved / "salida").exists())
 
     def test_proteccion_de_infraestructura_y_reservas_coincide_con_motor(self):
-        import project_flow
+        from code_review_orchestrator.projects import flow as project_flow
         self.assertEqual(prepare.RESERVED_MATERIALS, set(project_flow.SUPPORT) | {"project_test_inventory.py"})
         self.assertIn("prepare_project.py", task_config.PROTECTED)
         plan = concrete()

@@ -139,7 +139,7 @@ instalar dependencias o incorporar código. Se reutiliza el lector, no
 
 ## El límite de la aceptación inicialmente fallida
 
-[preparation_authorized()](../project_flow.py) exige regresión superada y
+[preparation_authorized()](../code_review_orchestrator/projects/flow.py) exige regresión superada y
 aceptación con `fallos_asercion`; para tareas configurables, métodos y aserciones
 fallidas positivos y cero errores. La acreditación completa incluye identidades,
 informes, códigos y cierres textuales. Una aceptación ya superada, un error de

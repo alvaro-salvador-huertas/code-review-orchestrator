@@ -430,7 +430,7 @@ def run_review(development_run, reevaluation_run, project_root=PROJECT, *, progr
 
 def run_delivery_review(delivery_run, project_root=PROJECT, *, progress=None, on_invoke=None, task="inspect-json"):
     """Revisar una entrega nueva completa; no acepta la procedencia histórica."""
-    from project_flow import task_config, delivery_review_evidence, delivery_review_materials
+    from code_review_orchestrator.projects.flow import task_config, delivery_review_evidence, delivery_review_materials
     config = task_config(task)
     frozen = Path(delivery_run).absolute().parent.parent.parent / "referencia"
     def reserve():
@@ -454,7 +454,7 @@ def run_delivery_review(delivery_run, project_root=PROJECT, *, progress=None, on
 
 def orchestration_review_evidence(orchestration_run, attempt, project_root=PROJECT):
     """Autorizar por lectura una entrega explícita de un flujo cerrado, sin reevaluar."""
-    from project_flow import TYPE, LIMITS, delivery_review_evidence
+    from code_review_orchestrator.projects.flow import TYPE, LIMITS, delivery_review_evidence
     require(type(attempt) is int and attempt in (1, 2), "Intento explícito inválido")
     origin = Evidence(orchestration_run)
     try:
@@ -593,7 +593,7 @@ def persist_review_json(path, data, *, exclusive=False):
 def run_isolated_review(orchestration_run, attempt, operation_id, project_root=PROJECT, *,
                         review_timeout=180, progress=None):
     """Operación independiente identificada explícitamente; nunca reanuda el origen."""
-    from project_flow import REVIEW_PROMPT, delivery_review_materials
+    from code_review_orchestrator.projects.flow import REVIEW_PROMPT, delivery_review_materials
     require(isinstance(operation_id, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", operation_id),
             "Identificador de operación inválido (1–80 letras ASCII, números, guion o subrayado)")
     require(type(review_timeout) is int and REVIEW_TIMEOUT_RANGE[0] <= review_timeout <= REVIEW_TIMEOUT_RANGE[1],

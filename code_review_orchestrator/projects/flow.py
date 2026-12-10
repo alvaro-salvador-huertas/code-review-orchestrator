@@ -27,6 +27,11 @@ LIMITS = {"desarrollador": 300, "revisor": 180, "consulta_cli": 10,
           "aceptacion": 60, "regresion": 180, "hallazgos": 60, "anidamiento": 60}
 SUPPORT = ("repair_case.py", "run_case.py", "case_config.py", "case_evidence.py", "process_environment.py",
            "python_evaluator.py", "bounded_output.py")
+FLOW_SOURCES = ("code_review_orchestrator/__init__.py", "code_review_orchestrator/projects/__init__.py",
+                "code_review_orchestrator/projects/flow.py")
+TASK_CONFIG_SOURCES = ("code_review_orchestrator/planning/__init__.py",
+                       "code_review_orchestrator/planning/task_config.py")
+DELIVERY_SOURCE = "code_review_orchestrator/projects/delivery.py"
 CSV_BASE = "4cda45e2ccda3f7091f8ab15e55087516c09bec0"
 CSV_LIMITS = {"desarrollador": 300, "revisor": 300, "consulta_cli": 10,
               "aceptacion": 60, "regresion": 300, "inventario": 30}
@@ -67,7 +72,7 @@ def flow_configuration(config, max_attempts):
              "suites": config["suites"],
              "politicas_entorno": ["evaluation", "codex"], "incorporacion_automatica": False, "reanudacion": False}
     if config.get("multiples"):
-        from project_delivery import identity
+        from .delivery import identity
         saved.update(archivos_editables=config["editables"],
                      conjunto_inicial=identity(config["editables_iniciales"], config))
     else:
@@ -140,7 +145,7 @@ def freeze_declared_base(root, destination, config, *, contract=None):
         files[name] = {"objeto_git": oid, "sha256": digest(content), "modo_git": mode}
     initial = file_identity(None)
     if config.get("multiples"):
-        from project_delivery import identity
+        from .delivery import identity
         initial = identity(tree_state(source), config)
         require(initial == identity(config["editables_iniciales"], config), "Estado inicial del conjunto distinto")
     elif config.get("configurable"):
@@ -256,11 +261,10 @@ def freeze_flow(root, destination, max_attempts, task="inspect-json"):
             target = destination / "materiales" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(task.materials[name])
-    for name in ("orchestrate_project.py", "project_flow.py", "project_flow_runner.py",
+    for name in ("orchestrate_project.py", *FLOW_SOURCES, "project_flow_runner.py",
                  "repair_project.py", "review_project.py", "review_case.py",
-                 *(("code_review_orchestrator/__init__.py", "code_review_orchestrator/planning/__init__.py",
-                    "code_review_orchestrator/planning/task_config.py") if generic else ()),
-                 *(("project_delivery.py",) if config.get("multiples") else ())):
+                 *(TASK_CONFIG_SOURCES if generic else ()),
+                 *((DELIVERY_SOURCE,) if config.get("multiples") else ())):
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(required(PROJECT / name))
@@ -333,7 +337,7 @@ def evaluate_flow(workspace, frozen, directory, expected, results, progress, che
         before = tree_state(workspace)
         item = results[kind] = {"proceso": None, "clasificacion": "no_acreditada"}
         if config.get("multiples"):
-            from project_delivery import identity
+            from .delivery import identity
             item["version"] = 2
             item["conjunto_evaluado"] = identity(before, config)
             item["conjunto_sha256"] = item["conjunto_evaluado"]["sha256"]
@@ -370,7 +374,7 @@ def evaluate_flow(workspace, frozen, directory, expected, results, progress, che
 
     for kind in kinds:
         if config.get("multiples"):
-            from project_delivery import contents, overlay
+            from .delivery import contents, overlay
             with tempfile.TemporaryDirectory(prefix="evaluacion-conjunto-") as temporary:
                 copy = Path(temporary) / "proyecto"
                 shutil.copytree(frozen / "proyecto", copy)
@@ -483,7 +487,7 @@ def validate_delivery(delivery_run, project_root=PROJECT, *, allow_failures=Fals
         else:
             require(record["anterior_sha256"] is None, "Anterior inicial inválido")
         if multiple:
-            from project_delivery import validate_archive
+            from .delivery import validate_archive
             workspace = validate_archive(delivery, reference, previous, record, cfg)
         else:
             original = None if cfg["ausente"] else reference.read("proyecto/" + editable)
@@ -543,7 +547,7 @@ def validate_delivery(delivery_run, project_root=PROJECT, *, allow_failures=Fals
                     and item["workspace_intacto"] is True and source.json(prefix + "/proyecto_evaluado.json") == wanted,
                     "Evaluación de otra entrega")
             if multiple:
-                from project_delivery import identity
+                from .delivery import identity
                 require(type(item["version"]) is int and item["version"] == 2
                         and item["conjunto_evaluado"] == identity(wanted, cfg)
                         and item["conjunto_sha256"] == item["conjunto_evaluado"]["sha256"], "Evaluación de otro conjunto")
@@ -593,7 +597,7 @@ def delivery_review_evidence(delivery_run, project_root, *, task=None):
     delivery, reference = sources[:2]
     cfg = task_config(task if task is not None else record["tarea"])
     if cfg.get("multiples"):
-        from project_delivery import review_context
+        from .delivery import review_context
         materials = review_context(delivery, reference, cfg)
     else:
         editable = cfg["editable"]

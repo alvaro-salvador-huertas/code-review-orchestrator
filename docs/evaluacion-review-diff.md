@@ -110,7 +110,7 @@ python3 -B evaluate_review_diff.py prepare --output runs/campana-nueva \
 
 El nuevo manifiesto `preparacion.json` usa **versión 2**. Congela la selección en
 `preparacion/configuracion-revisor.json` (formato propio versión 1), incluido en
-su inventario SHA-256 junto con las fuentes, incluido `reviewer_configuration.py`.
+su inventario SHA-256 junto con las fuentes, incluido [`reviewer_configuration.py`](../code_review_orchestrator/diff_review/reviewer_configuration.py).
 Ese archivo conserva `seleccion` con `model`, `provider` y `reasoning_effort`
 (valor `null` si se omitieron) y la lista `argumentos_cli` que corresponde a ella.
 El manifiesto conserva además la configuración solicitada; los parámetros
@@ -354,7 +354,7 @@ ruta original de `review-diff-real-01` estaba ausente, esta comprobación no fue
 un cotejo directo con sus archivos archivados. La limitación quedó registrada
 en `validacion/resultado.json` de la segunda campaña.
 
-El manifiesto congela `timeout_diagnostics.py` entre las fuentes. La preparación
+El manifiesto congela [`timeout_diagnostics.py`](../code_review_orchestrator/diff_review/timeout_diagnostics.py) entre las fuentes. La preparación
 pasó `validate_preparation(..., launching=True)` y el `check` documentado,
 ejecutado aparte con fixtures sintéticos y cero invocaciones. Las expectativas
 y adjudicaciones quedaron fuera del material entregado al revisor.
