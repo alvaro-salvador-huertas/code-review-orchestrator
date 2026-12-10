@@ -2,24 +2,24 @@
 
 [English](README.md) · **Español**
 
-[Última versión estable · v1.6.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.6.0) · [Notas de v1.6.0](docs/notas-v1.6.0.md)
+[Última versión estable · v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0) · [Notas publicadas de v1.7.0](docs/notas-v1.7.0.md)
 
 ¿Cómo decides si incorporar un cambio propuesto por un agente? En tareas Python acotadas, el controlador trabaja sobre copias, separa al desarrollador del evaluador y del revisor, y conserva las pruebas y decisiones de cada intento. También permite planificar una tarea y revisar un diff de Python, Java o C++ sin ejecutar el cambio. Una persona elige el alcance y decide qué incorporar.
 
-En `main` puedes volver sobre esas revisiones estáticas: descubrir qué archivos se revisaron, elegir dos informes y seguir sus hallazgos aunque cambien las líneas o el alcance. Consulta las [notas propuestas para v1.7.0](docs/notas-v1.7.0.md).
+Desde v1.7.0 puedes volver sobre esas revisiones estáticas: descubrir qué archivos se revisaron, elegir dos informes y seguir sus hallazgos aunque cambien las líneas o el alcance. Consulta las [notas publicadas de v1.7.0](docs/notas-v1.7.0.md).
 
 ## Inicio rápido sin credenciales
 
-Si aún no tienes el repositorio, clona la rama principal y entra en su directorio. Este paso requiere conexión.
+Clona el repositorio público en el tag v1.7.0 y entra en su directorio. Este paso requiere conexión.
 
 ```bash
-git clone https://github.com/alvaro-salvador-huertas/code-review-orchestrator.git
+git clone --branch v1.7.0 https://github.com/alvaro-salvador-huertas/code-review-orchestrator.git
 cd code-review-orchestrator
 ```
 
 Desde la raíz del clon, ejecuta la demo con Python 3.12 y Git local.
 
-> **Nota de versión:** Esta demostración requiere la rama `main` actual y está prevista para v1.7.0. No está disponible en v1.6.0.
+> **Nota de versión:** Esta demostración está disponible desde [v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0).
 
 ```bash
 python3 -B examples/compare_review_runs/demo.py --seleccion
@@ -49,7 +49,7 @@ python3 -B inspect_run.py --run examples/inspect_run/aprobada
 
 ## Guarda tu propia pareja
 
-Este ejemplo también utiliza las herramientas de `main`. En Bash conserva los datos de la demo, consulta la colección y crea un plan nuevo. Ejecútalo desde la raíz del clon en la misma terminal.
+Este ejemplo utiliza las herramientas incluidas en v1.7.0. En Bash conserva los datos de la demo, consulta la colección y crea un plan nuevo. Ejecútalo desde la raíz del clon en la misma terminal.
 
 ```bash
 work=$(mktemp -d)
