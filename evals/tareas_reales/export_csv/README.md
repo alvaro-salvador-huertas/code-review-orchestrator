@@ -4,8 +4,8 @@ Preparación del **19 de octubre de 2026**, rama `feat/tarea-exportacion-csv`,
 sobre `main` actualizado y limpio, base completa
 `4cda45e2ccda3f7091f8ab15e55087516c09bec0`. La base incorpora la corrección AST
 del inspector. **Exportador incorporado explícitamente el 19 de octubre:**
-[export_runs.py](../../../export_runs.py) conserva los bytes exactos de la entrega
-autorizada, con modo 0644. La preparación e integración descritas abajo se comprobaron
+`export_runs.py` conservó los bytes exactos de la entrega autorizada en la
+incorporación `874ae049`, con modo 0644. La preparación e integración descritas abajo se comprobaron
 sin invocar modelos, con agentes simulados donde correspondía. Posteriormente
 se realizó un primer recorrido real con un desarrollador y un revisor; su
 [contraste del 19 de octubre](contraste-real-2026-10-19.md) acredita aceptación
@@ -23,8 +23,10 @@ proyectos queda fuera de este contrato.
 
 ## Uso incorporado
 
+Desde la raíz del checkout actual, invoca el exportador mediante la CLI.
+
 ```bash
-python3 -B export_runs.py consulta_1.json consulta_2.json
+python3 -B -m code_review_orchestrator export-runs consulta_1.json consulta_2.json
 ```
 
 Cada entrada es un archivo UTF-8 con un único documento completo del esquema

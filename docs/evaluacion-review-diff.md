@@ -63,8 +63,8 @@ frontera Podman de ejecución de pruebas.
 del orquestador y el estado de las rutas relevantes, como `evaluate_reviewer.py`.
 Los no versionados de esas rutas se conservan como fuentes aunque no aparezcan
 en el diff Git. Cada `preparacion/caso_NN.json` es una vista previa reproducible.
-Para comprobar una de ellas mediante la CLI de producción, usar los SHA completos
-y los dos criterios literales de ese caso en el catálogo:
+Desde la raíz del controlador, usa la CLI unificada con los SHA completos y
+los dos criterios literales de cada caso del catálogo.
 
 ```bash
 python3 -B - <<'PYTHON'
@@ -73,7 +73,8 @@ from pathlib import Path
 experiment = Path('runs/review-diff-comprobacion-01').resolve()
 cases = json.loads((experiment/'preparacion/fuentes/evals/review_diff/casos.json').read_text())['casos']
 for case in cases:
-    command = [sys.executable, '-B', 'review_diff.py', '--repo', str(experiment/'preparacion/repo.git'),
+    command = [sys.executable, '-B', '-m', 'code_review_orchestrator', 'review-diff',
+               '--repo', str(experiment/'preparacion/repo.git'),
                '--base', case['commits']['base'], '--candidate', case['commits']['candidato'],
                '--file', case['archivo']]
     for criterion in case['criterios']:

@@ -1,6 +1,6 @@
 # Demo del inspector sin modelo
 
-Estos tres registros estáticos permiten explorar `inspect_run.py` con Python 3
+Estos tres registros estáticos permiten explorar `inspect-run` con Python 3
 y su biblioteca estándar, desde un clon y sin credenciales, Codex ni `runs/`.
 No hay instalación ni generación previa de materiales.
 
@@ -9,20 +9,20 @@ declaraciones de integridad e informes son datos sintéticos preparados para
 demostración. No proceden de ejecuciones de agentes ni acreditan pruebas
 realmente ejecutadas. Esta declaración también está en
 [metadatos.json](metadatos.json) y se aplica a los tres escenarios completos.
-Solo sirven para consultar con `inspect_run.py`: **no son registros autorizados
+Solo sirven para consultar con `inspect-run`: **no son registros autorizados
 para reparar o revisar candidatos**.
 
 ## Consultas
 
-Ejecuta desde la raíz del repositorio:
+Ejecuta desde la raíz de la rama actual.
 
 ```bash
-python3 -B inspect_run.py --run examples/inspect_run/aprobada
-python3 -B inspect_run.py --run examples/inspect_run/aprobada --format json
-python3 -B inspect_run.py --run examples/inspect_run/fallo_agente
-python3 -B inspect_run.py --run examples/inspect_run/fallo_agente --format json
-python3 -B inspect_run.py --run examples/inspect_run/incompleta
-python3 -B inspect_run.py --run examples/inspect_run/incompleta --format json
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/fallo_agente
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/fallo_agente --format json
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/incompleta
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/incompleta --format json
 ```
 
 En Bash, `echo $?` inmediatamente después de cada consulta muestra el código

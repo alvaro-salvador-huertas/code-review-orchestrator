@@ -5,7 +5,7 @@ prepara casos congelados, vistas previas y puntuación con juicio humano. Su mod
 de comprobación usa informes sintéticos; cada campaña con modelo requiere
 revisar los casos y expectativas y autorizar su lanzamiento por separado.
 
-`review_diff.py` revisa un cambio que ya existe en Git. No inicia desarrollo,
+`review-diff` revisa un cambio que ya existe en Git. No inicia desarrollo,
 no requiere que falle la aceptación y no incorpora ningún cambio. El flujo
 de orquestación y sus registros anteriores quedan aparte.
 
@@ -32,8 +32,8 @@ revision=(
   --base 8e6415f117d1056f560801574297890d5ead9e17
   --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
 )
-python3 -B review_diff.py "${revision[@]}" --list-files
-python3 -B review_diff.py "${revision[@]}" --list-files --reviewable-only
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files --reviewable-only
 
 revision+=(
   --file booking_batch.py
@@ -41,7 +41,7 @@ revision+=(
   --criterion 'Conservar la lectura UTF-8 estricta y el rechazo de JSON no válido.'
   --criterion 'No escribir resultados parciales si una consulta posterior falla.'
 )
-python3 -B review_diff.py "${revision[@]}"
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}"
 ```
 
 La vista previa imprime los materiales, las instrucciones y el esquema.
@@ -54,7 +54,7 @@ Si autorizas enviar esos materiales, ejecuta en la misma terminal:
 
 ```bash
 mkdir -p runs
-python3 -B review_diff.py "${revision[@]}" --invoke-model --output runs/piloto-booking-01
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --invoke-model --output runs/piloto-booking-01
 ```
 
 Se requiere un directorio nuevo y un Codex CLI configurado. El adaptador
@@ -73,11 +73,11 @@ el listado y pásala entre comillas. Por ejemplo, con `REPO` apuntando al clon
 y `BASE` y `CANDIDATO` a los SHA completos que quieres comparar:
 
 ```bash
-python3 -B review_diff.py --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" --list-files --reviewable-only
-python3 -B review_diff.py --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" \
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" --list-files --reviewable-only
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" \
   --file 'src diario/informe final.py' --criterion 'Comprueba el valor del informe.' \
   --save-preview vista-informe.json
-python3 -B review_diff.py --repo "$REPO" --from-preview vista-informe.json
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista-informe.json
 ```
 
 Los diffs locales y de PR conservan cada espacio ASCII interior. Por ejemplo,
@@ -87,8 +87,8 @@ Para guardar y reabrir la selección de `booking_batch.py`, usa la variable
 `revision` del primer ejemplo en la misma terminal.
 
 ```bash
-python3 -B review_diff.py "${revision[@]}" --save-preview vista-local.json
-python3 -B review_diff.py --repo . --from-preview vista-local.json
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --save-preview vista-local.json
+python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-local.json
 ```
 
 Al guardar, `--base` y `--candidate` admiten tanto SHA completos como nombres
@@ -123,12 +123,12 @@ para elegir el modo. Sin `--merge-base` se comparan las puntas.
 
 ```bash
 revision=(--repo "$REPO" --base "$BASE" --candidate "$CANDIDATO")
-python3 -B review_diff.py "${revision[@]}" --list-files --reviewable-only
-python3 -B review_diff.py "${revision[@]}" --list-files --reviewable-only --merge-base
-python3 -B plan_pr_review.py propose "${revision[@]}" --merge-base \
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files --reviewable-only
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files --reviewable-only --merge-base
+python3 -B -m code_review_orchestrator plan-pr-review propose "${revision[@]}" --merge-base \
   --request 'Revisa si al cancelar un pedido se recupera el stock.' \
   --invoke-planner --save-proposal propuesta.json
-python3 -B plan_pr_review.py inspect --repo "$REPO" --from-proposal propuesta.json
+python3 -B -m code_review_orchestrator plan-pr-review inspect --repo "$REPO" --from-proposal propuesta.json
 ```
 
 El planificador recibe la petición y las rutas elegibles con su estado.
@@ -146,15 +146,15 @@ En este paso se leen y validan las versiones de texto seleccionadas y se
 incorporan los parches, las instrucciones y el esquema.
 
 ```bash
-python3 -B plan_pr_review.py preview --repo "$REPO" \
+python3 -B -m code_review_orchestrator plan-pr-review preview --repo "$REPO" \
   --from-proposal propuesta.json --save-preview vista.json
-python3 -B review_diff.py --repo "$REPO" --from-preview vista.json
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista.json
 ```
 
 Si hay una pregunta pendiente, contéstala antes de preparar la vista:
 
 ```bash
-python3 -B plan_pr_review.py answer --repo "$REPO" --from-proposal propuesta.json \
+python3 -B -m code_review_orchestrator plan-pr-review answer --repo "$REPO" --from-proposal propuesta.json \
   --answer 'Al cancelar, deben devolverse todas las unidades del pedido.' \
   --invoke-planner --save-proposal aclarada.json
 cat aclarada.json
@@ -173,8 +173,8 @@ un archivo nuevo.
 
 ```bash
 pr=https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/42
-python3 -B review_diff.py --repo . --pr-url "$pr" --list-files
-python3 -B review_diff.py --repo . --pr-url "$pr" --file review_diff.py \
+python3 -B -m code_review_orchestrator review-diff --repo . --pr-url "$pr" --list-files
+python3 -B -m code_review_orchestrator review-diff --repo . --pr-url "$pr" --file review_diff.py \
   --criterion 'Preservar la ruta del registro.' --save-preview vista-pr.json
 ```
 
@@ -205,7 +205,7 @@ adapta `src/cli.py`, puedes revisar los tres juntos. Usa la URL de tu PR y
 una ruta nueva para la vista.
 
 ```bash
-python3 -B review_diff.py --repo . --pr-url "$PR_URL" \
+python3 -B -m code_review_orchestrator review-diff --repo . --pr-url "$PR_URL" \
   --file src/calculo.py --file src/legado.py --file src/cli.py \
   --criterion 'Comprobar que la CLI usa el módulo nuevo y conserva el cálculo anterior.' \
   --save-preview vista-pr.json
@@ -225,18 +225,20 @@ del revisor. Recalcula el ancestro común y coteja los materiales, las
 instrucciones y el esquema antes de mostrar la vista reconstruida.
 
 ```bash
-python3 -B review_diff.py --repo . --from-preview vista-pr.json
+python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-pr.json
 ```
 
 Tras inspeccionar esa vista, autoriza el envío indicando un directorio nuevo:
 
 ```bash
-python3 -B review_diff.py --repo . --from-preview vista-pr.json --invoke-model --output revision-42
+python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-pr.json --invoke-model --output revision-42
 ```
 
 Ambos comandos usan Git local y omiten la consulta a GitHub. El campo
-`comando_vista_previa` sigue describiendo cómo repetir el diff con SHA explícitos;
-`--from-preview` ignora sus argumentos. Si falta un objeto o el contenido reconstruido
+`comando_vista_previa` describe cómo repetir el diff con SHA explícitos.
+Los comandos de módulo se ejecutan desde la raíz del controlador. Las vistas
+anteriores pueden incluir la ruta del script que las generó. `--from-preview`
+reconstruye la vista con sus metadatos de Git e ignora ese comando guardado. Si falta un objeto o el contenido reconstruido
 difiere, la CLI se detiene antes de crear el registro. Los criterios y la selección
 del revisor proceden del JSON guardado: revísalos junto con el código.
 
@@ -249,12 +251,12 @@ paquete, usa en `--file` las rutas relativas que muestre el primer comando.
 Elige un nombre de vista que esté libre.
 
 ```bash
-python3 -B review_diff.py --repo "$REPO" --pr-url "$PR_URL" --list-files
-python3 -B review_diff.py --repo "$REPO" --pr-url "$PR_URL" \
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --pr-url "$PR_URL" --list-files
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --pr-url "$PR_URL" \
   --file Reserva.java --file GestorReservas.java \
   --criterion 'Comprueba si se puede reservar dos veces el mismo palco para la misma fecha' \
   --save-preview vista-reservas.json
-python3 -B review_diff.py --repo "$REPO" --from-preview vista-reservas.json
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista-reservas.json
 ```
 
 El último comando reconstruye la vista con Git local. Para probar el
@@ -276,7 +278,7 @@ En `propose` y `answer`, indica en `--save-proposal` la ruta física del
 directorio, sin enlaces simbólicos en sus componentes.
 
 ```bash
-python3 -B plan_pr_review.py propose --repo "$REPO" --pr-url "$PR_URL" \
+python3 -B -m code_review_orchestrator plan-pr-review propose --repo "$REPO" --pr-url "$PR_URL" \
   --request 'Comprueba si se puede reservar dos veces el mismo palco para la misma fecha' \
   --invoke-planner --save-proposal propuesta.json
 cat propuesta.json
@@ -301,9 +303,9 @@ reserva original». Para un plan con archivos y criterios, prepara e inspecciona
 
 ```bash
 "${EDITOR:-vi}" propuesta.json
-python3 -B plan_pr_review.py preview --repo "$REPO" \
+python3 -B -m code_review_orchestrator plan-pr-review preview --repo "$REPO" \
   --from-proposal propuesta.json --save-preview vista-planificada.json
-python3 -B review_diff.py --repo "$REPO" --from-preview vista-planificada.json
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista-planificada.json
 ```
 
 ### Responder a una pregunta guardada
@@ -313,7 +315,7 @@ Por ejemplo, si pregunta en qué sentido del intercambio cambia la unidad de
 un plano, puedes responder desde el mismo clon.
 
 ```bash
-python3 -B plan_pr_review.py answer --repo "$REPO" \
+python3 -B -m code_review_orchestrator plan-pr-review answer --repo "$REPO" \
   --from-proposal pregunta.json \
   --answer 'Al exportar. La otra aplicación abre el plano con una unidad distinta.' \
   --invoke-planner --save-proposal propuesta-aclarada.json
@@ -334,9 +336,9 @@ un plan, inspecciona sus archivos y criterios, edítalos si lo necesitas y
 prepara su vista.
 
 ```bash
-python3 -B plan_pr_review.py preview --repo "$REPO" \
+python3 -B -m code_review_orchestrator plan-pr-review preview --repo "$REPO" \
   --from-proposal propuesta-aclarada.json --save-preview vista.json
-python3 -B review_diff.py --repo "$REPO" --from-preview vista.json
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista.json
 ```
 
 `answer` y `preview` usan los SHA guardados aunque avance la PR y funcionan
@@ -359,7 +361,7 @@ no identifican un modelo o servicio recomendado. Sustitúyelos por identificador
 que admita tu instalación; el proveedor debe existir previamente.
 
 ```bash
-python3 -B review_diff.py "${revision[@]}" \
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" \
   --model modelo-ejemplo --provider proveedor_ejemplo --reasoning-effort high
 # Tras revisar la vista y autorizar el envío, las mismas opciones pueden acompañar
 # --invoke-model --output runs/una-revision-nueva en un directorio nuevo.
@@ -431,7 +433,7 @@ enviadas sin evidencia de parámetros efectivos:
 ## Diagnóstico opcional del timeout
 
 `run_process()` e `invoke_reviewer()` admiten `timeout_diagnostics=False`.
-Solo `review_diff.py` lo activa para la ejecución principal del revisor,
+Solo `review-diff` lo activa para la ejecución principal del revisor,
 tanto en el modo diff como en snapshot. Las comprobaciones previas de la
 CLI y los demás flujos conservan el comportamiento anterior. El límite sigue
 siendo **180 s**, con la misma terminación del grupo de procesos y sin reintentos.
@@ -536,7 +538,7 @@ Desde la raíz del orquestador, la vista previa se obtiene así (sustituye el
 repositorio y el SHA por los de tu copia):
 
 ```bash
-python3 -B review_diff.py \
+python3 -B -m code_review_orchestrator review-diff \
   --repo /ruta/a/copia-local \
   --snapshot SHA_COMPLETO \
   --file src/estructura.cpp --file include/estructura.h \

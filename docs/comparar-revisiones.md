@@ -30,7 +30,7 @@ repetir la consulta para el segundo candidato.
 ```bash
 carpeta=$(mktemp -d)
 python3 -B examples/compare_review_runs/demo.py --buscar --output "$carpeta/demo"
-python3 -B find_review_runs.py --root "$carpeta/demo/revisiones guardadas" \
+python3 -B -m code_review_orchestrator inventory --root "$carpeta/demo/revisiones guardadas" \
   --candidate b748c8bb2b3f0b9e35ac393085832930fabf85dd --format json
 ```
 
@@ -83,7 +83,7 @@ Puedes repetir el filtro en JSON y conservar los informes en un temporal.
 ```bash
 carpeta=$(mktemp -d)
 python3 -B examples/compare_review_runs/demo.py --inventario --output "$carpeta/demo"
-python3 -B find_review_runs.py --root "$carpeta/demo/revisiones guardadas" \
+python3 -B -m code_review_orchestrator inventory --root "$carpeta/demo/revisiones guardadas" \
   --inventory --selected-path 'src/informe final.py' --status informe_disponible --format json
 ```
 
@@ -166,10 +166,10 @@ con los filtros que necesites.
 ```bash
 carpeta=$(mktemp -d)
 python3 -B examples/compare_review_runs/demo.py --seleccion --output "$carpeta/demo"
-python3 -B select_review_runs.py --inventario "$carpeta/demo/inventario.json" \
+python3 -B -m code_review_orchestrator select --inventario "$carpeta/demo/inventario.json" \
   --anterior 'revisiones guardadas/older' --posterior 'revisiones guardadas/later' \
   --guardar "$carpeta/mi-pareja.json"
-python3 -B compare_review_runs.py --seleccion "$carpeta/mi-pareja.json" \
+python3 -B -m code_review_orchestrator compare --seleccion "$carpeta/mi-pareja.json" \
   --repo "$carpeta/demo/repo.git" --format markdown
 ```
 
@@ -220,11 +220,11 @@ ya guardadas para esa pareja se pueden aplicar al reabrir el plan con
 
 ## Comparar tus registros
 
-Usa los directorios de salida de la revisión estática `review_diff.py`.
+Usa los directorios de salida de la revisión estática `review-diff`.
 `--repo` apunta al repositorio cuyos commits aparecen en los materiales.
 
 ```bash
-python3 -B compare_review_runs.py --repo . \
+python3 -B -m code_review_orchestrator compare --repo . \
   --anterior runs/revision-1 --posterior runs/revision-2 --format json
 ```
 
@@ -300,7 +300,7 @@ muestra la comparación automática y guarda la plantilla en un archivo nuevo.
 Si el destino ya existe, conserva su contenido y devuelve 2.
 
 ```bash
-python3 -B compare_review_runs.py --repo . \
+python3 -B -m code_review_orchestrator compare --repo . \
   --anterior runs/revision-1 --posterior runs/revision-2 \
   --generar-decisiones decisiones.json
 ```
@@ -352,7 +352,7 @@ hallazgos registrados y la plantilla solo recoge decisiones de identidad.
 Aplica la plantilla editada al mismo par.
 
 ```bash
-python3 -B compare_review_runs.py --repo . \
+python3 -B -m code_review_orchestrator compare --repo . \
   --anterior runs/revision-1 --posterior runs/revision-2 \
   --aplicar-decisiones decisiones.json --format json --ci
 ```
@@ -427,7 +427,7 @@ los objetos Git de los informes. Puedes ejecutar el comando desde otro
 directorio si indicas las rutas correspondientes.
 
 ```bash
-python3 -B compare_review_history.py --repo . \
+python3 -B -m code_review_orchestrator history --repo . \
   runs/revision-a runs/revision-b runs/revision-c
 ```
 
@@ -464,7 +464,7 @@ une R1 con R2 y el paso 2 une R2 con R3. Repite la opción para aportar más
 archivos.
 
 ```bash
-python3 -B compare_review_history.py --repo . --format json \
+python3 -B -m code_review_orchestrator history --repo . --format json \
   --decisiones 1 decisiones-a-b.json \
   runs/revision-a runs/revision-b runs/revision-c
 ```

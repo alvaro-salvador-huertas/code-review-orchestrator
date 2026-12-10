@@ -3,7 +3,7 @@
 Desde la raíz, **cuando decidas invocar un modelo real**:
 
 ```bash
-python3 -B plan_project.py "Descripción del trabajo que quiero realizar"
+python3 -B -m code_review_orchestrator plan "Descripción del trabajo que quiero realizar"
 ```
 
 Necesita Codex CLI disponible y autenticado. Genera un borrador revisable con una
@@ -11,7 +11,7 @@ sola sesión nueva de solo lectura, sin desarrollo, evaluación, revisión del
 producto ni incorporación. La entrega de materiales en el mensaje tiene pruebas
 con una CLI simulada y un contraste real favorable para una petición abierta de
 API de reservas. Un caso no acredita fiabilidad general ni aprueba el borrador.
-`python3 -B plan_project.py --help` no invoca modelos ni crea registros.
+`python3 -B -m code_review_orchestrator plan --help` no invoca modelos ni crea registros.
 
 El controlador fija la petición original y el commit `HEAD` de la base. Sin
 `--reference`, el modelo recibe petición, instrucciones, restricciones, esquema y
@@ -35,7 +35,7 @@ Al iniciar, puedes repetir `--reference RUTA`. Por ejemplo, **este comando
 invocaría un modelo real** si decides ejecutarlo:
 
 ```bash
-python3 -B plan_project.py "Contrasta una propuesta de consulta con el contrato" \
+python3 -B -m code_review_orchestrator plan "Contrasta una propuesta de consulta con el contrato" \
   --reference booking_core.py --reference tasks/006-booking-core.md
 ```
 
@@ -396,8 +396,8 @@ operaciones. La [ampliación de supuestos](#decisiones-explícitas-sobre-supuest
 descrita más abajo añade decisiones y permite combinarlas con respuestas:
 
 ```bash
-python3 -B plan_project.py --from-plan REGISTRO --answers-template respuestas.json
-python3 -B plan_project.py --from-plan REGISTRO --answers respuestas.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers-template respuestas.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers respuestas.json
 ```
 
 `REGISTRO` es el directorio original que contiene `resultado.json` y
@@ -609,11 +609,11 @@ previo de la nueva operación. Ninguna prueba permanente depende del registro re
 
 ```bash
 # Exportación local, sin consultar la CLI, reservar ni sobrescribir.
-python3 -B plan_project.py --from-plan REGISTRO --decisions-template decisiones.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions-template decisiones.json
 # Solo decisiones: no necesita --answers ni preguntas pendientes.
-python3 -B plan_project.py --from-plan REGISTRO --decisions decisiones.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions decisiones.json
 # Respuestas y decisiones en una única revisión de hasta 300 segundos.
-python3 -B plan_project.py --from-plan REGISTRO --answers respuestas.json --decisions decisiones.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers respuestas.json --decisions decisiones.json
 ```
 
 Se conservan la petición inicial, `--answers-template` y `--answers`. Las dos
@@ -794,8 +794,8 @@ una petición inicial o una continuación, incluidas las que combinan respuestas
 y decisiones. Por ejemplo, estos comandos **invocarían** un modelo al ejecutarlos:
 
 ```bash
-python3 -B plan_project.py "Descripción del trabajo" --model gpt-6-astra --reasoning-effort medium
-python3 -B plan_project.py --from-plan REGISTRO --decisions decisiones.json --model gpt-6-astra --reasoning-effort medium
+python3 -B -m code_review_orchestrator plan "Descripción del trabajo" --model gpt-6-astra --reasoning-effort medium
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions decisiones.json --model gpt-6-astra --reasoning-effort medium
 ```
 
 Sin opciones se conserva el comando anterior y Codex aplica sus valores de

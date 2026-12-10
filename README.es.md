@@ -29,7 +29,13 @@ La [demo](examples/compare_review_runs/demo.py) crea dos informes sintéticos en
 
 ## Demo sin modelo
 
-El inspector también está disponible en v1.6.0. Con Python y su biblioteca estándar puedes leer un registro de evaluación incluido en el clon.
+El inspector también está disponible en v1.6.0. Desde la rama actual, usa Python y su biblioteca estándar para leer un registro de evaluación incluido en el clon.
+
+```bash
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada
+```
+
+En el checkout del tag v1.7.0 del inicio rápido, usa el script incluido en ese tag.
 
 ```bash
 python3 -B inspect_run.py --run examples/inspect_run/aprobada
@@ -60,8 +66,12 @@ En un clon que incluya la CLI unificada, ejecuta `python3 -m code_review_orchest
 | `plan_project.py` | `plan` |
 | `prepare_project.py` | `prepare` |
 | `plan_pr_review.py` | `plan-pr-review` |
+| `review_diff.py` | `review-diff` |
+| `inspect_run.py` | `inspect-run` |
+| `inspect_project.py` | `inspect-project` |
+| `export_runs.py` | `export-runs` |
 
-Usa la CLI unificada en las nuevas invocaciones. Los ejemplos de v1.7.0 que siguen usan los scripts históricos de ese tag.
+Usa la CLI unificada para las nuevas invocaciones en la rama actual. Los ejemplos de v1.7.0 usan los scripts históricos de ese tag.
 
 ## Guarda tu propia pareja
 
