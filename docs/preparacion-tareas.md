@@ -1,7 +1,7 @@
 # Preparación local de tareas (primer alcance de v1.1)
 
 ```bash
-python3 -B prepare_project.py --from-plan /ruta/al/registro --output /ruta/a/padre/paquete-nuevo
+python3 -B -m code_review_orchestrator prepare --from-plan /ruta/al/registro --output /ruta/a/padre/paquete-nuevo
 ```
 
 El padre del destino debe existir. La operación reutiliza `load_parent()` y

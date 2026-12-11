@@ -9,7 +9,7 @@ import unittest
 from case_evidence import snapshot_tree
 from evals.compare_review_runs.evaluate import CASES, expected_sets, extract
 from evals.compare_review_runs.fixtures import build_cases, rewritten_pair
-from review_diff import json_bytes
+from code_review_orchestrator.diff_review.review_diff import json_bytes
 
 
 ROOT = Path(__file__).resolve().parents[1]

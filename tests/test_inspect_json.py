@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 import warnings
 
-import inspect_run
+from code_review_orchestrator.inspection import run as inspect_run
 from evals.tareas_reales.inspect_json import comprobar_anidamiento, comprobar_hallazgos, evaluar
 
 
@@ -22,6 +22,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 
 class TestInspectJsonAcceptance(evaluar.AcceptanceTests):
     project = PROJECT
+    unified_cli = True
 
     def test_json_escape_no_reconocido_conserva_consulta_y_stderr_vacio(self):
         control = self.query("--format", "json")
@@ -166,6 +167,7 @@ class TestInspectJsonAcceptance(evaluar.AcceptanceTests):
 
 class TestInspectJsonHallazgos(comprobar_hallazgos.HallazgosTests):
     project = PROJECT
+    unified_cli = True
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="ci-inspect-hallazgos-")
@@ -176,6 +178,7 @@ class TestInspectJsonHallazgos(comprobar_hallazgos.HallazgosTests):
 
 class TestInspectJsonAnidamiento(comprobar_anidamiento.AnidamientoTests):
     project = PROJECT
+    unified_cli = True
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="ci-inspect-anidamiento-")

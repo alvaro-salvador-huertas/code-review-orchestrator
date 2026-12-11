@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from review_diff import (
+from code_review_orchestrator.diff_review.review_diff import (
     MAX_FILE, SNAPSHOT_PROMPT, json_bytes, prepare_snapshot, response_schema,
     run_review, validate_response,
 )
@@ -157,7 +157,7 @@ class ReviewSnapshotTests(unittest.TestCase):
             final_path.write_bytes(json_bytes({"resumen": "Sin hallazgos.", "hallazgos": []}))
             return {"estado": "finalizada", "codigo_salida": 0, "invocaciones": 1}
 
-        with patch("review_diff.invoke_reviewer", side_effect=simulate) as reviewer:
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=simulate) as reviewer:
             result = run_review(materials, output)
         self.assertEqual(reviewer.call_count, 1)
         self.assertEqual(result["estado"], "informe_disponible")

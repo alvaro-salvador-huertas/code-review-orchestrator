@@ -149,9 +149,9 @@ La configuración v1 produce `orquestacion_configurable_v1`; v2 produce
 Los tipos y validadores históricos no se sustituyen.
 
 ```bash
-python3 -B inspect_project.py --run ruta/al/registro
-python3 -B inspect_project.py --run ruta/al/registro --format json > consulta.json
-python3 -B export_runs.py consulta.json
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro --format json > consulta.json
+python3 -B -m code_review_orchestrator export-runs consulta.json
 ```
 
 El [inspector](inspector-proyectos.md) solo lee `resultado.json`, incluidos los

@@ -26,9 +26,36 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def copy_inspector(project, destination, *, unified_cli=False):
+    if unified_cli:
+        files = evaluar.INSPECTOR_CLI_FILES
+    else:
+        files = ("inspect_run.py", "case_evidence.py")
+        if (project / evaluar.INSPECTOR_MAIN).is_file():
+            files += evaluar.INSPECTOR_IMPORTS
+    identities = {}
+    for name in files:
+        source, target = project / name, destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        identities[name] = sha256(target)
+        if identities[name] != sha256(source):
+            raise AssertionError(f"El inspector congelado difiere de su fuente: {name}")
+    return identities
+
+
+def run_inspector(program, fixture, log, *, unified_cli):
+    workspace = program if unified_cli else fixture.root
+    source = fixture.general if unified_cli else fixture.general.name
+    command = evaluar.inspector_command(program, unified_cli=unified_cli)
+    return run_process([*command, "--run", str(source), "--format", "json"],
+                       workspace, log, 10, env_policy="evaluation")
+
+
 class HallazgosTests(unittest.TestCase):
     project = None
     output = None
+    unified_cli = False
 
     def setUp(self):
         # Composición, no herencia: no descubrir ni ejecutar la aceptación.
@@ -39,12 +66,8 @@ class HallazgosTests(unittest.TestCase):
         self.logs.mkdir()
         self.program = self.fixture.root / "programa"
         self.program.mkdir()
-        for name in ("inspect_run.py", "case_evidence.py"):
-            source = self.project / name
-            shutil.copyfile(source, self.program / name)
-            self.assertEqual(sha256(source), sha256(self.program / name))
-        write_json(self.logs / "programa.json", {
-            name: sha256(self.program / name) for name in ("inspect_run.py", "case_evidence.py")})
+        write_json(self.logs / "programa.json",
+                   copy_inspector(self.project, self.program, unified_cli=self.unified_cli))
 
     def query(self, name):
         log = self.logs / name
@@ -53,10 +76,7 @@ class HallazgosTests(unittest.TestCase):
         shutil.copytree(self.fixture.general, log / "entrada")
         before = evaluar.snapshot(self.fixture.root)
         try:
-            process = run_process(
-                [sys.executable, "-B", str(self.program / "inspect_run.py"),
-                 "--run", self.fixture.general.name, "--format", "json"],
-                self.fixture.root, log, 10, env_policy="evaluation")
+            process = run_inspector(self.program, self.fixture, log, unified_cli=self.unified_cli)
         finally:
             after = evaluar.snapshot(self.fixture.root)
             write_json(log / "integridad.json", {
@@ -163,17 +183,18 @@ class HallazgosTests(unittest.TestCase):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
+    evaluar.add_cli_option(parser)
     parser.add_argument("--output", type=Path, default=Path("consultas"),
                         help="Directorio nuevo para entradas y salidas (predeterminado: ./consultas)")
     args = parser.parse_args(argv)
     project = args.project.resolve()
-    if not all((project / name).is_file() for name in ("inspect_run.py", "case_evidence.py")):
-        parser.error("--project debe contener inspect_run.py y case_evidence.py")
+    evaluar.check_inspector(parser, project, unified_cli=args.unified_cli, portable=True)
     output = args.output.resolve()
     if output.exists():
         parser.error("--output debe ser nuevo; no se sobrescriben registros")
     output.mkdir(parents=True)
     HallazgosTests.project, HallazgosTests.output = project, output
+    HallazgosTests.unified_cli = args.unified_cli
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(HallazgosTests)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

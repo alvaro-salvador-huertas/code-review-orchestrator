@@ -10,7 +10,7 @@ import sys
 
 from case_evidence import require
 from .comparison import MAX_RESULT_BYTES, REPORT_STATES, ReviewArchive, valid_path
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 
 
 def has_review_artifacts(directory, names):

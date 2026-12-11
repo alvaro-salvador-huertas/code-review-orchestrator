@@ -26,6 +26,9 @@ from process_environment import process_environment
 
 
 TIMEOUT = 10
+EXPORT_CLI_FILES = ("code_review_orchestrator/__init__.py", "code_review_orchestrator/__main__.py",
+                    "code_review_orchestrator/exporting/__init__.py",
+                    "code_review_orchestrator/exporting/csv_runs.py")
 HEADER = ["origen", "consulta_estado", "consulta_codigo_salida", "caso",
           "ejecucion_estado", "ejecucion_codigo_salida", "intentos_registrados",
           "max_intentos", "invocaciones_total", "max_invocaciones", "duracion_segundos"]
@@ -90,13 +93,19 @@ def at(data, path):
 
 class AcceptanceTests(unittest.TestCase):
     project = None
+    unified_cli = False
 
     def setUp(self):
         self.script = self.project / "export_runs.py"
         # Falta de funcionalidad = fallo de aceptación, no error de argparse
         # ni resultado inventado de un proceso Python que no puede arrancarla.
-        self.assertTrue(self.script.is_file() and not self.script.is_symlink(),
-                        "Funcionalidad pendiente: falta export_runs.py como archivo regular; CLI no invocada")
+        if self.unified_cli:
+            for name in EXPORT_CLI_FILES:
+                self.assertTrue((self.project / name).is_file(),
+                                f"Falta {name} para --unified-cli")
+        else:
+            self.assertTrue(self.script.is_file() and not self.script.is_symlink(),
+                            "Funcionalidad pendiente: falta export_runs.py como archivo regular; CLI no invocada")
         temporary = tempfile.TemporaryDirectory(prefix="aceptacion-export-csv-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -116,9 +125,15 @@ class AcceptanceTests(unittest.TestCase):
         try:
             with process_environment("evaluation") as environment:
                 environment["PATH"] = ""
+                if self.unified_cli:
+                    # El CSV conserva el texto de cada argumento relativo al cwd de entradas.
+                    environment.update(PYTHONPATH=str(self.project), PYTHONSAFEPATH="1")
+                    entry = ["-m", "code_review_orchestrator", "export-runs"]
+                else:
+                    entry = [str(self.script)]
                 try:
                     completed = subprocess.run(
-                        [str(Path(sys.executable).resolve()), "-B", str(self.script), *arguments],
+                        [str(Path(sys.executable).resolve()), "-B", *entry, *arguments],
                         cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True,
                         timeout=TIMEOUT, shell=False, env=environment,
                     )
@@ -376,11 +391,14 @@ class AcceptanceTests(unittest.TestCase):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--project", type=Path, required=True, help="Directorio del proyecto candidato")
+    parser.add_argument("--unified-cli", action="store_true",
+                        help="Evalúa la CLI del checkout en lugar del archivo candidato export_runs.py")
     args = parser.parse_args(argv)
     project = args.project.resolve()
     if not project.is_dir():
         parser.error("--project debe ser un directorio existente")
     AcceptanceTests.project = project
+    AcceptanceTests.unified_cli = args.unified_cli
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(AcceptanceTests)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

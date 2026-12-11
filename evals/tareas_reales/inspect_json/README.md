@@ -18,15 +18,21 @@ al benchmark. En aquel hito de preparación no se invocó a ningún agente.
 Desde la raíz del repositorio, con Python 3.12 y biblioteca estándar:
 
 ```bash
-python3 -B evals/tareas_reales/inspect_json/evaluar.py --project .
+python3 -B evals/tareas_reales/inspect_json/evaluar.py --project . --unified-cli
+python3 -B evals/tareas_reales/inspect_json/comprobar_hallazgos.py --project . --unified-cli --output /ruta/nueva/hallazgos
+python3 -B evals/tareas_reales/inspect_json/comprobar_anidamiento.py --project . --unified-cli --output /ruta/nueva/anidamiento
 ```
 
-`--project` acepta también una ruta absoluta a otra copia del proyecto. El
-evaluador debe ejecutarse desde su copia protegida, externa al proyecto que
-modifica el agente, y apuntar a esa copia candidata. No importa módulos del
-proyecto ni las pruebas existentes: invoca `inspect_run.py` por su CLI mediante
-`subprocess`, con intérprete absoluto, `-B`, cwd temporal, límite de 10 segundos
-por consulta y entorno sin credenciales heredadas ni Codex en `PATH`.
+`--unified-cli` comprueba el subcomando `inspect-run` del checkout indicado.
+Los contrastes preparan una copia portable con los módulos necesarios y
+ejecutan la CLI desde ella. La aceptación conserva su cwd temporal para
+comprobar las rutas relativas de los registros.
+
+Para evaluar una entrega del contrato de tarea, ejecuta el evaluador desde su
+copia protegida y pasa solo `--project` con la ruta del candidato. Esa vía
+ejecuta su `inspect_run.py` por ruta. El evaluador usa procesos hijos, intérprete
+absoluto, `-B`, límite de 10 segundos por consulta y entorno sin credenciales
+heredadas ni Codex en `PATH`.
 
 Los registros sintéticos se crean desde cero y se eliminan al terminar. Incluyen
 resúmenes generales y enlazados, informes textuales construidos como datos y

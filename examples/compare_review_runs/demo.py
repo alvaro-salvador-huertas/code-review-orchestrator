@@ -13,7 +13,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT))
 
 from evals.compare_review_runs.fixtures import build_cases, git_fixture, response_for, rewritten_pair
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 
 
 REPORT = "report final.py"

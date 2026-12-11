@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import inspect_project
+from code_review_orchestrator.inspection import project as inspect_project
 from process_environment import process_environment
 
 

@@ -13,7 +13,7 @@ from evaluate_reviewer import (
     record_git, requested_configuration, save_json,
 )
 from process_environment import process_environment
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 from code_review_orchestrator.diff_review import reviewer_configuration as reviewer_config
 from review_case import REASONING_EFFORTS, validate_codex_provider
 
@@ -21,11 +21,13 @@ from review_case import REASONING_EFFORTS, validate_codex_provider
 PROJECT = Path(__file__).resolve().parent
 CORPUS = "evals/review_diff/casos.json"
 FIXTURES = "evals/review_diff/informes_sinteticos.json"
-BASE_SOURCES = (*RUNTIME_FILES, "review_diff.py", "evaluate_review_diff.py", CORPUS, FIXTURES,
+BASE_SOURCES = (*RUNTIME_FILES, "evaluate_review_diff.py", CORPUS, FIXTURES,
                 "docs/evaluacion-review-diff.md")
-LEGACY_SOURCES = (*BASE_SOURCES, "timeout_diagnostics.py")
-SOURCES = (*BASE_SOURCES, "reviewer_configuration.py", "code_review_orchestrator/__init__.py",
+LEGACY_SOURCES = (*BASE_SOURCES, "review_diff.py", "timeout_diagnostics.py")
+SOURCES = (*BASE_SOURCES, "code_review_orchestrator/__init__.py",
+           "code_review_orchestrator/__main__.py",
            "code_review_orchestrator/diff_review/__init__.py",
+           "code_review_orchestrator/diff_review/review_diff.py",
            "code_review_orchestrator/diff_review/timeout_diagnostics.py",
            "code_review_orchestrator/diff_review/reviewer_configuration.py")
 IDS = [f"caso_{i:02d}" for i in range(1, 9)]
@@ -92,6 +94,21 @@ def preview(repo, case):
             "esquema": review_diff.response_schema(materials)}
 
 
+def frozen_preview(frozen, case):
+    pair = case["commits"]
+    command = [sys.executable, "-B", "-E", "-s", "-m", "code_review_orchestrator", "review-diff",
+               "--repo", str(frozen / "repo.git"), "--base", pair["base"], "--candidate", pair["candidato"],
+               "--file", case["archivo"]]
+    command.extend(f"--criterion={criterion}" for criterion in case["criterios"])
+    with process_environment() as environment:
+        completed = subprocess.run(command, cwd=frozen / "fuentes", env=environment,
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    if completed.returncode != 0 or completed.stderr:
+        detail = completed.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"Vista previa {case['id']}, código {completed.returncode}: {detail}")
+    return parse_json(completed.stdout)
+
+
 def prepare(output, root=PROJECT, *, model=None, provider=None, reasoning_effort=None):
     selected = reviewer_config.selection(model=model, provider=provider, reasoning_effort=reasoning_effort)
     validate_codex_provider(provider)
@@ -109,7 +126,7 @@ def prepare(output, root=PROJECT, *, model=None, provider=None, reasoning_effort
     commits = build_repository(frozen / "repo.git", data["casos"])
     for case in data["casos"]:
         require(commits[case["id"]] == case["commits"], "Los commits no coinciden con el catálogo")
-        save_json(frozen / (case["id"] + ".json"), preview(frozen / "repo.git", case))
+        save_json(frozen / (case["id"] + ".json"), frozen_preview(frozen, case))
     configuration = requested_configuration(**selected)
     configuration.update(limite_agente_segundos=review_diff.TIMEOUT, max_invocaciones=8,
                          max_por_caso=1, reintentos=0)

@@ -8,7 +8,7 @@ import sys
 
 from case_evidence import require
 from . import comparison as pairs
-from review_diff import json_bytes
+from code_review_orchestrator.diff_review.review_diff import json_bytes
 
 
 class HistoryGit(pairs.LocalGit):

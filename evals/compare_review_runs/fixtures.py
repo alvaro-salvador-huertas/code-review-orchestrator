@@ -6,7 +6,7 @@ import subprocess
 
 from case_evidence import digest
 from process_environment import process_environment
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 
 
 DEFAULT_CRITERIA = ["Check the report calculation."]

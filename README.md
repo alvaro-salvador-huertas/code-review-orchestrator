@@ -48,8 +48,12 @@ In a checkout that includes the unified CLI, run `python3 -m code_review_orchest
 | `plan_project.py` | `plan` |
 | `prepare_project.py` | `prepare` |
 | `plan_pr_review.py` | `plan-pr-review` |
+| `review_diff.py` | `review-diff` |
+| `inspect_run.py` | `inspect-run` |
+| `inspect_project.py` | `inspect-project` |
+| `export_runs.py` | `export-runs` |
 
-Use the unified CLI for new commands. The v1.7.0 examples below use the historical scripts shipped with that tag.
+Use the unified CLI on the current branch for new commands. The v1.7.0 examples use the historical scripts shipped with that tag.
 
 <a id="uso-desde-la-raíz-del-proyecto"></a>
 <a id="cómo-funciona"></a>
@@ -94,7 +98,13 @@ The plan stores absolute paths and SHA-256 fingerprints of the report artifacts 
 
 ## Requirements by workflow
 
-The inspector also ships with v1.6.0. Use Python and its standard library to read the bundled synthetic evaluation:
+The inspector also ships with v1.6.0. From the current checkout, use Python and its standard library to read the bundled synthetic evaluation.
+
+```bash
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada
+```
+
+In the v1.7.0 checkout from the quick start, use the script shipped with that tag.
 
 ```bash
 python3 -B inspect_run.py --run examples/inspect_run/aprobada

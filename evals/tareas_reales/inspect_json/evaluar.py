@@ -14,6 +14,33 @@ import tempfile
 import unittest
 
 
+INSPECTOR_MAIN = "code_review_orchestrator/inspection/run.py"
+INSPECTOR_IMPORTS = ("code_review_orchestrator/__init__.py",
+                     "code_review_orchestrator/inspection/__init__.py", INSPECTOR_MAIN)
+INSPECTOR_CLI_FILES = ("case_evidence.py", "code_review_orchestrator/__main__.py", *INSPECTOR_IMPORTS)
+
+
+def add_cli_option(parser):
+    parser.add_argument("--unified-cli", action="store_true",
+                        help="Evalúa la CLI del checkout en lugar del archivo candidato inspect_run.py")
+
+
+def check_inspector(parser, project, *, unified_cli, portable=False):
+    if unified_cli:
+        for name in INSPECTOR_CLI_FILES:
+            if not (project / name).is_file():
+                parser.error(f"--project debe contener {name} para --unified-cli")
+    elif not (project / "inspect_run.py").is_file() or (
+            portable and not (project / "case_evidence.py").is_file()):
+        parser.error("--project debe contener inspect_run.py" + (" y case_evidence.py" if portable else ""))
+
+
+def inspector_command(project, *, unified_cli):
+    entry = (["-m", "code_review_orchestrator", "inspect-run"] if unified_cli else
+             [str(project / "inspect_run.py")])
+    return [sys.executable, "-B", *entry]
+
+
 def snapshot(directory):
     """Comparar contenido, entradas y metadatos; atime cambia al leer y se omite."""
     result = {}
@@ -52,6 +79,7 @@ def unknown_execution():
 
 class AcceptanceTests(unittest.TestCase):
     project = None
+    unified_cli = False
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="aceptacion-inspect-json-")
@@ -123,14 +151,17 @@ class AcceptanceTests(unittest.TestCase):
 
     def call(self, *arguments):
         before = snapshot(self.root)
+        # Conservar el cwd de las entradas relativas y resolver solo el paquete elegido.
+        environment = {"PATH": "", "HOME": str(self.root / "home"), "TMPDIR": str(self.root / "tmp"),
+                       "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "LC_ALL": "C.UTF-8"}
+        if self.unified_cli:
+            environment.update(PYTHONPATH=str(self.project), PYTHONSAFEPATH="1")
         try:
             completed = subprocess.run(
-                [sys.executable, "-B", str(self.project / "inspect_run.py"), *map(str, arguments)],
+                [*inspector_command(self.project, unified_cli=self.unified_cli), *map(str, arguments)],
                 cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True,
                 text=True, encoding="utf-8", timeout=10, shell=False,
-                # No heredar credenciales, PYTHONPATH ni configuración de la CLI personal.
-                env={"PATH": "", "HOME": str(self.root / "home"), "TMPDIR": str(self.root / "tmp"),
-                     "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "LC_ALL": "C.UTF-8"},
+                env=environment,
             )
         finally:
             self.assertEqual(snapshot(self.root), before, "La consulta modificó los registros sintéticos")
@@ -321,11 +352,12 @@ class AcceptanceTests(unittest.TestCase):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True, help="Raíz del proyecto candidato")
+    add_cli_option(parser)
     args = parser.parse_args(argv)
     project = args.project.resolve()
-    if not (project / "inspect_run.py").is_file():
-        parser.error("--project debe contener inspect_run.py")
+    check_inspector(parser, project, unified_cli=args.unified_cli)
     AcceptanceTests.project = project
+    AcceptanceTests.unified_cli = args.unified_cli
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(AcceptanceTests)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

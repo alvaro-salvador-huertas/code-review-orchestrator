@@ -8,7 +8,7 @@ import shlex
 from case_evidence import parse_json, require
 from .comparison import REPORT_STATES, REVISIONS, selected_pair, selection_digest, valid_path
 from code_review_orchestrator.planning.continuation import regular_bytes
-from review_diff import MAX_FINDINGS, OID, json_bytes, save_preview
+from code_review_orchestrator.diff_review.review_diff import MAX_FINDINGS, OID, json_bytes, save_preview
 
 
 def inventory_directory(entry):

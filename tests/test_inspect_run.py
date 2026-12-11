@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import inspect_run
+from code_review_orchestrator.inspection import run as inspect_run
 from case_evidence import snapshot_tree
 
 

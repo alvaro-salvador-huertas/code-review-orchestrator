@@ -1,18 +1,20 @@
 # Consulta de resúmenes de proyectos
 
+Desde la raíz del checkout, consulta el resumen y exporta el JSON si necesitas CSV.
+
 ```bash
-python3 -B inspect_project.py --run ruta/al/registro
-python3 -B inspect_project.py --run ruta/al/registro --format text
-python3 -B inspect_project.py --run ruta/al/registro --format json > consulta_proyecto.json
-python3 -B export_runs.py consulta_proyecto.json
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro --format text
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro --format json > consulta_proyecto.json
+python3 -B -m code_review_orchestrator export-runs consulta_proyecto.json
 ```
 
-`inspect_project.py` lee exclusivamente el archivo regular `resultado.json` del
+`inspect-project` lee exclusivamente el archivo regular `resultado.json` del
 directorio indicado. Rechaza un enlace simbólico en lugar de ese archivo. No
 recorre el registro ni abre archivos o directorios referenciados en el documento.
 No importa candidatos, ejecuta pruebas ni invoca agentes. Solo reutiliza
 `case_evidence.read_regular` para la lectura; no utiliza validadores de autorización
-de los controladores ni el recorrido de `inspect_run.py`.
+de los controladores ni el recorrido de `inspect-run`.
 
 Admite estas parejas exactas de campos del resumen general emitido por
 [`orchestrate_project.py`](../orchestrate_project.py):
@@ -131,7 +133,7 @@ contadores. Una duración entera conserva representación entera.
 ## Correspondencia de exportación v1 y códigos
 
 La salida JSON contiene exactamente `version_esquema`, `consulta` y `ejecucion`,
-con la estructura v1 que acepta [`export_runs.py`](../export_runs.py). Esta es una
+con la estructura v1 que acepta `export-runs`. Esta es una
 **nueva correspondencia para proyectos**; no modifica el
 [contrato 003 del inspector del benchmark](../tasks/003-inspect-run-json.md).
 

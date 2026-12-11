@@ -15,7 +15,7 @@ from evals.compare_review_runs.evaluate import PROJECT, check_invariants, exact_
 from case_evidence import digest, snapshot_tree
 from code_review_orchestrator.saved_reviews import comparison
 from evals.compare_review_runs.fixtures import write_review
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 
 
 MANIFEST = Path(__file__).with_name("history.json")

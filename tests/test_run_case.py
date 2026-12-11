@@ -290,7 +290,7 @@ class TestRunCase(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr)
 
     def test_registro_historico_con_aserciones_sigue_siendo_consultable(self):
-        import inspect_run
+        from code_review_orchestrator.inspection import run as inspect_run
         from case_evidence import classify_test_report
         historical = self.temporary/'historico'; historical.mkdir()
         old = {'caso':'case_01', 'estado':'finalizada', 'codigo_salida_pruebas':1,

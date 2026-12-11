@@ -9,7 +9,7 @@ aprobada por Álvaro. A partir de la segunda se utiliza el diagnóstico de
 timeout incorporado en la
 [PR #35](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/35),
 también fusionada. El modo C++ snapshot queda fuera.
-`review_diff.py` conserva su interfaz y su política Codex;
+`review-diff` conserva su interfaz y su política Codex;
 `evaluate_review_diff.py` reutiliza sus materiales, esquema, validación
 de citas y `run_review()`. No desarrolla, incorpora ni ejecuta candidatos.
 
@@ -61,10 +61,14 @@ frontera Podman de ejecución de pruebas.
 `preparacion.json` contiene inventarios SHA-256, orden y configuración solicitada.
 `preparacion/fuentes/` conserva los bytes y `git.json`/`cambios.patch` la revisión
 del orquestador y el estado de las rutas relevantes, como `evaluate_reviewer.py`.
+Las campañas nuevas generan las vistas con `python3 -B -m code_review_orchestrator review-diff`
+desde `preparacion/fuentes/`. Esa copia incluye el módulo y su dispatcher.
+Las campañas anteriores conservan sus fuentes originales, incluido su lanzador
+histórico si lo archivaron. Usa la versión congelada para reproducirlas.
 Los no versionados de esas rutas se conservan como fuentes aunque no aparezcan
 en el diff Git. Cada `preparacion/caso_NN.json` es una vista previa reproducible.
-Para comprobar una de ellas mediante la CLI de producción, usar los SHA completos
-y los dos criterios literales de ese caso en el catálogo:
+Desde la raíz del controlador, usa la CLI unificada con los SHA completos y
+los dos criterios literales de cada caso del catálogo.
 
 ```bash
 python3 -B - <<'PYTHON'
@@ -73,7 +77,8 @@ from pathlib import Path
 experiment = Path('runs/review-diff-comprobacion-01').resolve()
 cases = json.loads((experiment/'preparacion/fuentes/evals/review_diff/casos.json').read_text())['casos']
 for case in cases:
-    command = [sys.executable, '-B', 'review_diff.py', '--repo', str(experiment/'preparacion/repo.git'),
+    command = [sys.executable, '-B', '-m', 'code_review_orchestrator', 'review-diff',
+               '--repo', str(experiment/'preparacion/repo.git'),
                '--base', case['commits']['base'], '--candidate', case['commits']['candidato'],
                '--file', case['archivo']]
     for criterion in case['criterios']:

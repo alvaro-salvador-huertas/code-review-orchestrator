@@ -32,8 +32,8 @@ Desde un clon, con Python 3 y su biblioteca estándar, puedes consultar una
 demostración sin credenciales, Codex ni registros personales:
 
 ```bash
-python3 -B inspect_run.py --run examples/inspect_run/aprobada
-python3 -B inspect_run.py --run examples/inspect_run/aprobada --format json
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
 ```
 
 Ambos comandos completan la consulta con código **0**. Sustituye `aprobada` por
@@ -53,7 +53,7 @@ Existe una entrada independiente de
 [planificación por lenguaje natural](planificacion-proyectos.md):
 
 ```bash
-python3 -B plan_project.py "Descripción del trabajo que quiero realizar"
+python3 -B -m code_review_orchestrator plan "Descripción del trabajo que quiero realizar"
 ```
 
 **Ese comando invoca un modelo cuando lo ejecutas expresamente**: una sesión
@@ -68,7 +68,7 @@ de entrega de materiales publicada en la PR #17. Puedes seleccionar referencias
 de lectura del commit base, cuyos textos completos se incluyen en el mensaje:
 
 ```bash
-python3 -B plan_project.py "Contrasta una propuesta de consulta con el contrato" \
+python3 -B -m code_review_orchestrator plan "Contrasta una propuesta de consulta con el contrato" \
   --reference booking_core.py --reference tasks/006-booking-core.md
 ```
 
@@ -87,14 +87,14 @@ respuestas explícitas sin convertir el borrador en una tarea ejecutable:
 
 ```bash
 # Exportación local: sin modelo, sin reserva y sin sobrescribir.
-python3 -B plan_project.py --from-plan REGISTRO --answers-template respuestas.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers-template respuestas.json
 # Tras editar solo los campos respuesta: una nueva invocación, máximo 300 s.
-python3 -B plan_project.py --from-plan REGISTRO --answers respuestas.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers respuestas.json
 # Supuestos sin preguntas: exportar y luego aportar decisiones explícitas.
-python3 -B plan_project.py --from-plan REGISTRO --decisions-template decisiones.json
-python3 -B plan_project.py --from-plan REGISTRO --decisions decisiones.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions-template decisiones.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions decisiones.json
 # Preguntas y supuestos juntos: una sola revisión y una única invocación.
-python3 -B plan_project.py --from-plan REGISTRO --answers respuestas.json --decisions decisiones.json
+python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers respuestas.json --decisions decisiones.json
 ```
 
 La plantilla vincula preguntas identificadas por el controlador con los hashes
@@ -203,8 +203,8 @@ bloque Bash consulta **tu registro general**, incluso si la ejecución falló:
 
 ```bash
 read -r -p 'Ruta mostrada por el orquestador en Registro: ' REGISTRO_ORQUESTACION
-python3 -B inspect_run.py --run "$REGISTRO_ORQUESTACION"
-python3 -B inspect_run.py --run "$REGISTRO_ORQUESTACION" --format json
+python3 -B -m code_review_orchestrator inspect-run --run "$REGISTRO_ORQUESTACION"
+python3 -B -m code_review_orchestrator inspect-run --run "$REGISTRO_ORQUESTACION" --format json
 ```
 
 El inspector muestra caso, estado, intentos, invocaciones, duración, pruebas,
@@ -240,9 +240,9 @@ Para consultar resúmenes de `orchestrate_project.py` de las tareas `inspect-jso
 y `export-csv`, usa el [inspector de proyectos](inspector-proyectos.md):
 
 ```bash
-python3 -B inspect_project.py --run ruta/al/registro
-python3 -B inspect_project.py --run ruta/al/registro --format json > consulta_proyecto.json
-python3 -B export_runs.py consulta_proyecto.json
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro --format json > consulta_proyecto.json
+python3 -B -m code_review_orchestrator export-runs consulta_proyecto.json
 ```
 
 Lee **exclusivamente `resultado.json`**. Muestra procesos, evaluaciones, dictámenes,
@@ -261,7 +261,7 @@ La [exportación CSV](../evals/tareas_reales/export_csv/README.md) está incorpo
 localmente y usa solo biblioteca estándar:
 
 ```bash
-python3 -B export_runs.py consulta_1.json consulta_2.json
+python3 -B -m code_review_orchestrator export-runs consulta_1.json consulta_2.json
 ```
 
 Cada archivo debe contener un objeto completo del esquema JSON v1 del inspector.

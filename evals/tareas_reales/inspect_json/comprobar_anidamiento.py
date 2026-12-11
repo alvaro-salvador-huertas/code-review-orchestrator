@@ -17,8 +17,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from evals.tareas_reales.inspect_json import evaluar
-from evals.tareas_reales.inspect_json.comprobar_hallazgos import sha256
-from repair_case import run_process, write_json
+from evals.tareas_reales.inspect_json.comprobar_hallazgos import copy_inspector, run_inspector, sha256
+from repair_case import write_json
 
 
 def write_nested_records(fixture, general_leaf, linked_leaf, depth=600):
@@ -58,6 +58,7 @@ def write_nested_records(fixture, general_leaf, linked_leaf, depth=600):
 class AnidamientoTests(unittest.TestCase):
     project = None
     output = None
+    unified_cli = False
 
     def setUp(self):
         self.fixture = evaluar.AcceptanceTests()
@@ -67,11 +68,8 @@ class AnidamientoTests(unittest.TestCase):
         self.logs.mkdir()
         self.program = self.fixture.root / "programa"
         self.program.mkdir()
-        for name in ("inspect_run.py", "case_evidence.py"):
-            shutil.copyfile(self.project / name, self.program / name)
-            self.assertEqual(sha256(self.project / name), sha256(self.program / name))
-        write_json(self.logs / "programa.json", {
-            name: sha256(self.program / name) for name in ("inspect_run.py", "case_evidence.py")})
+        write_json(self.logs / "programa.json",
+                   copy_inspector(self.project, self.program, unified_cli=self.unified_cli))
 
     def compare(self, left, right, code, name="consulta"):
         log = self.logs / name
@@ -84,10 +82,7 @@ class AnidamientoTests(unittest.TestCase):
                 self.assertEqual(sha256(path), sha256(log / "entrada" / path.relative_to(self.fixture.general)))
         before = evaluar.snapshot(self.fixture.root)
         try:
-            process = run_process(
-                [sys.executable, "-B", str(self.program / "inspect_run.py"),
-                 "--run", self.fixture.general.name, "--format", "json"],
-                self.fixture.root, log, 10, env_policy="evaluation")
+            process = run_inspector(self.program, self.fixture, log, unified_cli=self.unified_cli)
         finally:
             after = evaluar.snapshot(self.fixture.root)
             write_json(log / "integridad.json", {
@@ -142,15 +137,16 @@ class AnidamientoTests(unittest.TestCase):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
+    evaluar.add_cli_option(parser)
     parser.add_argument("--output", type=Path, default=Path("consultas"))
     args = parser.parse_args(argv)
     project, output = args.project.resolve(), args.output.resolve()
-    if not all((project / name).is_file() for name in ("inspect_run.py", "case_evidence.py")):
-        parser.error("--project debe contener inspect_run.py y case_evidence.py")
+    evaluar.check_inspector(parser, project, unified_cli=args.unified_cli, portable=True)
     if output.exists():
         parser.error("--output debe ser nuevo; no se sobrescriben registros")
     output.mkdir(parents=True)
     AnidamientoTests.project, AnidamientoTests.output = project, output
+    AnidamientoTests.unified_cli = args.unified_cli
     result = unittest.TextTestRunner(verbosity=2).run(
         unittest.defaultTestLoader.loadTestsFromTestCase(AnidamientoTests))
     return 0 if result.wasSuccessful() else 1

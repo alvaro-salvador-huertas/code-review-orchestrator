@@ -9,7 +9,7 @@ import unittest
 
 from case_evidence import snapshot_tree
 from evals.compare_review_runs.fixtures import git_fixture, materials_for, rewritten_pair, write_review
-from review_diff import json_bytes
+from code_review_orchestrator.diff_review.review_diff import json_bytes
 
 
 ROOT = Path(__file__).resolve().parents[1]

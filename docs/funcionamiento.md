@@ -17,8 +17,8 @@ de las etapas se enlazan por sus rutas explícitas, nunca buscando el más recie
 | `python3 -B repair_case.py case_01` | Un desarrollo y una evaluación independiente del candidato. | Como máximo un desarrollador |
 | `python3 -B review_case.py --run "$REGISTRO_REPARACION"` | Valida y revisa una reparación aceptada. | Como máximo un revisor |
 | `python3 -B orchestrate_case.py case_01 --max-attempts 2` | Coordina desarrollo, evaluación y revisión con presupuesto. | Hasta cuatro invocaciones |
-| `python3 -B inspect_run.py --run "$REGISTRO_ORQUESTACION"` | Consulta el registro general existente. | Ninguno |
-| `python3 -B inspect_run.py --run "$REGISTRO_ORQUESTACION" --format json` | Exporta la consulta con el esquema JSON v1. | Ninguno |
+| `python3 -B -m code_review_orchestrator inspect-run --run "$REGISTRO_ORQUESTACION"` | Consulta el registro general existente. | Ninguno |
+| `python3 -B -m code_review_orchestrator inspect-run --run "$REGISTRO_ORQUESTACION" --format json` | Exporta la consulta con el esquema JSON v1. | Ninguno |
 
 `run_case.py`, `repair_case.py` y `orchestrate_case.py` aceptan `case_01` y
 `case_02`. La revisión identifica el caso a partir de la evidencia del registro,

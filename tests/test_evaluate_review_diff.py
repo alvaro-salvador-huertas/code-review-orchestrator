@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import evaluate_review_diff as evaluation
 from case_evidence import snapshot_tree
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 
 
 class EvaluateReviewDiffTests(unittest.TestCase):
@@ -37,29 +37,30 @@ class EvaluateReviewDiffTests(unittest.TestCase):
                                check=True, capture_output=True, timeout=10)
 
     def synthetic(self):
-        with patch("review_diff.invoke_reviewer", side_effect=AssertionError("No se permite un modelo")):
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=AssertionError("No se permite un modelo")):
             result = evaluation.check(self.experiment, root=self.root)
         return result, evaluation.read_json(self.experiment / "juicios_sinteticos.json")
 
     def test_frozen_eight_commits_reproduce_and_previews_match_production_cli(self):
-        with patch("review_diff.invoke_reviewer", side_effect=AssertionError("No modelo")):
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=AssertionError("No modelo")):
             evaluation.prepare(self.experiment, root=self.root)
         manifest, cases = evaluation.validate_preparation(self.experiment)
         self.assertIn("fuentes/code_review_orchestrator/diff_review/timeout_diagnostics.py", manifest["sha256"])
-        self.assertIn("fuentes/reviewer_configuration.py", manifest["sha256"])
+        self.assertNotIn("fuentes/review_diff.py", manifest["sha256"])
+        self.assertNotIn("fuentes/reviewer_configuration.py", manifest["sha256"])
         another = evaluation.build_repository(self.parent / "other.git", cases)
         self.assertEqual([c["id"] for c in cases], evaluation.IDS)
         self.assertEqual(sum(bool(c["expectativa"]["defectos"]) for c in cases), 4)
         for case in cases:
             with self.subTest(case=case["id"]):
                 self.assertEqual(another[case["id"]], case["commits"])
-                cmd = [sys.executable, "-B", "-E", "-s",
-                       str(self.experiment / "preparacion/fuentes/review_diff.py"), "--repo",
+                cmd = [sys.executable, "-B", "-E", "-s", "-m", "code_review_orchestrator", "review-diff", "--repo",
                        str(self.experiment / "preparacion/repo.git"), "--base", case["commits"]["base"],
                        "--candidate", case["commits"]["candidato"], "--file", "module.py"]
                 for criterion in case["criterios"]:
                     cmd += ["--criterion", criterion]
-                proc = subprocess.run(cmd, capture_output=True, timeout=15, check=True)
+                proc = subprocess.run(cmd, cwd=self.experiment / "preparacion/fuentes",
+                                      capture_output=True, timeout=15, check=True)
                 preview = json.loads(proc.stdout)
                 self.assertEqual(preview, evaluation.read_json(self.experiment / "preparacion" /
                                                               (case["id"] + ".json")))
@@ -143,7 +144,7 @@ class EvaluateReviewDiffTests(unittest.TestCase):
         evaluation.prepare(self.experiment, root=self.root)
         path = self.experiment / "preparacion/fuentes" / evaluation.CORPUS
         path.write_text("{}")
-        with patch("review_diff.run_review") as reviewer, self.assertRaisesRegex(ValueError, "alterada"):
+        with patch("code_review_orchestrator.diff_review.review_diff.run_review") as reviewer, self.assertRaisesRegex(ValueError, "alterada"):
             evaluation.run(self.experiment, root=self.root)
         reviewer.assert_not_called()
         self.assertFalse((self.experiment / "lanzamiento").exists())
@@ -166,7 +167,7 @@ class EvaluateReviewDiffTests(unittest.TestCase):
 
     def test_production_path_uses_review_diff_once_per_case_and_refuses_relaunch(self):
         evaluation.prepare(self.experiment, root=self.root)
-        with patch("review_diff.invoke_reviewer", side_effect=self.fake_reviewer) as reviewer:
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=self.fake_reviewer) as reviewer:
             result = evaluation.run(self.experiment, root=self.root)
             self.assertEqual(result["estado"], "completada")
             self.assertEqual(reviewer.call_count, 8)
@@ -181,7 +182,7 @@ class EvaluateReviewDiffTests(unittest.TestCase):
 
     def test_initial_technical_failure_stops_and_remaining_cases_are_not_omissions(self):
         evaluation.prepare(self.experiment, root=self.root)
-        with patch("review_diff.invoke_reviewer", return_value={"estado": "cli_no_disponible",
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", return_value={"estado": "cli_no_disponible",
                 "codigo_salida": None, "invocaciones": 0}) as reviewer:
             result = evaluation.run(self.experiment, root=self.root)
         self.assertEqual(result["estado"], "incompleta")
@@ -204,7 +205,7 @@ class EvaluateReviewDiffTests(unittest.TestCase):
             if len(calls) == 2:
                 (args[3] / "codex_version.txt").write_text("different-cli\n")
             return result
-        with patch("review_diff.invoke_reviewer", side_effect=reviewer):
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=reviewer):
             result = evaluation.run(self.experiment, root=self.root)
         self.assertEqual(len(calls), 2)
         self.assertEqual(result["estado"], "incompleta")
@@ -221,7 +222,7 @@ class EvaluateReviewDiffTests(unittest.TestCase):
             if len(calls) == 8:
                 (self.experiment / "lanzamiento/caso_01/instrucciones.txt").write_text("alterado")
             return result
-        with patch("review_diff.invoke_reviewer", side_effect=reviewer):
+        with patch("code_review_orchestrator.diff_review.review_diff.invoke_reviewer", side_effect=reviewer):
             result = evaluation.run(self.experiment, root=self.root)
         self.assertEqual(len(calls), 8)
         self.assertEqual(result["estado"], "incompleta")

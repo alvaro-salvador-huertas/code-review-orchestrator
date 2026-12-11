@@ -12,7 +12,7 @@ from .plan_project import PLANNING_SECONDS, request_text
 from .plan import MAX_REQUEST
 from .continuation import MAX_MESSAGE, regular_bytes, utf8
 from review_case import invoke_reviewer as invoke_read_only
-import review_diff as diff
+from code_review_orchestrator.diff_review import review_diff as diff
 
 
 INSTRUCTIONS = """Propón una revisión estática según la petición en castellano. El inventario
@@ -195,7 +195,7 @@ def inspect_proposal(repo, source):
     }
 
 
-def prepare_preview(repo, source):
+def prepare_preview(repo, source, *, unified=False):
     proposal = read_proposal(source)
     plan = proposal["plan"]
     require(plan["pregunta"] is None, "Pregunta pendiente: usa answer para responder antes de preparar la vista")
@@ -208,7 +208,7 @@ def prepare_preview(repo, source):
         pr = origin["pull_request"]
         materials = diff.prepare_pr_materials(repo, environment, pr, files, criteria)
     return {**diff.preview_document(materials), "pull_request": pr,
-            "comando_vista_previa": diff.preview_command(repo, pr, files, criteria, {})}
+            "comando_vista_previa": diff.preview_command(repo, pr, files, criteria, {}, unified=unified)}
 
 
 def check_proposal_destination(dest):
@@ -266,7 +266,7 @@ def main(argv=None, *, prog=None):
             return 0
         if args.action == "preview":
             dest = args.save_preview
-            content = diff.json_bytes(prepare_preview(repo, args.from_proposal))
+            content = diff.json_bytes(prepare_preview(repo, args.from_proposal, unified=prog is not None))
         else:
             dest = args.save_proposal
             check_proposal_destination(dest)

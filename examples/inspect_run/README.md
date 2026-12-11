@@ -1,6 +1,6 @@
 # Demo del inspector sin modelo
 
-Estos tres registros estáticos permiten explorar `inspect_run.py` con Python 3
+Estos tres registros estáticos permiten explorar `inspect-run` con Python 3
 y su biblioteca estándar, desde un clon y sin credenciales, Codex ni `runs/`.
 No hay instalación ni generación previa de materiales.
 
@@ -9,20 +9,20 @@ declaraciones de integridad e informes son datos sintéticos preparados para
 demostración. No proceden de ejecuciones de agentes ni acreditan pruebas
 realmente ejecutadas. Esta declaración también está en
 [metadatos.json](metadatos.json) y se aplica a los tres escenarios completos.
-Solo sirven para consultar con `inspect_run.py`: **no son registros autorizados
+Solo sirven para consultar con `inspect-run`: **no son registros autorizados
 para reparar o revisar candidatos**.
 
 ## Consultas
 
-Ejecuta desde la raíz del repositorio:
+Ejecuta desde la raíz de la rama actual.
 
 ```bash
-python3 -B inspect_run.py --run examples/inspect_run/aprobada
-python3 -B inspect_run.py --run examples/inspect_run/aprobada --format json
-python3 -B inspect_run.py --run examples/inspect_run/fallo_agente
-python3 -B inspect_run.py --run examples/inspect_run/fallo_agente --format json
-python3 -B inspect_run.py --run examples/inspect_run/incompleta
-python3 -B inspect_run.py --run examples/inspect_run/incompleta --format json
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/fallo_agente
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/fallo_agente --format json
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/incompleta
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/incompleta --format json
 ```
 
 En Bash, `echo $?` inmediatamente después de cada consulta muestra el código
@@ -96,6 +96,11 @@ python3 -B -m unittest discover -s tests -p 'test_inspect_demo.py' -v
 Las cuatro pruebas nuevas consultan los ejemplos por CLI en texto y JSON,
 comprueban los estados, códigos, canales e inmutabilidad, y prueban una copia
 movida sin `tests/`, `runs/` ni Codex en `PATH`. Solo ejecutan el inspector.
+La copia portable de la rama actual incluye `inspect_run.py`, `case_evidence.py`,
+`code_review_orchestrator/__init__.py` y los dos archivos de
+`code_review_orchestrator/inspection/` que usa el inspector general,
+`__init__.py` y `run.py`. Las copias anteriores con el inspector autónomo
+pueden seguir ejecutando su propio script.
 También entran en `python3 -B -m unittest discover -s tests -v`.
 Son validaciones de la demo, separadas de las **238 pruebas históricas**
 documentadas en el README; los dos resultados de cada informe sintético no son

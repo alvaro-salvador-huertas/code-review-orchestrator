@@ -21,7 +21,7 @@ from case_evidence import digest, snapshot_tree
 import evaluate_review_diff as evaluation
 import plan_pr_review
 import review_case
-import review_diff
+from code_review_orchestrator.diff_review import review_diff
 from code_review_orchestrator.diff_review import reviewer_configuration as configuration
 
 # unittest carga este módulo como tests.* por ruta y como módulo suelto con discover -s tests.
@@ -44,7 +44,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.source = self.root / "source"
         self.source.mkdir()
-        for name in evaluation.SOURCES:
+        for name in (*evaluation.SOURCES, "review_diff.py"):
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((PROJECT / name).read_bytes())
@@ -1266,7 +1266,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
 
     def test_save_preview_preserves_destination_created_at_publication(self):
         args = self.pr_command(self.base, self.head)[3:]
-        expected = subprocess.run([sys.executable, "-B", review_diff.__file__, *args],
+        expected = subprocess.run([sys.executable, "-B", str(PROJECT / "review_diff.py"), *args],
                                   check=True, capture_output=True).stdout
         directory = self.root / "salida"
         directory.mkdir()

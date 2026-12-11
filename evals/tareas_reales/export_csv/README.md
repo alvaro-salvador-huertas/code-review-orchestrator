@@ -4,8 +4,8 @@ Preparación del **19 de octubre de 2026**, rama `feat/tarea-exportacion-csv`,
 sobre `main` actualizado y limpio, base completa
 `4cda45e2ccda3f7091f8ab15e55087516c09bec0`. La base incorpora la corrección AST
 del inspector. **Exportador incorporado explícitamente el 19 de octubre:**
-[export_runs.py](../../../export_runs.py) conserva los bytes exactos de la entrega
-autorizada, con modo 0644. La preparación e integración descritas abajo se comprobaron
+`export_runs.py` conservó los bytes exactos de la entrega autorizada en la
+incorporación `874ae049`, con modo 0644. La preparación e integración descritas abajo se comprobaron
 sin invocar modelos, con agentes simulados donde correspondía. Posteriormente
 se realizó un primer recorrido real con un desarrollador y un revisor; su
 [contraste del 19 de octubre](contraste-real-2026-10-19.md) acredita aceptación
@@ -23,8 +23,10 @@ proyectos queda fuera de este contrato.
 
 ## Uso incorporado
 
+Desde la raíz del checkout actual, invoca el exportador mediante la CLI.
+
 ```bash
-python3 -B export_runs.py consulta_1.json consulta_2.json
+python3 -B -m code_review_orchestrator export-runs consulta_1.json consulta_2.json
 ```
 
 Cada entrada es un archivo UTF-8 con un único documento completo del esquema
@@ -52,9 +54,15 @@ exportador no sustituye los valores declarados en `consulta_codigo_salida` y
 Desde la raíz del repositorio, con Python 3.12 y biblioteca estándar:
 
 ```bash
-python3 -B evals/tareas_reales/export_csv/evaluar.py --project .
+python3 -B evals/tareas_reales/export_csv/evaluar.py --project . --unified-cli
 python3 -B evals/tareas_reales/export_csv/comprobar_evaluador.py
 ```
+
+`--unified-cli` ejecuta `export-runs` del checkout indicado y conserva el
+directorio temporal de las consultas para comprobar la columna `origen`.
+Para una entrega del contrato 004, ejecuta el evaluador protegido con
+`--project` apuntando a la copia candidata. Esa modalidad sigue evaluando
+su archivo `export_runs.py`.
 
 El primer comando evalúa el proyecto indicado; `--project` admite una ruta
 absoluta a otra copia. Ambos evaluadores se reutilizan ahora desde `tests/`:
