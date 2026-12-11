@@ -96,7 +96,7 @@ python3 -B -m unittest discover -s tests -p 'test_inspect_demo.py' -v
 Las cuatro pruebas nuevas consultan los ejemplos por CLI en texto y JSON,
 comprueban los estados, códigos, canales e inmutabilidad, y prueban una copia
 movida sin `tests/`, `runs/` ni Codex en `PATH`. Solo ejecutan el inspector.
-La copia portable de la rama actual incluye `inspect_run.py`, `case_evidence.py`,
+La copia portable de la rama actual incluye `code_review_orchestrator/__main__.py`, `case_evidence.py`,
 `code_review_orchestrator/__init__.py` y los dos archivos de
 `code_review_orchestrator/inspection/` que usa el inspector general,
 `__init__.py` y `run.py`. Las copias anteriores con el inspector autónomo

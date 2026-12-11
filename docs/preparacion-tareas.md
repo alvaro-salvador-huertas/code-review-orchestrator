@@ -54,9 +54,9 @@ referencia de planificación en evaluador, prompt o contrato de confianza.
 
 ## Política de destinos y raíz
 
-La CLI identifica la raíz del proyecto mediante
-`Path(__file__).resolve().parent`: el directorio real de esta instalación de
-`prepare_project.py`. No busca `.git` ni deduce la raíz del registro o del cwd.
+La CLI toma la raíz del checkout que contiene el módulo
+`code_review_orchestrator/planning/prepare_project.py` mediante
+`Path(__file__).resolve().parents[2]`.
 La API Python admite `project_root` explícito para integración y fixtures; la
 CLI no ofrece una opción para cambiarlo. Las rutas relativas de entrada/salida
 se interpretan desde el cwd de la invocación; `~` debe expandirlo el shell.

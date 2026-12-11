@@ -37,7 +37,6 @@ class ReviewSnapshotTests(unittest.TestCase):
         (self.repo / "other.py").write_text("PRIVATE_PYTHON\n")
         self.commit = self.save()
         self.criteria = ["Comprobar el valor devuelto."]
-        self.cli = Path(__file__).resolve().parents[1] / "review_diff.py"
 
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.repo), *args], text=True)
@@ -51,7 +50,7 @@ class ReviewSnapshotTests(unittest.TestCase):
         return prepare_snapshot(self.repo, self.commit, list(self.sources), self.criteria)
 
     def command(self):
-        return [sys.executable, "-B", str(self.cli), "--repo", str(self.repo),
+        return [sys.executable, "-B", "-m", "code_review_orchestrator", "review-diff", "--repo", str(self.repo),
                 "--file", "src/app.cpp", "--criterion", self.criteria[0]]
 
     def test_cli_preview_single_commit_full_sources_and_preserved_checkout(self):

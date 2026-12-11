@@ -32,9 +32,9 @@ class FindReviewRuns(unittest.TestCase):
         return path
 
     def cli(self, candidate=CANDIDATE, root=None, fmt="json"):
-        return subprocess.run([sys.executable, "-B", str(PROJECT / "find_review_runs.py"),
+        return subprocess.run([sys.executable, "-B", "-m", "code_review_orchestrator", "inventory",
                                "--root", self.collection if root is None else root,
-                               "--candidate", candidate, "--format", fmt], cwd=self.area,
+                               "--candidate", candidate, "--format", fmt], cwd=PROJECT,
                               capture_output=True, text=True, timeout=15)
 
     def test_exact_field_nested_locations_and_direct_root(self):
@@ -134,7 +134,7 @@ class FindReviewRuns(unittest.TestCase):
         two = json.loads(self.cli(commits[1], archive).stdout)["registros"]
         self.assertEqual([row["archivos"] for row in two], [["helper.py"], ["report final.py"]])
         new, = [row for row in two if row["archivos"] == old["archivos"]]
-        comparison = subprocess.run([sys.executable, "-B", str(PROJECT / "compare_review_runs.py"),
+        comparison = subprocess.run([sys.executable, "-B", "-m", "code_review_orchestrator", "compare",
                                      "--repo", demo / "repo.git", "--anterior", old["directorio"],
                                      "--posterior", new["directorio"], "--format", "json"],
                                     check=True, text=True, capture_output=True, timeout=15)

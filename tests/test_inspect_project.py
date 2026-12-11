@@ -84,18 +84,18 @@ class TestInspectProject(unittest.TestCase):
                 os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None)
                 for p in self.root.rglob("*")}
 
-    def cli(self, script, *args):
+    def cli(self, command, *args):
         before = self.inventory()
         with process_environment("evaluation") as environment:
-            completed = subprocess.run([str(Path(sys.executable).resolve()), "-B", str(ROOT / script), *map(str, args)],
-                cwd=self.root, env=environment, capture_output=True, timeout=10)
+            completed = subprocess.run([str(Path(sys.executable).resolve()), "-B", "-m", "code_review_orchestrator", command, *map(str, args)],
+                cwd=ROOT, env=environment, capture_output=True, timeout=10)
         self.assertEqual(self.inventory(), before, "La consulta no debe modificar entradas ni crear cachés")
         return completed
 
     def query(self, data=None, code=0):
         if data is not None:
             self.write(data)
-        completed = self.cli("inspect_project.py", "--run", self.run, "--format", "json")
+        completed = self.cli("inspect-project", "--run", self.run, "--format", "json")
         self.assertEqual(completed.returncode, code, completed.stdout)
         self.assertEqual(completed.stderr, b"")
         document = json.loads(completed.stdout)  # Rechaza objetos concatenados o texto adicional.
@@ -188,7 +188,7 @@ class TestInspectProject(unittest.TestCase):
         del entry["desarrollo"], entry["evaluaciones"]
         entry.update(revision=None, transiciones=[])
         self.assertIsNone(self.query(data)["ejecucion"]["duracion_segundos"])
-        text = self.cli("inspect_project.py", "--run", self.run).stdout.decode()
+        text = self.cli("inspect-project", "--run", self.run).stdout.decode()
         self.assertIn("no acreditan que las invocaciones hayan finalizado", text)
         self.assertIn("Proceso del desarrollador registrado: estado=no consta", text)
 
@@ -355,8 +355,8 @@ class TestInspectProject(unittest.TestCase):
 
     def test_text_default_and_explicit_identical_with_registered_details(self):
         self.write(summary())
-        default = self.cli("inspect_project.py", "--run", self.run)
-        explicit = self.cli("inspect_project.py", "--run", self.run, "--format", "text")
+        default = self.cli("inspect-project", "--run", self.run)
+        explicit = self.cli("inspect-project", "--run", self.run, "--format", "text")
         self.assertEqual((default.stdout, default.stderr, default.returncode), (explicit.stdout, b"", 0))
         text = default.stdout.decode()
         for expected in ("tarea=export-csv", "motivo=revision_aprobada", "duracion_segundos=12.3456789",
@@ -367,27 +367,27 @@ class TestInspectProject(unittest.TestCase):
 
     def test_incomplete_text_contains_issues_without_fake_state(self):
         self.write({})
-        result = self.cli("inspect_project.py", "--run", self.run)
+        result = self.cli("inspect-project", "--run", self.run)
         self.assertEqual((result.returncode, result.stderr), (1, b""))
         self.assertIn("estado=no consta", result.stdout.decode())
         self.assertIn("Incidencia de consulta:", result.stdout.decode())
 
     def test_help_and_argument_errors(self):
-        result = self.cli("inspect_project.py", "--help")
+        result = self.cli("inspect-project", "--help")
         self.assertEqual((result.returncode, result.stderr), (0, b""))
         for arguments in ((), ("--run",), ("--run", self.run, "--format", "yaml"),
                           ("--run", self.run, "--unknown"), ("--ru", self.run)):
             with self.subTest(arguments=arguments):
-                result = self.cli("inspect_project.py", *arguments)
+                result = self.cli("inspect-project", *arguments)
                 self.assertEqual((result.returncode, result.stdout), (2, b""))
                 self.assertTrue(result.stderr)
 
     def export(self, data, code):
         document = self.query(data, code=code)
-        completed = self.cli("inspect_project.py", "--run", self.run, "--format", "json")
+        completed = self.cli("inspect-project", "--run", self.run, "--format", "json")
         path = self.root / "consulta sintética.json"
         path.write_bytes(completed.stdout)
-        exported = self.cli("export_runs.py", path)
+        exported = self.cli("export-runs", path)
         self.assertEqual((exported.returncode, exported.stderr), (0, b""))
         rows = list(csv.DictReader(io.StringIO(exported.stdout.decode(), newline="")))
         self.assertEqual(len(rows), 1)
@@ -420,7 +420,7 @@ class TestInspectProject(unittest.TestCase):
                 raw = json.dumps(data).replace('"duracion_segundos": 12.3456789', '"duracion_segundos": ' + token)
                 raw = raw.replace('"max_invocaciones": 4', '"max_invocaciones": ' + "9" * 5001)
                 self.source.write_text(raw)
-                completed = self.cli("inspect_project.py", "--run", self.run, "--format", "json")
+                completed = self.cli("inspect-project", "--run", self.run, "--format", "json")
                 self.assertEqual((completed.returncode, completed.stderr), (0, b""))
                 doc = json.loads(completed.stdout, parse_int=str, parse_float=str)
                 self.assertEqual(doc["ejecucion"]["duracion_segundos"], token)
@@ -436,7 +436,7 @@ class TestInspectProject(unittest.TestCase):
     def test_configurable_summary_only_reads_result(self):
         result = self.query(self.configurable_summary())
         self.assertEqual(result["ejecucion"]["caso"], "tarea-sintetica")
-        text = self.cli("inspect_project.py", "--run", self.run)
+        text = self.cli("inspect-project", "--run", self.run)
         self.assertEqual((text.returncode, text.stderr), (0, b""))
         self.assertIn("Configuración registrada (sin abrir ni verificar hashes)", text.stdout.decode())
         self.assertIn("/no/abrir/configuracion.json", text.stdout.decode())
@@ -472,10 +472,10 @@ class TestInspectProject(unittest.TestCase):
                     del data["duracion_segundos"]
                 document = self.query(data, code=int(incomplete))
                 self.assertEqual(document["ejecucion"]["codigo_salida"], 4)
-                query = self.cli("inspect_project.py", "--run", self.run, "--format", "json")
+                query = self.cli("inspect-project", "--run", self.run, "--format", "json")
                 path = self.run / "consulta.json"
                 path.write_bytes(query.stdout)
-                exported = self.cli("export_runs.py", path)
+                exported = self.cli("export-runs", path)
                 self.assertEqual((exported.returncode, exported.stderr), (0, b""))
                 self.assertIn(b'"tarea-sintetica"', exported.stdout)
                 if incomplete:

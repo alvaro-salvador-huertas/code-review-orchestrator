@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from case_evidence import digest, snapshot_tree
 import evaluate_review_diff as evaluation
-import plan_pr_review
+from code_review_orchestrator.planning import plan_pr_review
 import review_case
 from code_review_orchestrator.diff_review import review_diff
 from code_review_orchestrator.diff_review import reviewer_configuration as configuration
@@ -32,6 +32,7 @@ else:
 
 
 PROJECT = Path(__file__).resolve().parents[1]
+CLI = (sys.executable, "-B", "-m", "code_review_orchestrator")
 HELP = ("--model --config --sandbox read-only --cd --skip-git-repo-check "
         "--ephemeral --json --output-last-message --output-schema")
 SELECTED = {"model": "fixture-model", "provider": "fixture_provider", "reasoning_effort": "high"}
@@ -44,7 +45,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.source = self.root / "source"
         self.source.mkdir()
-        for name in (*evaluation.SOURCES, "review_diff.py"):
+        for name in evaluation.SOURCES:
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((PROJECT / name).read_bytes())
@@ -53,7 +54,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.git(self.source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
         self.repo = self.root / "project"
-        self.cli = [sys.executable, "-B", str(self.source / "review_diff.py"), "--repo", str(self.repo)]
+        self.cli = [*CLI, "review-diff", "--repo", str(self.repo)]
         self.repo.mkdir()
         self.git(self.repo, "init", "-q", "--template=")
         (self.repo / "app.py").write_text("value = 1\n")
@@ -80,6 +81,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.environment = patch.dict(os.environ, {
             "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""),
             "CODEX_HOME": str(self.home),
+            "PYTHONPATH": str(PROJECT),
         })
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -131,7 +133,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         return [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
 
     def review_command(self, output=None, options=None):
-        command = [sys.executable, "-B", str(self.source / "review_diff.py"),
+        command = [*CLI, "review-diff",
                    "--repo", str(self.repo), "--base", self.base, "--candidate", self.head,
                    "--file", "app.py", "--criterion", "Conservar el valor."]
         for key, value in (options or {}).items():
@@ -232,7 +234,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
     def planning_commands(self, base, head, request):
         url = self.pr_cli(base, head)[-1]
         proposal, preview = self.root / "propuesta.json", self.root / "vista.json"
-        cli = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py")]
+        cli = [*CLI, "plan-pr-review"]
         repo = ["--repo", str(self.repo)]
         propose = cli + ["propose", *repo, "--pr-url", url, "--request", request,
                          "--save-proposal", str(proposal)]
@@ -353,7 +355,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertFalse((self.bin / "gh.called").exists())
 
     def answer_command(self, source, answer, dest):
-        return [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "answer", "--repo", str(self.repo),
+        return [*CLI, "plan-pr-review", "answer", "--repo", str(self.repo),
                 "--from-proposal", str(source), "--answer", answer, "--save-proposal", str(dest), "--invoke-planner"]
 
     def test_save_proposal_rejects_linked_parents_before_external_calls(self):
@@ -455,7 +457,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
             "archivos": [{"ruta": "correo.py", "estado": "modificado"}, {"ruta": "sms.py", "estado": "añadido"}],
         })
         self.assertEqual(json.loads(destination.read_bytes()), {"version": 1, "pull_request": pinned, "plan": selected})
-        subprocess.run([sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "preview", "--repo", str(self.repo),
+        subprocess.run([*CLI, "plan-pr-review", "preview", "--repo", str(self.repo),
                         "--from-proposal", str(destination), "--save-preview", str(preview)],
                        check=True, capture_output=True)
         view = json.loads(preview.read_bytes())
@@ -600,7 +602,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         question, answer = "¿Cuántas unidades se recuperan?", "Todas las unidades."
         pending = {"archivos": [], "criterios": [], "pregunta": question}
         pinned = {"base": base, "candidato": candidate}
-        planner = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py")]
+        planner = [*CLI, "plan-pr-review"]
         repo = ["--repo", str(self.repo)]
         propose = planner + ["propose", *repo, "--base", "base-stock", "--candidate", "tema-stock",
                              "--request", request, "--invoke-planner", "--save-proposal"]
@@ -670,7 +672,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(manual_view.read_bytes(), baseline)
         replay = self.cli + ["--from-preview", str(view)]
         self.configure_fake(plan={"archivos": [], "criterios": [], "pregunta": "¿Qué valor?"})
-        planner = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py")]
+        planner = [*CLI, "plan-pr-review"]
         repo = ["--repo", str(self.repo)]
         subprocess.run(planner + ["propose", *repo, *pair, "--merge-base", "--request", "Comprueba el valor.",
                                   "--invoke-planner", "--save-proposal", str(proposal)], check=True)
@@ -727,7 +729,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         for base, candidate, diagnostic in ((left, right, "varios ancestros comunes"),
                                             (self.head, independent, "no tienen ancestro común")):
             pair = ["--base", base, "--candidate", candidate, "--merge-base"]
-            planner = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "propose",
+            planner = [*CLI, "plan-pr-review", "propose",
                        "--repo", str(self.repo), *pair, "--request", "Revisa el cambio.",
                        "--invoke-planner", "--save-proposal", str(proposal)]
             review = self.cli + pair + ["--file", "app.py", "--criterion", "Revisa el cambio.",
@@ -749,7 +751,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         url = self.pr_cli(self.head, notes)[-1]
         (self.bin / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
         proposal = self.root / "propuesta.json"
-        command = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "propose", "--repo", str(self.repo),
+        command = [*CLI, "plan-pr-review", "propose", "--repo", str(self.repo),
                    "--request", "Comprueba el stock.", "--save-proposal", str(proposal)]
         for options, diagnostic in (
             ([], "--pr-url"), (["--base", self.base], "--candidate"), (["--candidate", self.head], "--base"),
@@ -772,7 +774,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
 
     def test_local_proposal_requires_one_pinned_origin_and_a_changed_file(self):
         source, view = self.root / "propuesta.json", self.root / "vista.json"
-        preview = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "preview", "--repo", str(self.repo),
+        preview = [*CLI, "plan-pr-review", "preview", "--repo", str(self.repo),
                    "--from-proposal", str(source), "--save-preview", str(view)]
         local = {"base": self.base, "candidato": self.head}
         plan = {"archivos": ["app.py"], "criterios": ["Comprueba el valor."], "pregunta": None}
@@ -831,7 +833,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
                     self.assertEqual(listing, {**metadata, "archivos": [{"ruta": p, "estado": s} for p, s in pairs]})
                 self.assertEqual(self.calls_read(), calls)
                 proposal = self.root / ("local.json" if local else "pr.json")
-                subprocess.run([sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "propose",
+                subprocess.run([*CLI, "plan-pr-review", "propose",
                                 "--repo", str(self.repo), *source, "--request", "Revisa las cabeceras.",
                                 "--invoke-planner", "--save-proposal", str(proposal)], check=True, capture_output=True)
                 received = json.loads((self.root / "planificador.json").read_bytes())
@@ -856,7 +858,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         criteria = ["  Comprobar el segundo criterio.  ", "Comprobar el primero."]
         plan = {"archivos": ["dos  espacios.py", "binario.py"], "criterios": criteria, "pregunta": None}
         source = self.root / "propuesta.json"
-        inspect = [sys.executable, "-B", str(PROJECT / "plan_pr_review.py"), "inspect",
+        inspect = [*CLI, "plan-pr-review", "inspect",
                    "--repo", str(self.repo), "--from-proposal", str(source)]
         env = {**os.environ, "PATH": str(self.root)}
         for origin, mode in (({"diff_local": local}, "puntas"), ({"diff_local": merge_base}, "ancestro_comun"),
@@ -911,12 +913,12 @@ class ReviewerConfigurationTests(unittest.TestCase):
         trace = self.root / "git.trace"
         launcher = (
             "import runpy, sys, tempfile; "
-            "tempfile.tempdir = sys.argv.pop(1); del sys.argv[0]; "
-            "runpy.run_path(sys.argv[0], run_name='__main__')"
+            "tempfile.tempdir = sys.argv.pop(1); "
+            "runpy.run_module('code_review_orchestrator', run_name='__main__', alter_sys=True)"
         )
         proposal = self.root / "propuesta-sin-temporales.json"
         command = [sys.executable, "-B", "-c", launcher, str(blocked_temp),
-                   str(PROJECT / "plan_pr_review.py"), "inspect", "--repo", str(self.repo),
+                   "plan-pr-review", "inspect", "--repo", str(self.repo),
                    "--from-proposal", str(proposal)]
         environment = {**os.environ, "PATH": str(self.root),
                        "GIT_CONFIG_GLOBAL": str(invalid_config), "GIT_CONFIG_SYSTEM": str(invalid_config),
@@ -1265,8 +1267,8 @@ class ReviewerConfigurationTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), subprocess.run(winner, check=True, capture_output=True).stdout)
 
     def test_save_preview_preserves_destination_created_at_publication(self):
-        args = self.pr_command(self.base, self.head)[3:]
-        expected = subprocess.run([sys.executable, "-B", str(PROJECT / "review_diff.py"), *args],
+        args = self.pr_command(self.base, self.head)[len(CLI) + 1:]
+        expected = subprocess.run([*CLI, "review-diff", *args],
                                   check=True, capture_output=True).stdout
         directory = self.root / "salida"
         directory.mkdir()
@@ -1349,7 +1351,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
         saved, _ = self.pr_preview(self.base, candidate)
         preview = self.root / "preview.json"
         preview.write_text(json.dumps(saved))
-        command = [sys.executable, "-B", str(self.source / "review_diff.py"), "--from-preview", str(preview)]
+        command = [*CLI, "review-diff", "--from-preview", str(preview)]
         with self.subTest(vista="válida", repo=shallow.name):
             inspected = subprocess.run(command + ["--repo", str(shallow)], capture_output=True, timeout=15)
             self.assertEqual(inspected.returncode, 2, inspected.stderr)
@@ -1426,7 +1428,7 @@ class ReviewerConfigurationTests(unittest.TestCase):
                         ["--file", "app.py"], ["--criterion", "Otro"], ["--model", "otro"]):
             with self.subTest(options=options):
                 self.assertEqual(subprocess.run(command + options, capture_output=True).returncode, 2)
-        without_repo = [sys.executable, "-B", str(self.source / "review_diff.py"),
+        without_repo = [*CLI, "review-diff",
                         "--from-preview", str(self.root / "preview.json")]
         rejected = subprocess.run(without_repo, cwd=self.repo, capture_output=True)
         self.assertEqual(rejected.returncode, 2)
@@ -1555,11 +1557,11 @@ class ReviewerConfigurationTests(unittest.TestCase):
         for option, value in (("--model", "--flag"), ("--model", ""),
                               ("--provider", "missing_provider"), ("--provider", "https://invalid"),
                               ("--reasoning-effort", "invented")):
-            for script in ("review_diff.py", "evaluate_review_diff.py"):
-                with self.subTest(script=script, option=option, value=value):
-                    output = self.root / "invalid-cli"
-                    command = (self.review_command(output) if script == "review_diff.py" else
-                               [sys.executable, "-B", str(self.source/script), "prepare", "--output", str(output)])
+            output = self.root / "invalid-cli"
+            for command in (self.review_command(output),
+                            [sys.executable, "-B", self.source / "evaluate_review_diff.py",
+                             "prepare", "--output", str(output)]):
+                with self.subTest(command=command, option=option, value=value):
                     result = subprocess.run(command + [option, value], capture_output=True, timeout=10)
                     self.assertEqual(result.returncode, 2)
                     self.assertFalse(output.exists())

@@ -27,6 +27,8 @@ python3 -B examples/compare_review_runs/demo.py --seleccion
 
 La [demo](examples/compare_review_runs/demo.py) crea dos informes sintéticos en un directorio temporal. `later` aparece primero en el inventario, pero la elección guardada usa `older` como **anterior** y `later` como **posterior**. Al reabrir el plan, el resumen Markdown señala el subtotal de `src/informe final.py` como hallazgo solo posterior. Se puede ejecutar sin conexión, credenciales, modelos ni Podman. [Guía de comparación](docs/comparar-revisiones.md)
 
+Para actualizar automatizaciones del checkout anterior, consulta la [tabla de scripts, subcomandos e imports de Python](CONTRIBUTING.md#migrating-root-scripts).
+
 ## Demo sin modelo
 
 El inspector también está disponible en v1.6.0. Desde la rama actual, usa Python y su biblioteca estándar para leer un registro de evaluación incluido en el clon.
@@ -71,6 +73,12 @@ En un clon que incluya la CLI unificada, ejecuta `python3 -m code_review_orchest
 | `inspect_project.py` | `inspect-project` |
 | `export_runs.py` | `export-runs` |
 
+Para consultar en JSON el ejemplo aprobado desde el checkout actual, ejecuta
+
+```bash
+python3 -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
+```
+
 Usa la CLI unificada para las nuevas invocaciones en la rama actual. Los ejemplos de v1.7.0 usan los scripts históricos de ese tag.
 
 ## Guarda tu propia pareja
@@ -91,7 +99,7 @@ python3 -B compare_review_runs.py --seleccion "$work/pair.json" \
   --repo "$demo/repo.git" --format markdown
 ```
 
-Con informes propios, apunta `--root` a su colección y `--repo` al clon que contiene los commits revisados. Usa un archivo nuevo para el inventario y un destino libre para el plan. Elige dos valores de `registros[].directorio`. Cada fila identifica una ubicación. Puede haber copias y un candidato puede tener varios informes. `--selected-path` exige la ruta archivada exacta. Para un candidato conocido, usa el [buscador](find_review_runs.py) con `--root COLECCIÓN --candidate SHA` y su SHA completo. Los filtros de ruta y estado y el JSON que consume el selector pertenecen al modo inventario.
+Con informes propios, apunta `--root` a su colección y `--repo` al clon que contiene los commits revisados. Usa un archivo nuevo para el inventario y un destino libre para el plan. Elige dos valores de `registros[].directorio`. Cada fila identifica una ubicación. Puede haber copias y un candidato puede tener varios informes. `--selected-path` exige la ruta archivada exacta. Para un candidato conocido, usa el [buscador de v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/v1.7.0/find_review_runs.py) con `--root COLECCIÓN --candidate SHA` y su SHA completo. Los filtros de ruta y estado y el JSON que consume el selector pertenecen al modo inventario.
 
 Una búsqueda completa puede devolver cero filas y código **0**. Con **1**, se conservan las coincidencias verificadas. Consulta `incidencias` y `sin_clasificar` antes de dar la búsqueda por exhaustiva. Puedes guardar dos ubicaciones distintas con `informe_disponible` que figuren entre las filas verificadas de un inventario parcial. Cero hallazgos es el recuento de un informe disponible. En un intento interrumpido, `hallazgos: null` expresa que se desconoce el recuento.
 

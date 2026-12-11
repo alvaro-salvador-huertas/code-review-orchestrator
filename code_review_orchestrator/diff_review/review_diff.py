@@ -517,10 +517,8 @@ def run_review(materials, output, *, model=None, provider=None, reasoning_effort
     return result
 
 
-def preview_command(repo, pr, files, criteria, reviewer_options, *, unified=False):
-    entry = (["-m", "code_review_orchestrator", "review-diff"] if unified else
-             [str(Path(__file__).resolve().parents[2] / "review_diff.py")])
-    command = [sys.executable, "-B", *entry, "--repo", str(repo),
+def preview_command(repo, pr, files, criteria, reviewer_options):
+    command = [sys.executable, "-B", "-m", "code_review_orchestrator", "review-diff", "--repo", str(repo),
                "--base", pr["ancestro_comun"], "--candidate", pr["candidato"]]
     for path in files:
         command.extend(["--file", path])
@@ -600,8 +598,7 @@ def from_preview(repo, path):
 
 
 def main(argv=None, *, prog=None):
-    planner_help = ("python3 -m code_review_orchestrator plan-pr-review --help" if prog else
-                    "plan_pr_review.py --help")
+    planner_help = "python3 -m code_review_orchestrator plan-pr-review --help"
     parser = argparse.ArgumentParser(
         prog=prog, description=__doc__,
         epilog=f"Para planificar una revisión desde una petición, usa {planner_help}.")
@@ -705,7 +702,7 @@ def main(argv=None, *, prog=None):
             if args.pr_url is not None:
                 preview["pull_request"] = pr
                 preview["comando_vista_previa"] = preview_command(
-                    repo, pr, args.file, args.criterion, reviewer_options, unified=prog is not None)
+                    repo, pr, args.file, args.criterion, reviewer_options)
             if reviewer_options:
                 preview["seleccion_revisor"] = reviewer_config.frozen_document(selected)
             content = json_bytes(preview)

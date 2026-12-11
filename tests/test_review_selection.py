@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from case_evidence import snapshot_tree
 from evals.compare_review_runs.fixtures import build_cases, materials_for, write_review
-import find_review_runs
+from code_review_orchestrator.saved_reviews import inventory
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -36,23 +36,23 @@ class ReviewSelection(unittest.TestCase):
         self.inventory = self.repo.parent / "inventario.json"
         self.plan = self.area / "pareja elegida.json"
 
-    def cli(self, script, *args):
-        return subprocess.run([sys.executable, "-B", PROJECT / script, *args],
-                              cwd=self.area, capture_output=True, text=True, timeout=15)
+    def cli(self, command, *args):
+        return subprocess.run([sys.executable, "-B", "-m", "code_review_orchestrator", command, *args],
+                              cwd=PROJECT, capture_output=True, text=True, timeout=15)
 
     def scan(self, *args):
-        result = self.cli("find_review_runs.py", "--root", self.archive, "--inventory", "--format", "json", *args)
+        result = self.cli("inventory", "--root", self.archive, "--inventory", "--format", "json", *args)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.inventory.write_text(result.stdout)
         return json.loads(result.stdout)
 
     def select(self, older=None, later=None, target=None):
-        return self.cli("select_review_runs.py", "--inventario", self.inventory,
+        return self.cli("select", "--inventario", self.inventory,
                         "--anterior", (older or self.old).relative_to(self.inventory.parent),
                         "--posterior", later or self.new, "--guardar", target or self.plan)
 
     def compare(self, *args):
-        return self.cli("compare_review_runs.py", "--repo", self.repo, "--seleccion", self.plan, "--format", "json", *args)
+        return self.cli("compare", "--repo", self.repo, "--seleccion", self.plan, "--format", "json", *args)
 
     def rejected(self, result, detail):
         self.assertEqual((result.returncode, result.stdout), (2, ""))
@@ -76,7 +76,7 @@ class ReviewSelection(unittest.TestCase):
         self.plan = self.plan.rename(self.area / "plan trasladado.json")
         pair = self.compare("--ci")
         self.assertEqual((pair.returncode, pair.stderr), (1, ""))
-        direct = self.cli("compare_review_runs.py", "--repo", self.repo, "--anterior", self.old,
+        direct = self.cli("compare", "--repo", self.repo, "--anterior", self.old,
                           "--posterior", self.new, "--format", "json", "--ci")
         self.assertEqual((pair.returncode, pair.stdout), (direct.returncode, direct.stdout))
         result = json.loads(pair.stdout)
@@ -125,8 +125,8 @@ class ReviewSelection(unittest.TestCase):
         errors = StringIO()
         with self.inventory.open("w") as out, redirect_stdout(out), redirect_stderr(errors), \
                 patch("os.scandir", side_effect=selective_scandir):
-            code = find_review_runs.main(["--root", str(self.archive), "--inventory",
-                                          "--selected-path", SOURCE, "--format", "json"])
+            code = inventory.main(["--root", str(self.archive), "--inventory",
+                                   "--selected-path", SOURCE, "--format", "json"])
         self.assertEqual(code, 1)
         self.assertIn(str(inaccessible), errors.getvalue())
         data = json.loads(self.inventory.read_bytes())
@@ -199,7 +199,7 @@ class ReviewSelection(unittest.TestCase):
         row = next(r for r in data["registros"] if r["directorio"] == str(self.new))
         record["diff_local"] = {"base": row["commit_base"], "candidato": "a" * 40}
         result.write_text(json.dumps(record))
-        current = self.cli("find_review_runs.py", "--root", self.archive, "--inventory", "--format", "json")
+        current = self.cli("inventory", "--root", self.archive, "--inventory", "--format", "json")
         self.assertEqual(current.returncode, 1)
         issue, = json.loads(current.stdout)["incidencias"]
         self.assertEqual(issue["directorio"], str(self.new))

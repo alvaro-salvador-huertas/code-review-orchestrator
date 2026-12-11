@@ -32,14 +32,14 @@ class TestInspectDemo(unittest.TestCase):
     def query(self, scenario, output_format=None, *, root=ROOT, cwd=ROOT):
         examples = root / "examples/inspect_run"
         before = snapshot(examples)
-        command = [sys.executable, "-B", str(root / "inspect_run.py"),
+        command = [sys.executable, "-B", "-m", "code_review_orchestrator", "inspect-run",
                    "--run", os.path.relpath(examples / scenario, cwd)]
         if output_format is not None:
             command.extend(["--format", output_format])
         # Sin credenciales heredadas ni ejecutables externos disponibles en PATH.
         environment = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR")
                        if key in os.environ}
-        environment.update(PATH="", PYTHONIOENCODING="utf-8", PYTHONNOUSERSITE="1")
+        environment.update(PATH="", PYTHONIOENCODING="utf-8", PYTHONNOUSERSITE="1", PYTHONPATH=str(root))
         try:
             return subprocess.run(command, cwd=cwd, env=environment, capture_output=True,
                                   text=True, encoding="utf-8", timeout=10)
@@ -108,7 +108,7 @@ class TestInspectDemo(unittest.TestCase):
             cwd = Path(temporary)
             root = cwd / "clon con espacios"
             shutil.copytree(EXAMPLES, root / "examples/inspect_run")
-            sources = copy_inspector(ROOT, root)
+            sources = copy_inspector(ROOT, root, unified_cli=True)
             self.assertIn("code_review_orchestrator/inspection/run.py", sources)
             before = snapshot(root)
             for scenario, state, run_code, query_code in (

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-import compare_review_runs as comparison
+from code_review_orchestrator.saved_reviews import comparison
 from case_evidence import snapshot_tree
 from evals.compare_review_runs.evaluate import CASES, evaluate
 from evals.compare_review_runs.fixtures import build_cases
@@ -36,7 +36,7 @@ class CompareReviewRuns(unittest.TestCase):
         return repo, root / ident
 
     def cli(self, repo, trial, *extra, text=True):
-        return subprocess.run([sys.executable, "-B", str(ROOT / "compare_review_runs.py"), "--repo", str(repo),
+        return subprocess.run([sys.executable, "-B", "-m", "code_review_orchestrator", "compare", "--repo", str(repo),
                                "--anterior", str(trial / "older"), "--posterior", str(trial / "later"), *extra],
                               text=text, capture_output=True, check=False, timeout=15)
 

@@ -63,7 +63,7 @@ def inventory_rows(inventory):
             and isinstance(data.get("registros"), list) and isinstance(data.get("incidencias"), list)
             and type(data.get("sin_clasificar")) is int and data["sin_clasificar"] >= 0
             and isinstance(data.get("filtros"), dict) and set(data["filtros"]) == {"estado", "ruta_seleccionada"},
-            "Se requiere el JSON de find_review_runs.py --inventory --format json")
+            "Se requiere el JSON de python3 -m code_review_orchestrator inventory --inventory --format json")
     state = "incompleta" if data["incidencias"] or data["sin_clasificar"] else "completa"
     require(data.get("estado") == state, "El estado del inventario es incoherente con sus incidencias y filtros")
     filters = data["filtros"]

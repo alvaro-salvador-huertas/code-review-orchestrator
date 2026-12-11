@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -46,6 +47,7 @@ class CompareReviewHistory(unittest.TestCase):
     def run_command(self, command, *, cwd=ROOT):
         before = snapshot_tree(self.root)
         completed = subprocess.run([sys.executable, "-B", *command], cwd=cwd,
+                                   env={**os.environ, "PYTHONPATH": str(ROOT)},
                                    capture_output=True, check=False, timeout=20)
         self.assertEqual(snapshot_tree(self.root), before)
         return completed
@@ -53,7 +55,7 @@ class CompareReviewHistory(unittest.TestCase):
     def cli(self, *options, fmt="json", cwd=ROOT, reports=None):
         if reports is None:
             reports = self.reports
-        return self.run_command([ROOT / "compare_review_history.py", "--repo", self.repo,
+        return self.run_command(["-m", "code_review_orchestrator", "history", "--repo", self.repo,
                                  "--format", fmt, *options, *reports], cwd=cwd)
 
     def result(self, *options):
@@ -77,7 +79,7 @@ class CompareReviewHistory(unittest.TestCase):
         # La generación escribe el único artefacto nuevo; verificar los informes por separado.
         original = snapshot_tree(self.inputs)
         completed = subprocess.run(
-            [sys.executable, "-B", ROOT / "compare_review_runs.py", "--repo", self.repo,
+            [sys.executable, "-B", "-m", "code_review_orchestrator", "compare", "--repo", self.repo,
              "--anterior", self.reports[first - 1], "--posterior", self.reports[first],
              "--generar-decisiones", path, "--format", "json"], capture_output=True, check=False, timeout=20)
         self.assertEqual((completed.returncode, completed.stderr), (0, b""))

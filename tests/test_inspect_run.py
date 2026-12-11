@@ -15,7 +15,7 @@ from code_review_orchestrator.inspection import run as inspect_run
 from case_evidence import snapshot_tree
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "inspect_run.py"
+ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ("raise RuntimeError('ESTAS PRUEBAS NO DEBEN IMPORTARSE')\n"
              "import unittest\nclass Historicas(unittest.TestCase):\n"
              "    def test_a(self): pass\n    def test_b(self): pass\n")
@@ -339,10 +339,10 @@ class TestInspectRun(unittest.TestCase):
     def test_cli_codigos_propios_desde_otro_directorio(self):
         self.technical_stop()
         self.write_records()
-        command = [sys.executable, "-B", str(SCRIPT)]
+        command = [sys.executable, "-B", "-m", "code_review_orchestrator", "inspect-run"]
         def call(args):
             return subprocess.run(command+args, cwd=self.root, capture_output=True,
-                                  env=dict(os.environ, PATH=""), text=True, timeout=5)
+                                  env=dict(os.environ, PATH="", PYTHONPATH=str(ROOT)), text=True, timeout=5)
         before = snapshot_tree(self.root)
         completed = call(["--run", "registro general"])
         self.assertEqual(completed.returncode, 0, completed.stderr)
