@@ -2,7 +2,7 @@
 
 [English](release-notes-v2.0.0.md) · **Español**
 
-**Cambio incompatible.** El candidato a v2.0.0 elimina once scripts Python de la raíz del repositorio y sus nombres de importación de nivel superior. Si una tarea programada llama a `inspect_run.py` o un programa Python importa `inspect_run`, actualiza la invocación antes de cambiar de checkout. La última versión estable publicada es [v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0).
+**Cambio incompatible.** La versión v2.0.0 elimina once scripts Python de la raíz del repositorio y sus nombres de importación de nivel superior. Si una tarea programada llama a `inspect_run.py` o un programa Python importa `inspect_run`, actualiza la invocación al migrar desde [v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0).
 
 ## Migrar una automatización
 
@@ -12,17 +12,17 @@ Desde la raíz del **tag v1.7.0**, consulta en JSON el registro sintético inclu
 python3 -B inspect_run.py --run examples/inspect_run/aprobada --format json
 ```
 
-Desde la raíz del **checkout candidato a v2.0.0**, ejecuta la misma consulta.
+Desde la raíz de un **checkout de v2.0.0**, ejecuta la misma consulta con la CLI unificada.
 
 ```bash
 python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
 ```
 
-Ambos comandos terminan con código 0. En el JSON, `consulta.estado` vale `completada` y `ejecucion.estado` vale `aprobada`. En un script de terminal o una tarea programada, fija el directorio de trabajo en el checkout candidato y pasa los argumentos originales después del subcomando. En Python, cambia `from inspect_run import read_inspection` por `from code_review_orchestrator.inspection.run import read_inspection`. Revisa también las invocaciones con `python3 -m OLD_NAME`, `runpy` o `importlib` que carguen uno de los nombres o archivos retirados. [Las once equivalencias de terminal y Python](../CONTRIBUTING.md#migrating-root-scripts)
+Ambos comandos terminan con código 0. En el JSON, `consulta.estado` vale `completada` y `ejecucion.estado` vale `aprobada`. En un script de terminal o una tarea programada, fija el directorio de trabajo en el checkout de v2.0.0 y pasa los argumentos originales después del subcomando. En Python, cambia `from inspect_run import read_inspection` por `from code_review_orchestrator.inspection.run import read_inspection`. Revisa también las invocaciones con `python3 -m OLD_NAME`, `runpy` o `importlib` que carguen uno de los nombres o archivos retirados. [Las once equivalencias de terminal y Python](../CONTRIBUTING.md#migrating-root-scripts)
 
-Entre v1.7.0 y este candidato también se trasladaron seis módulos de soporte. Si tu código importaba directamente utilidades de planificación, entrega, flujo de proyectos o diagnóstico de tiempos de espera, encontrarás sus implementaciones en `planning/`, `projects/` y `diff_review/` dentro del paquete. [Mapa del paquete](../CONTRIBUTING.md#package-map)
+Entre v1.7.0 y v2.0.0 también se trasladaron seis módulos de soporte. Si tu código importaba directamente utilidades de planificación, entrega, flujo de proyectos o diagnóstico de tiempos de espera, encontrarás sus implementaciones en `planning/`, `projects/` y `diff_review/` dentro del paquete. [Mapa del paquete](../CONTRIBUTING.md#package-map)
 
-Para probar el recorrido de revisiones guardadas en el checkout candidato, ejecuta la demo sin conexión con Python 3.12 y Git.
+Para probar el recorrido de revisiones guardadas en el checkout de v2.0.0, ejecuta la demo sin conexión con Python 3.12 y Git.
 
 ```bash
 python3 -B examples/compare_review_runs/demo.py --seleccion
