@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from case_evidence import snapshot_tree
 from evals.compare_review_runs.fixtures import git_fixture, materials_for, write_review
-import find_review_runs
+from code_review_orchestrator.saved_reviews import inventory
 from code_review_orchestrator.diff_review.review_diff import json_bytes
 
 
@@ -32,8 +32,8 @@ class ReviewInventory(unittest.TestCase):
         self.root.mkdir()
 
     def cli(self, *args, fmt="json"):
-        return subprocess.run([sys.executable, "-B", PROJECT / "find_review_runs.py", "--root", self.root,
-                               "--format", fmt, *args], cwd=self.area, text=True, capture_output=True, timeout=15)
+        return subprocess.run([sys.executable, "-B", "-m", "code_review_orchestrator", "inventory", "--root", self.root,
+                               "--format", fmt, *args], cwd=PROJECT, text=True, capture_output=True, timeout=15)
 
     def collection(self):
         repo = self.area / "repo.git"
@@ -103,9 +103,9 @@ class ReviewInventory(unittest.TestCase):
                           for r in (older, later)], [
                               (str(self.root / "inicial"), self.first, [SOURCE], 0),
                               (str(self.root / "cálculo"), self.second, [SOURCE], 1)])
-        pair = subprocess.run([sys.executable, "-B", PROJECT / "compare_review_runs.py", "--repo", repo,
+        pair = subprocess.run([sys.executable, "-B", "-m", "code_review_orchestrator", "compare", "--repo", repo,
                                "--anterior", older["directorio"], "--posterior", later["directorio"],
-                               "--format", "json"], cwd=self.area, capture_output=True, text=True, timeout=15)
+                               "--format", "json"], cwd=PROJECT, capture_output=True, text=True, timeout=15)
         self.assertEqual((pair.returncode, pair.stderr), (0, ""))
         comparison = json.loads(pair.stdout)
         self.assertEqual([comparison[role]["commits"]["candidato"] for role in ("anterior", "posterior")],
@@ -301,7 +301,7 @@ class ReviewInventory(unittest.TestCase):
         path = complete / "resultado.json"
         path.write_bytes(path.read_bytes().ljust(131073, b" "))
         with patch("os.open", wraps=os.open) as opened:
-            result = find_review_runs.search(self.root)
+            result = inventory.search(self.root)
         opened.assert_not_called()
         self.assertEqual(result["estado"], "incompleta")
         issue, = result["incidencias"]
@@ -332,10 +332,10 @@ class ReviewInventory(unittest.TestCase):
             return scandir(path)
 
         stdout, stderr = StringIO(), StringIO()
-        with patch.object(find_review_runs.os, "scandir", side_effect=selective_scandir) as scan, \
+        with patch.object(inventory.os, "scandir", side_effect=selective_scandir) as scan, \
                 redirect_stdout(stdout), redirect_stderr(stderr):
-            code = find_review_runs.main(["--root", str(self.root), "--inventory", "--selected-path", SOURCE,
-                                          "--status", "informe_disponible", "--format", "json"])
+            code = inventory.main(["--root", str(self.root), "--inventory", "--selected-path", SOURCE,
+                                   "--status", "informe_disponible", "--format", "json"])
         scan.assert_any_call(str(inaccessible))
         result = json.loads(stdout.getvalue())
         self.assertEqual((code, result["estado"], result["sin_clasificar"]), (1, "incompleta", 0))
@@ -367,7 +367,7 @@ class ReviewInventory(unittest.TestCase):
                     return scandir(path)
 
                 with patch.object(Path, "lstat", cannot_stat), patch("os.scandir", side_effect=list_directory):
-                    result = find_review_runs.search(self.root)
+                    result = inventory.search(self.root)
                 self.assertEqual((result["estado"], result["sin_clasificar"]), ("incompleta", 0))
                 self.assertEqual([row["directorio"] for row in result["registros"]], [str(complete)])
                 issue, = result["incidencias"]

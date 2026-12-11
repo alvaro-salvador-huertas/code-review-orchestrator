@@ -445,7 +445,7 @@ anidamiento. Una aprobación lo deja listo para revisión humana; no lo incorpor
 Permite como máximo dos llamadas por rol, con reservas persistentes y sin
 reintentos técnicos. Conserva la validación histórica de `review_project.py` y
 añade una vía explícita para entregas nuevas. Sus resúmenes se consultan con
-[`inspect_project.py`](inspector-proyectos.md); el inspector del benchmark
+[`inspect-project`](inspector-proyectos.md); el inspector del benchmark
 y sus contratos permanecen iguales.
 La [primera ejecución real](../evals/tareas_reales/inspect_json/orquestacion-real-2026-10-18.md)
 acreditó una corrección automática tras pruebas fallidas y se detuvo por timeout

@@ -273,7 +273,7 @@ La reparación independiente puede devolver 3 ante un timeout de comprobación
 previa de CLI; la orquestación estricta identifica ese timeout y se detiene
 con 4. No se traducen los códigos de una CLI como si fueran los de otra.
 
-| Código | `run_case.py` | `inspect_run.py` |
+| Código | `run_case.py` | `inspect-run` |
 | --- | --- | --- |
 | 0 | Proceso terminado y registro conservado, aunque las pruebas fallen. | Consulta completada, aunque la ejecución consultada fallara. |
 | 1 | Timeout o error al preparar, ejecutar o guardar. | Consulta incompleta por archivos o datos; muestra lo disponible y el diagnóstico. |

@@ -63,8 +63,7 @@ class ReviewDiffTests(unittest.TestCase):
     def test_cli_preview_uses_commits_ignores_dirty_checkout_and_preserves_git(self):
         self.file.write_text("LOCAL_ONLY = True\n", encoding="utf-8")
         index = (self.repo / ".git" / "index").read_bytes()
-        cli = Path(__file__).resolve().parents[1] / "review_diff.py"
-        cmd = [sys.executable, "-B", str(cli), "--repo", str(self.repo), "--base", self.base,
+        cmd = [sys.executable, "-B", "-m", "code_review_orchestrator", "review-diff", "--repo", str(self.repo), "--base", self.base,
                "--candidate", self.head, "--file", "app.py", "--criterion", self.criteria[0]]
         preview = subprocess.run(cmd, capture_output=True, check=True, timeout=15)
         result = json.loads(preview.stdout)
@@ -77,7 +76,7 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertEqual((self.repo / ".git" / "index").read_bytes(), index)
         self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.head)
 
-    def pr_cli(self, base, head, *options, unified=False):
+    def pr_cli(self, base, head, *options):
         gh = self.root / "gh"
         gh.write_text(
             "#!/bin/sh\n"
@@ -87,12 +86,9 @@ class ReviewDiffTests(unittest.TestCase):
             f"echo {base}\necho {head}\n"
         )
         gh.chmod(0o700)
-        cli = Path(__file__).resolve().parents[1] / "review_diff.py"
-        entry = ["-m", "code_review_orchestrator", "review-diff"] if unified else [str(cli)]
         return subprocess.run(
-            [sys.executable, "-B", *entry, "--repo", str(self.repo),
+            [sys.executable, "-B", "-m", "code_review_orchestrator", "review-diff", "--repo", str(self.repo),
              "--pr-url", "https://github.com/example/project/pull/7", *options],
-            cwd=cli.parent if unified else None,
             env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"]},
             capture_output=True, timeout=15,
         )
@@ -101,8 +97,7 @@ class ReviewDiffTests(unittest.TestCase):
         return self.pr_cli(base, head, "--file", "app.py", "--criterion", self.criteria[0], *extra)
 
     def local_cli(self, *options):
-        cli = Path(__file__).resolve().parents[1] / "review_diff.py"
-        return subprocess.run([sys.executable, "-B", str(cli), "--repo", str(self.repo), *options],
+        return subprocess.run([sys.executable, "-B", "-m", "code_review_orchestrator", "review-diff", "--repo", str(self.repo), *options],
                               env={**os.environ, "PATH": str(self.root)}, capture_output=True, timeout=15)
 
     def test_list_local_files_compares_diverged_tips_and_feeds_preview(self):
@@ -262,24 +257,15 @@ class ReviewDiffTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         preview = json.loads(result.stdout)
         command = preview["comando_vista_previa"]
-        self.assertEqual(command[3:], [
+        self.assertEqual(command, [
+            sys.executable, "-B", "-m", "code_review_orchestrator", "review-diff",
             "--repo", str(self.repo.resolve()), "--base", self.base, "--candidate", candidate,
             "--file", "app.py", "--file", "other.py", "--criterion", self.criteria[0],
             "--criterion", quoted, "--criterion=--help", *options,
         ])
-        unified = self.pr_cli(advanced, candidate, "--file", "app.py", "--criterion", self.criteria[0],
-                              "--file", "other.py", "--criterion", quoted, "--criterion=--help",
-                              *options, unified=True)
-        self.assertEqual(unified.returncode, 0, unified.stderr)
-        unified_preview = json.loads(unified.stdout)
-        unified_command = unified_preview.pop("comando_vista_previa")
-        self.assertEqual(unified_command, [*command[:2], "-m", "code_review_orchestrator", "review-diff",
-                                           *command[3:]])
-        self.assertEqual(unified_preview, {key: value for key, value in preview.items()
-                                          if key != "comando_vista_previa"})
         gh_log = self.root / "gh.called"
         (self.root / "gh").write_text('#!/bin/sh\ntouch "$0.called"\nexit 1\n')
-        replay = subprocess.run(command, cwd=self.root, capture_output=True, timeout=15,
+        replay = subprocess.run(command, cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=15,
                                 env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"]})
         self.assertFalse(gh_log.exists())
         self.assertEqual(replay.returncode, 0, replay.stderr)
@@ -287,10 +273,6 @@ class ReviewDiffTests(unittest.TestCase):
         for key in ("estado", "materiales", "instrucciones", "esquema", "seleccion_revisor"):
             self.assertEqual(repeated[key], preview[key])
         self.assertNotIn("comando_vista_previa", repeated)
-        replay_unified = subprocess.run(unified_command, cwd=Path(__file__).resolve().parents[1],
-                                       capture_output=True, timeout=15)
-        self.assertEqual((replay_unified.returncode, replay_unified.stdout, replay_unified.stderr),
-                         (replay.returncode, replay.stdout, replay.stderr))
 
     def test_pr_preview_excludes_changes_only_in_advanced_base(self):
         self.git("checkout", "-qb", "advanced", self.base)

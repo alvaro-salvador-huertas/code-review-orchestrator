@@ -22,7 +22,7 @@ Use -- para indicar archivos cuyos nombres empiezan por guion.
 Opciones:
   -h, --help  Muestra esta ayuda y termina.
 """
-HELP = _HELP.format(command="python3 -B export_runs.py")
+HELP = _HELP.format(command="python3 -m code_review_orchestrator export-runs")
 
 
 class JsonNumber:

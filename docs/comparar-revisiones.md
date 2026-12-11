@@ -36,7 +36,7 @@ python3 -B -m code_review_orchestrator inventory --root "$carpeta/demo/revisione
 
 Indica el SHA completo en minúsculas (40 o 64 dígitos hexadecimales). En
 texto, cada directorio absoluto aparece en una línea que se puede copiar
-como argumento de `--anterior` o `--posterior` de `compare_review_runs.py`.
+como argumento de `--anterior` o `--posterior` de `python3 -m code_review_orchestrator compare`.
 En JSON usa `registros[].directorio` directamente. Elige por base, selección
 y estado del informe. Dos ubicaciones pueden contener copias de una revisión.
 
@@ -73,7 +73,7 @@ Selección exacta de src/informe final.py con informe disponible:
 ```
 
 El candidato de la primera es la base de la segunda. La demo pasa ambos
-valores de `registros[].directorio` a `compare_review_runs.py` como
+valores de `registros[].directorio` a `python3 -m code_review_orchestrator compare` como
 `--anterior` y `--posterior`. En el Markdown aparece el hallazgo del
 subtotal en la línea 3. La ubicación que seleccionó `tests/informe final.py`
 queda fuera de esta consulta.
@@ -160,7 +160,7 @@ python3 -B examples/compare_review_runs/demo.py --seleccion
 
 Puedes conservar los datos con `--output` y repetir la elección. La demo
 deja el inventario filtrado en `inventario.json`. Para tu colección, guarda
-la salida de `find_review_runs.py --root COLECCIÓN --inventory --format json`
+la salida de `python3 -m code_review_orchestrator inventory --root COLECCIÓN --inventory --format json`
 con los filtros que necesites.
 
 ```bash
@@ -441,7 +441,7 @@ pendientes, si las hay.
 El historial solo encadena correspondencias confirmadas entre revisiones
 vecinas. Si B no cubre un archivo observado en A y C, verás los dos extremos
 y el hueco en B. La continuidad a través de B queda abierta. Para examinar
-la semejanza de los extremos, ejecuta `compare_review_runs.py` con A en
+la semejanza de los extremos, ejecuta `python3 -m code_review_orchestrator compare` con A en
 `--anterior` y C en `--posterior`. Esa comparación aporta evidencia sobre
 los extremos del hueco. Una corrección o una reintroducción requiere
 evidencia adicional.
@@ -458,7 +458,7 @@ sin esa decisión, porque la evidencia guardada no distingue las copias.
 
 ### Aplicar decisiones por paso
 
-Reutiliza el archivo que produce `compare_review_runs.py --generar-decisiones`
+Reutiliza el archivo que produce `python3 -m code_review_orchestrator compare --generar-decisiones`
 para ese par ordenado. Indica el número del paso y el archivo. El paso 1
 une R1 con R2 y el paso 2 une R2 con R3. Repite la opción para aportar más
 archivos.

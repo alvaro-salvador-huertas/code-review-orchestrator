@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -35,11 +36,13 @@ class CompareReviewDecisions(unittest.TestCase):
         self.assertEqual(self.before, snapshot_tree(self.trial))
 
     def cli(self, *extra, left=None, right=None, cwd=None, json_output=True):
-        command = [sys.executable, "-B", str(ROOT / "compare_review_runs.py"), "--repo", self.repo,
+        command = [sys.executable, "-B", "-m", "code_review_orchestrator", "compare", "--repo", self.repo,
                    "--anterior", left or self.trial / "older", "--posterior", right or self.trial / "later", "--ci"]
         if json_output:
             command.extend(("--format", "json"))
-        return subprocess.run([*command, *extra], cwd=cwd, text=True, capture_output=True, check=False, timeout=15)
+        return subprocess.run([*command, *extra], cwd=cwd,
+                              env={**os.environ, "PYTHONPATH": str(ROOT)},
+                              text=True, capture_output=True, check=False, timeout=15)
 
     def generate(self, code=2):
         response = self.cli("--generar-decisiones", self.path)

@@ -22,7 +22,7 @@ from process_environment import process_environment
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ("orchestrate_project.py", *project_flow.FLOW_SOURCES, "repair_project.py", "review_project.py",
           *project_flow.TASK_CONFIG_SOURCES, "project_flow_runner.py", "project_test_inventory.py", "review_case.py",
-          "inspect_project.py", "export_runs.py",
+          "code_review_orchestrator/__main__.py",
           "code_review_orchestrator/inspection/__init__.py", "code_review_orchestrator/inspection/project.py",
           "code_review_orchestrator/exporting/__init__.py", "code_review_orchestrator/exporting/csv_runs.py",
           *project_flow.SUPPORT)
@@ -179,10 +179,10 @@ sys.exit(setting.get('exit_code', 0))
         self.assertFalse((self.root/"beta.py").exists())
         return result
 
-    def cli(self, script, *args):
+    def cli(self, *args):
         with process_environment("evaluation") as environment:
             environment["PATH"] = str(self.temporary) + os.pathsep + environment["PATH"]
-            return subprocess.run([str(Path(sys.executable).resolve()), "-B", str(self.root/script), *map(str, args)],
+            return subprocess.run([str(Path(sys.executable).resolve()), "-B", *map(str, args)],
                 cwd=self.root, env=environment, capture_output=True, timeout=30)
 
     def test_two_tasks_same_engine_existing_and_absent(self):
@@ -353,13 +353,13 @@ sys.exit(setting.get('exit_code', 0))
         completed = self.cli("orchestrate_project.py", "--task-config", self.config_path("marcador-beta"), "--max-attempts", "1")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         run = next(p for p in (self.root/"runs").iterdir() if "_orchestrate_" in p.name)
-        query = self.cli("inspect_project.py", "--run", run, "--format", "json")
+        query = self.cli("-m", "code_review_orchestrator", "inspect-project", "--run", run, "--format", "json")
         self.assertEqual((query.returncode, query.stderr), (0, b""))
         result = json.loads(query.stdout)
         self.assertEqual(result["ejecucion"]["caso"], "marcador-beta")
         query_file = self.temporary/"consulta.json"
         query_file.write_bytes(query.stdout)
-        exported = self.cli("export_runs.py", query_file)
+        exported = self.cli("-m", "code_review_orchestrator", "export-runs", query_file)
         self.assertEqual((exported.returncode, exported.stderr), (0, b""))
         self.assertIn(b'"marcador-beta"', exported.stdout)
 

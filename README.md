@@ -8,6 +8,8 @@ The latest stable release is [v1.7.0](https://github.com/alvaro-salvador-huertas
 
 <a id="inicio-rápido-sin-credenciales"></a>
 
+Migrating automation from an earlier checkout? See the [script, subcommand and Python import table](CONTRIBUTING.md#migrating-root-scripts).
+
 ## Quick start
 
 Clone the public repository at the v1.7.0 tag. This step uses the network.
@@ -52,6 +54,12 @@ In a checkout that includes the unified CLI, run `python3 -m code_review_orchest
 | `inspect_run.py` | `inspect-run` |
 | `inspect_project.py` | `inspect-project` |
 | `export_runs.py` | `export-runs` |
+
+From the current checkout, read the approved sample as JSON
+
+```bash
+python3 -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
+```
 
 Use the unified CLI on the current branch for new commands. The v1.7.0 examples use the historical scripts shipped with that tag.
 
