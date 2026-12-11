@@ -27,11 +27,11 @@ python3 -B examples/compare_review_runs/demo.py --seleccion
 
 La [demo](examples/compare_review_runs/demo.py) crea dos informes sintéticos en un directorio temporal. `later` aparece primero en el inventario, pero la elección guardada usa `older` como **anterior** y `later` como **posterior**. Al reabrir el plan, el resumen Markdown señala el subtotal de `src/informe final.py` como hallazgo solo posterior. Se puede ejecutar sin conexión, credenciales, modelos ni Podman. [Guía de comparación](docs/comparar-revisiones.md)
 
-Para actualizar automatizaciones del checkout anterior, consulta la [tabla de scripts, subcomandos e imports de Python](CONTRIBUTING.md#migrating-root-scripts).
+Para migrar al candidato v2.0.0, consulta las [notas de migración](docs/notas-v2.0.0.md) y la [tabla de scripts, subcomandos e imports de Python](CONTRIBUTING.md#migrating-root-scripts).
 
 ## Demo sin modelo
 
-El inspector también está disponible en v1.6.0. Desde la rama actual, usa Python y su biblioteca estándar para leer un registro de evaluación incluido en el clon.
+El inspector también está disponible en v1.6.0. Desde el checkout candidato a v2.0.0, usa Python y su biblioteca estándar para leer un registro de evaluación incluido en el clon.
 
 ```bash
 python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada
@@ -57,7 +57,7 @@ python3 -B inspect_run.py --run examples/inspect_run/aprobada
 
 ## CLI unificada
 
-En un clon que incluya la CLI unificada, ejecuta `python3 -m code_review_orchestrator --help` desde la raíz. No requiere instalación. Usa los mismos argumentos con el nuevo subcomando o añade `--help` para consultar sus opciones.
+En el checkout candidato a v2.0.0, ejecuta `python3 -m code_review_orchestrator --help` desde la raíz. No requiere instalación. Usa los mismos argumentos con el nuevo subcomando o añade `--help` para consultar sus opciones.
 
 | Script histórico | A continuación de `python3 -m code_review_orchestrator` |
 | --- | --- |
@@ -73,7 +73,7 @@ En un clon que incluya la CLI unificada, ejecuta `python3 -m code_review_orchest
 | `inspect_project.py` | `inspect-project` |
 | `export_runs.py` | `export-runs` |
 
-Para consultar en JSON el ejemplo aprobado desde el checkout actual, ejecuta
+Para consultar en JSON el ejemplo aprobado desde el checkout candidato, ejecuta
 
 ```bash
 python3 -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json

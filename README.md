@@ -8,7 +8,7 @@ The latest stable release is [v1.7.0](https://github.com/alvaro-salvador-huertas
 
 <a id="inicio-rápido-sin-credenciales"></a>
 
-Migrating automation from an earlier checkout? See the [script, subcommand and Python import table](CONTRIBUTING.md#migrating-root-scripts).
+For the v2.0.0 candidate, see the [migration notes](docs/release-notes-v2.0.0.md) and the [script, subcommand and Python import table](CONTRIBUTING.md#migrating-root-scripts).
 
 ## Quick start
 
@@ -39,7 +39,7 @@ The later review reports that the subtotal always starts at zero on line 1 of th
 
 ## Unified command line
 
-In a checkout that includes the unified CLI, run `python3 -m code_review_orchestrator --help` from the repository root. No installation is needed. Use the same arguments with the new subcommand, or add `--help` for its options.
+In the v2.0.0 candidate checkout, run `python3 -m code_review_orchestrator --help` from the repository root. No installation is needed. Use the same arguments with the new subcommand, or add `--help` for its options.
 
 | Historical script | After `python3 -m code_review_orchestrator` |
 | --- | --- |
@@ -55,7 +55,7 @@ In a checkout that includes the unified CLI, run `python3 -m code_review_orchest
 | `inspect_project.py` | `inspect-project` |
 | `export_runs.py` | `export-runs` |
 
-From the current checkout, read the approved sample as JSON
+From the v2.0.0 candidate checkout, read the approved sample as JSON
 
 ```bash
 python3 -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
@@ -106,7 +106,7 @@ The plan stores absolute paths and SHA-256 fingerprints of the report artifacts 
 
 ## Requirements by workflow
 
-The inspector also ships with v1.6.0. From the current checkout, use Python and its standard library to read the bundled synthetic evaluation.
+The inspector also ships with v1.6.0. From the v2.0.0 candidate checkout, use Python and its standard library to read the bundled synthetic evaluation.
 
 ```bash
 python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada
