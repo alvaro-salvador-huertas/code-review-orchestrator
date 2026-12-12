@@ -2,7 +2,7 @@
 
 **English** · [Español](notas-v2.0.0.md)
 
-**Breaking change.** The v2.0.0 candidate removes eleven Python scripts from the repository root and their top-level import names. If a scheduled job calls `inspect_run.py`, or a Python program imports `inspect_run`, update the caller before switching checkouts. The latest published stable release is [v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0).
+**Breaking change.** v2.0.0 removes eleven Python scripts from the repository root and their top-level import names. If a scheduled job calls `inspect_run.py`, or a Python program imports `inspect_run`, update the caller when migrating from [v1.7.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v1.7.0).
 
 ## Migrate an automation
 
@@ -12,17 +12,17 @@ From the root of the **v1.7.0 tag**, read the bundled synthetic run as JSON.
 python3 -B inspect_run.py --run examples/inspect_run/aprobada --format json
 ```
 
-From the root of the **v2.0.0 candidate**, run the same query.
+From the root of a **v2.0.0 checkout**, run the same query with the unified CLI.
 
 ```bash
 python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
 ```
 
-Both commands exit with code 0. In the JSON, `consulta.estado` is `completada` and `ejecucion.estado` is `aprobada`. In a shell script or scheduled job, set the working directory to the candidate checkout and pass the original arguments after the subcommand. For Python callers, replace `from inspect_run import read_inspection` with `from code_review_orchestrator.inspection.run import read_inspection`. Invocations using `python3 -m OLD_NAME`, `runpy` or `importlib` to load a removed name or file also need updating. [All eleven terminal and Python replacements](../CONTRIBUTING.md#migrating-root-scripts)
+Both commands exit with code 0. In the JSON, `consulta.estado` is `completada` and `ejecucion.estado` is `aprobada`. In a shell script or scheduled job, set the working directory to the v2.0.0 checkout and pass the original arguments after the subcommand. For Python callers, replace `from inspect_run import read_inspection` with `from code_review_orchestrator.inspection.run import read_inspection`. Invocations using `python3 -m OLD_NAME`, `runpy` or `importlib` to load a removed name or file also need updating. [All eleven terminal and Python replacements](../CONTRIBUTING.md#migrating-root-scripts)
 
-Six supporting modules also moved between v1.7.0 and this candidate. Code that imported planning, delivery, project flow or timeout helpers directly can find their implementations under `planning/`, `projects/` and `diff_review/` in the package. [Package map](../CONTRIBUTING.md#package-map)
+Six supporting modules also moved between v1.7.0 and v2.0.0. Code that imported planning, delivery, project flow or timeout helpers directly can find their implementations under `planning/`, `projects/` and `diff_review/` in the package. [Package map](../CONTRIBUTING.md#package-map)
 
-To try the saved-review workflow in the candidate checkout, run the offline demo with Python 3.12 and Git.
+To try the saved-review workflow in the v2.0.0 checkout, run the offline demo with Python 3.12 and Git.
 
 ```bash
 python3 -B examples/compare_review_runs/demo.py --seleccion
