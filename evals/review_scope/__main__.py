@@ -15,10 +15,10 @@ def render(report):
     lines = []
     for name, result in report["studies"].items():
         if report["verified_only"]:
-            lines.append(f"{name}: verified {result['observations']} observations")
+            lines.append(f"{name} | Verified observations {result['observations']}")
             continue
         n, neg = result["positives"], result["negatives"]
-        lines.append(f"{name.upper()} | {n} positive, {neg} negative | {result['families']} families")
+        lines.append(f"{name.upper()} | Positives {n} | Negatives {neg} | Families {result['families']}")
         lines.append("Ranking         Complete   Recall@3   Precision@3")
         for method, scores in result["rankings"].items():
             full = f"{scores['complete']}/{n}"
@@ -45,7 +45,7 @@ def render(report):
                          f"turns {baseline['complete']}/{baseline['n']}")
             lines.append(f"Losses: physical {three['physical']}, retrieval {three['retrieval_loss']}, "
                          f"selection {three['selection_loss']}. Ceiling {three['candidate_ceiling']}/{three['n']}")
-            lines.append(f"Paired: {pair['wins']} wins, {pair['ties']} ties, {pair['losses']} losses")
+            lines.append(f"Paired | Wins {pair['wins']} | Ties {pair['ties']} | Losses {pair['losses']}")
             low, high = pair["interval_95"]
             lines.append(f"Delta {pair['delta']*100:+.2f} pp, family 95% interval "
                          f"[{low*100:+.2f}, {high*100:+.2f}] pp, p={pair['p_two_sided']:.4g}")

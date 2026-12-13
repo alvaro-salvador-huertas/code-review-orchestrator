@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from evals.review_scope import data, metrics
-from evals.review_scope.__main__ import main
+from evals.review_scope.__main__ import main, render
 
 
 def question(gold, selected, pool=(0, 1, 2, 3), extra=(), feasible=True):
@@ -179,6 +179,61 @@ class TestSchema(unittest.TestCase):
             data.load_study("selective", dict(spec, sha256="0" * 64), data.DATA)
 
 
+class TestTemporaryExport(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.manifest = self.folder / "manifest.json"
+        self.spec = json.loads((data.DATA / "manifest.json").read_text())
+        self.source = self.folder / "coverage.jsonl"
+        shutil.copyfile(data.DATA / self.source.name, self.source)
+
+    def verify(self, code, diagnostic=""):
+        self.spec["studies"]["coverage"]["sha256"] = hashlib.sha256(self.source.read_bytes()).hexdigest()
+        self.manifest.write_text(json.dumps(self.spec), encoding="utf-8")
+        with patch("evals.review_scope.__main__.load", lambda name: data.load(name, self.folder)):
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                self.assertEqual(main(["--study", "coverage", "--format", "json", "--verify"]), code)
+        if code:
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn(diagnostic, err.getvalue())
+            self.assertIn("review_scope:", err.getvalue())
+        else:
+            self.assertFalse(err.getvalue())
+            self.assertTrue(json.loads(out.getvalue())["verified_only"])
+
+    def test_nested_manifest_numbers(self):
+        for number in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(number=number):
+                self.spec["note"] = [{"value": number}]
+                self.verify(3, "manifest.json")
+        self.spec["note"] = [0, -1.25, 1e308, 10**400]
+        self.verify(0)
+
+    def test_nonfinite_or_overflowing_jsonl_number(self):
+        first, rest = self.source.read_bytes().split(b"\n", 1)
+        for token in (b"NaN", b"Infinity", b"-Infinity", b"1e400", b"-1e400"):
+            with self.subTest(token=token):
+                self.source.write_bytes(first[:-1] + b',"note":[' + token + b']}\n' + rest)
+                self.verify(3, "coverage, line 1: non-finite")
+
+    def test_natural_order_including_prefix_and_tail(self):
+        self.verify(0)
+        lines = self.source.read_bytes().splitlines()
+        i = next(i for i, line in enumerate(lines) if len(json.loads(line)["paths"]) > 8)
+        row = json.loads(lines[i])
+        order = row["rankings"]["natural"]
+        for j in (0, 6):
+            with self.subTest(position=j):
+                order[j], order[j+1] = order[j+1], order[j]
+                row["selected"]["natural"] = order[:3]
+                lines[i] = json.dumps(row).encode()
+                self.source.write_bytes(b"\n".join(lines) + b"\n")
+                self.verify(3, "natural order")
+                order[j], order[j+1] = order[j+1], order[j]
+
+
 class TestReplay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -213,6 +268,13 @@ class TestReplay(unittest.TestCase):
         pair = result["pairs"]["primary"]
         self.assertEqual([pair[k] for k in ("wins", "ties", "losses")], [1, 46, 1])
         self.assertEqual(pair["interval_95"], [-.0625, .0625])
+
+    def test_paired_counts_use_stable_labels(self):
+        result = metrics.evaluate("coverage", self.rows["coverage"])
+        report = {"studies": {"coverage": result}, "verified_only": False}
+        for wins, ties, losses in ((0, 47, 1), (1, 0, 47), (47, 1, 0)):
+            result["pairs"]["primary"].update(wins=wins, ties=ties, losses=losses)
+            self.assertIn(f"Paired | Wins {wins} | Ties {ties} | Losses {losses}", render(report))
 
     def test_standalone_copy_and_deterministic_json(self):
         with tempfile.TemporaryDirectory(prefix="scope copy ") as tmp:

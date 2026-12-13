@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 
@@ -41,10 +42,17 @@ def unique_object(items):
     return result
 
 
+def finite_float(token):
+    value = float(token)
+    require(math.isfinite(value), "non-finite JSON number")
+    return value
+
+
 def decode(raw):
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
-    except (UnicodeError, json.JSONDecodeError) as error:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                           parse_float=finite_float, parse_constant=finite_float)
+    except ValueError as error:
         raise DataError(str(error)) from error
     require(isinstance(value, dict), "expected an object")
     return value
@@ -105,6 +113,7 @@ def check_row(name, row):
     require(row["invalid"] == [], "incompatible recorded output")
 
     if coverage:
+        require(ranks["natural"] == list(range(limit)), "expected natural order of paths")
         require(not indices(row["extra"]) & gold, "overlapping path labels")
         require(type(row["feasible"]) is bool and (kind in POSITIVE or not row["feasible"]),
                 "invalid feasibility flag")
@@ -164,7 +173,10 @@ def load_study(name, spec, folder):
 
 
 def load(study=None, folder=DATA):
-    manifest = decode((folder / "manifest.json").read_bytes())
+    try:
+        manifest = decode((folder / "manifest.json").read_bytes())
+    except DataError as error:
+        raise DataError(f"manifest.json: {error}") from error
     require(type(manifest.get("version")) is int and manifest["version"] == 1, "unknown version")
     categories = manifest.get("categories")
     require(isinstance(categories, dict) and set(categories) == {"required", "extra", "irrelevant"}

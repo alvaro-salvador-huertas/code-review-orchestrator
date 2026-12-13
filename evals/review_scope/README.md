@@ -119,7 +119,7 @@ Greedy complete by required files: 1 -> 28/32, 2 -> 15/32, 3 -> 2/48
 Positive slots: 128 required, 45 complementary, 163 irrelevant
 Primary (3 required): greedy 2/48, turns 2/48
 Losses: physical 0, retrieval 24, selection 22. Ceiling 24/48
-Paired: 1 wins, 46 ties, 1 losses
+Paired | Wins 1 | Ties 46 | Losses 1
 Delta +0.00 pp, family 95% interval [-6.25, +6.25] pp, p=1
 Primary +10 pp target: missed
 Secondary Recall@3, greedy vs B5: +10.86 pp
@@ -132,10 +132,13 @@ recall. The secondary result cannot establish the primary claim.
 
 ## Error analysis and threats to validity
 
-A perfect selector given the same pools could have solved only 24 of the 48
-three-file requests. Even among those 24 it missed 22. Greedy and exact
-optimization chose identical sets on every positive. Better optimization of
-this score alone would not have fixed these errors.
+Of the 48 requests requiring three files, 24 lacked at least one required
+file in the candidate pool. The other 24 had all three files available,
+so a perfect selector restricted to those candidates could complete at most
+24/48 requests. The greedy selector completed two and missed the remaining 22.
+
+Greedy and exact optimization chose identical sets on every positive.
+Better optimization of this score alone would not have fixed these errors.
 
 Synthetic templates can make file names, punctuation and numerical suffixes
 predictive for accidental reasons. A correct selection even cited the digit in

@@ -2,7 +2,9 @@
 
 ## Data boundary
 
-Version 1 uses one UTF-8 JSON object per line. Each file corresponds to the
+Version 1 uses one UTF-8 JSON object per line. Both the manifest and the
+records reject non-finite numbers, including floating-point overflow, even
+in unused metadata. Each data file corresponds to the
 study of the same name in the [manifest](../data/manifest.json). Its split
 applies to every row. The three source commit IDs are provenance identifiers.
 The evaluator never resolves them. Counts, method sets, budgets and SHA-256
@@ -25,7 +27,9 @@ eligible files. Never infer answerability from the length of the target alone.
   are literal. The number of required files is the length of `required`.
 - `rankings` stores ordered candidate prefixes, up to three for retrieval and
   selective prediction and eight for coverage. A shorter eligible inventory
-  yields a shorter prefix. No tail scores are needed.
+  yields a shorter prefix. The natural baseline takes the first eight paths
+  or the entire inventory if shorter, in literal lexicographic path order.
+  No tail scores are needed.
 - Retrieval and selective use those first three as the ranking selection.
   `emitted` is a separate ordered subset of B5 for each policy. An empty list
   means abstention. C0 and the earlier B5 gate can skip an intermediate file.
@@ -102,6 +106,12 @@ positives. An observation counts once even when several methods evaluated it.
 | macro_coverage | Mean per-question fraction of responsibilities fully contained in S |
 | covered, responsibilities | Counts of fully covered and total responsibilities, whose ratio weights responsibilities individually |
 
+Macro recall weights each question equally. Micro recall weights each
+required path equally. Suppose one question retrieves its only required file
+and another retrieves one of three. Macro recall is (1 + 1/3) / 2 = 66.67%.
+Micro recall is (1 + 1) / (1 + 3) = 50%. For greedy coverage on 112 positives,
+the mean per question is 60.57% and the pooled fraction is 128/240 = 53.33%.
+
 The three-file ceiling can be computed without enumerating subsets. Each
 positive has a single required set of size at most three. If it is feasible
 and contained in K, a perfect selector can return G itself. Otherwise it
@@ -121,6 +131,11 @@ pools those hits and sent paths first. Macro recall includes positive
 abstentions as zero. Undefined ratios are JSON null. Absent sections or empty
 policy maps indicate a metric family that does not apply.
 
+For example, C2 sent 186 paths on positives, including 97 required paths.
+That leaves 89 extra slots. It also sent 63 paths on 21 negatives. The
+original study counted both categories in its total cost of 152 paths
+(`extra_slots` + `negative_slots`).
+
 ## Paired inference
 
 Differences always subtract the named reference inside each observation.
@@ -130,11 +145,19 @@ on positives requiring three files. The secondary pair compares greedy and
 B5 on mean Recall@3 over all positives. Wins, ties and losses are counted
 before averaging. No pooled estimate spans studies.
 
-For the two coverage contrasts, draw eight whole families with replacement
-5,000 times from sorted family names using Python Random with seed 1729.
-Keep all queries in each drawn group. Read zero-based sorted replicate
-positions 125 and 4874. For the two-sided sign test, enumerate all 256 sign
-assignments to family sums and count the fraction at least as extreme in
+For each coverage contrast, group the paired differences by family and
+sort the eight groups by family name. Initialize Python's `Random(1729)`
+once per contrast. For each of 5,000 bootstrap replicates, draw eight whole
+groups with replacement using eight successive calls to `rng.choice`.
+Keep every observation each time its family is drawn, including ties.
+Divide the sum of the sampled differences by the sampled observation count.
+Sort the replicate means and take positions 125 and 4874 (zero-based,
+without interpolation) for the 95% interval. A single `rng.choices` call
+uses floating-point sampling instead of integer index draws and can produce
+a different sequence from the same seed.
+
+The two-sided sign test is separate from the bootstrap. Enumerate all 256
+sign assignments to family sums and count the fraction at least as extreme in
 absolute value as the observed sum, allowing 1e-12 for floating-point ties.
 This assumes exchangeability under the null. The secondary comparison is
 exploratory, without multiplicity adjustment. Eight related template families
