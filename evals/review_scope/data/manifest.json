@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "scope": "Synthetic holdouts. Metric replay only. No scoring, training or corpus generation.",
+  "categories": {
+    "required": "All needed for completeness",
+    "extra": "Complementary, no credit (coverage only)",
+    "irrelevant": "Inventory minus required and extra (coverage only)"
+  },
+  "studies": {
+    "retrieval": {
+      "source_commit": "603ebd8bad46f4351f2e6984797989e978a75dc9",
+      "split": "reserve",
+      "observations": 84,
+      "families": 6,
+      "projects": 12,
+      "candidate_limit": 3,
+      "selection_limit": 3,
+      "methods": [
+        "B3-path",
+        "B3",
+        "B4",
+        "B5",
+        "pair"
+      ],
+      "policies": [
+        "B5_gate"
+      ],
+      "sha256": "75089ab98c430b52ff06df747e1606082b1729eeff6f8dac0bfd15d88dc9fdf8"
+    },
+    "selective": {
+      "source_commit": "ea0b65a6ded148ea611413511b20f673aa599441",
+      "split": "independent",
+      "observations": 162,
+      "families": 10,
+      "projects": 22,
+      "candidate_limit": 3,
+      "selection_limit": 3,
+      "methods": [
+        "B5"
+      ],
+      "policies": [
+        "C0",
+        "C1",
+        "C2",
+        "K",
+        "L"
+      ],
+      "sha256": "3fa59fc75bc2bfe8b5f1e6adc576e044722e96398d728019cdb41c68c6eb5be6"
+    },
+    "coverage": {
+      "source_commit": "ce724f14e7e17f3ffe29e7007500742bac081347",
+      "split": "test",
+      "observations": 144,
+      "families": 8,
+      "projects": 16,
+      "candidate_limit": 8,
+      "selection_limit": 3,
+      "methods": [
+        "natural",
+        "BM25",
+        "B5",
+        "turns",
+        "greedy",
+        "exact",
+        "mmr"
+      ],
+      "policies": [],
+      "sha256": "c4a654123b0c44c47cc3251525385b8143edd027678d6fae8156383fd4fd310a"
+    }
+  }
+}
