@@ -161,7 +161,9 @@ versión vacía existe y ocupa cero bytes. El resumen solo cubre la selección.
 En una PR o con `--merge-base` distingue la punta base del ancestro usado
 para comparar. La reapertura no consulta GitHub ni confirma el estado actual
 de las ramas. Las opciones del revisor indican lo solicitado o lo que quedó
-sin fijar. La configuración efectiva se conocerá al invocar al revisor.
+sin fijar. Cada campo de la configuración efectiva requiere evidencia explícita
+de la ejecución. Si falta evidencia válida o hay valores contradictorios,
+ese campo queda como `no consta`.
 
 El texto se escribe en UTF-8 sin recortar ni partir líneas largas. En los
 bloques de datos, cada fila comienza con `  |` y, si tiene contenido, un
@@ -173,15 +175,40 @@ JSON. La terminal puede ajustar visualmente las líneas.
 
 Conserva el archivo de `--save-preview` para reabrir o autorizar la revisión.
 Redirigir el texto o el JSON mostrado puede perder la procedencia necesaria.
-Sin `--format` se mantiene el comportamiento habitual. Al inspeccionar,
-`--format json` da los mismos bytes que la salida predeterminada. Ambos
-formatos explícitos se admiten una sola vez, solo al reabrir sin modelo.
+Al reabrir la vista sin `--format` ni opciones de invocación, la inspección
+muestra el JSON predeterminado. `--format json` produce los mismos bytes.
+Ambos formatos explícitos se admiten una sola vez, solo al reabrir sin modelo.
 Son incompatibles con la creación directa, snapshots, listados, guardado,
-`--invoke-model` y `--output`. Para autorizar, omite `--format`.
+`--invoke-model` y `--output`.
 
 Un 0 en esta inspección indica que se validó y mostró la vista. No implica
 aprobación del código. Una combinación inválida o un fallo de validación
 devuelve 2, con un diagnóstico en stderr y stdout vacío.
+
+Para autorizar una revisión con modelo, omite `--format` y usa conjuntamente
+`--invoke-model` y `--output`. Indica en `--output` un directorio de registro
+que aún no exista.
+
+#### Navegar por vistas largas con `less`
+
+Si tienes `less`, puedes recorrer la vista del ejemplo sin guardar otra copia
+del texto. Ejecuta el comando en la misma terminal.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --format text | less
+```
+
+- Para ir al primer parche, escribe `/^Parche` seguido de un espacio y pulsa
+  Intro. Si hay más parches, pulsa `n` para ir al siguiente.
+- Busca `/^Versiones completas` o `/^Instrucciones del revisor` y pulsa Intro.
+- Pulsa `q` para salir.
+
+El ancla `^` limita la búsqueda al comienzo de la línea. Las filas de datos
+llevan un prefijo con `|`, incluso si contienen el mismo título.
+Si sales antes de que termine la escritura, puedes interrumpirla. En Bash,
+sin `pipefail`, el código de la tubería corresponde a `less`. Para comprobar
+el código de la inspección, ejecuta el comando sin `| less`.
 
 ### Planificar una revisión local en castellano
 
