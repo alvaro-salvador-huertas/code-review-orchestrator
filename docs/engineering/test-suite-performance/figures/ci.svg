@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="370" viewBox="0 0 640 370">
+<title>Ordinary GitHub Actions jobs by event</title>
+<rect width="640" height="370" fill="white"/>
+<g font-family="Arial, Helvetica, sans-serif" font-size="19">
+<text x="18.00" y="30.00" text-anchor="start" fill="#1f2c38">Job duration (s)</text>
+<circle cx="307.00" cy="23.00" r="4" fill="#075a9c"/>
+<text x="321.00" y="30.00" text-anchor="start" fill="#1f2c38">Pull request</text>
+<rect x="471.00" y="19.00" width="8" height="8" fill="#a23e09"/>
+<text x="489.00" y="30.00" text-anchor="start" fill="#1f2c38">Push to main</text>
+<text x="55.00" y="306.00" text-anchor="end" fill="#1f2c38">300</text>
+<line x1="63.00" y1="300.00" x2="614.00" y2="300.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="55.00" y="269.00" text-anchor="end" fill="#1f2c38">350</text>
+<line x1="63.00" y1="263.00" x2="614.00" y2="263.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="55.00" y="232.00" text-anchor="end" fill="#1f2c38">400</text>
+<line x1="63.00" y1="226.00" x2="614.00" y2="226.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="55.00" y="195.00" text-anchor="end" fill="#1f2c38">450</text>
+<line x1="63.00" y1="189.00" x2="614.00" y2="189.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="55.00" y="158.00" text-anchor="end" fill="#1f2c38">500</text>
+<line x1="63.00" y1="152.00" x2="614.00" y2="152.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="55.00" y="121.00" text-anchor="end" fill="#1f2c38">550</text>
+<line x1="63.00" y1="115.00" x2="614.00" y2="115.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="55.00" y="84.00" text-anchor="end" fill="#1f2c38">600</text>
+<line x1="63.00" y1="78.00" x2="614.00" y2="78.00" stroke="#1f2c38" stroke-width="1.5"/>
+<text x="66.00" y="69.00" text-anchor="start" fill="#1f2c38">Original limit</text>
+<text x="68.00" y="326.00" text-anchor="middle" fill="#1f2c38">113</text>
+<text x="177.83" y="326.00" text-anchor="middle" fill="#1f2c38">125</text>
+<text x="287.66" y="326.00" text-anchor="middle" fill="#1f2c38">137</text>
+<text x="397.49" y="326.00" text-anchor="middle" fill="#1f2c38">149</text>
+<text x="507.32" y="326.00" text-anchor="middle" fill="#1f2c38">161</text>
+<text x="608.00" y="326.00" text-anchor="middle" fill="#1f2c38">172</text>
+<circle cx="68.00" cy="174.20" r="4" fill="#075a9c"/>
+<rect x="73.15" y="236.06" width="8" height="8" fill="#a23e09"/>
+<circle cx="86.31" cy="178.64" r="4" fill="#075a9c"/>
+<rect x="91.46" y="267.88" width="8" height="8" fill="#a23e09"/>
+<circle cx="104.61" cy="272.62" r="4" fill="#075a9c"/>
+<rect x="109.76" y="270.10" width="8" height="8" fill="#a23e09"/>
+<circle cx="122.92" cy="162.36" r="4" fill="#075a9c"/>
+<rect x="128.07" y="265.66" width="8" height="8" fill="#a23e09"/>
+<circle cx="141.22" cy="269.66" r="4" fill="#075a9c"/>
+<rect x="146.37" y="270.10" width="8" height="8" fill="#a23e09"/>
+<circle cx="159.53" cy="223.04" r="4" fill="#075a9c"/>
+<rect x="164.68" y="263.44" width="8" height="8" fill="#a23e09"/>
+<circle cx="177.83" cy="154.96" r="4" fill="#075a9c"/>
+<rect x="182.98" y="270.84" width="8" height="8" fill="#a23e09"/>
+<circle cx="196.14" cy="266.70" r="4" fill="#075a9c"/>
+<rect x="201.29" y="269.36" width="8" height="8" fill="#a23e09"/>
+<circle cx="214.44" cy="274.84" r="4" fill="#075a9c"/>
+<rect x="219.59" y="212.38" width="8" height="8" fill="#a23e09"/>
+<circle cx="232.75" cy="166.06" r="4" fill="#075a9c"/>
+<rect x="237.90" y="165.76" width="8" height="8" fill="#a23e09"/>
+<circle cx="251.05" cy="278.54" r="4" fill="#075a9c"/>
+<circle cx="260.20" cy="224.52" r="4" fill="#075a9c"/>
+<rect x="265.36" y="260.48" width="8" height="8" fill="#a23e09"/>
+<circle cx="278.51" cy="185.30" r="4" fill="#075a9c"/>
+<rect x="283.66" y="207.94" width="8" height="8" fill="#a23e09"/>
+<circle cx="296.81" cy="191.96" r="4" fill="#075a9c"/>
+<rect x="301.97" y="134.68" width="8" height="8" fill="#a23e09"/>
+<circle cx="315.12" cy="143.86" r="4" fill="#075a9c"/>
+<rect x="320.27" y="252.34" width="8" height="8" fill="#a23e09"/>
+<circle cx="333.42" cy="248.20" r="4" fill="#075a9c"/>
+<rect x="338.58" y="254.56" width="8" height="8" fill="#a23e09"/>
+<circle cx="351.73" cy="204.54" r="4" fill="#075a9c"/>
+<circle cx="360.88" cy="183.08" r="4" fill="#075a9c"/>
+<rect x="366.03" y="182.04" width="8" height="8" fill="#a23e09"/>
+<circle cx="379.19" cy="250.42" r="4" fill="#075a9c"/>
+<rect x="384.34" y="183.52" width="8" height="8" fill="#a23e09"/>
+<circle cx="397.49" cy="241.54" r="4" fill="#075a9c"/>
+<rect x="402.64" y="230.14" width="8" height="8" fill="#a23e09"/>
+<circle cx="415.80" cy="121.66" r="4" fill="#075a9c"/>
+<rect x="420.95" y="219.78" width="8" height="8" fill="#a23e09"/>
+<circle cx="434.10" cy="240.80" r="4" fill="#075a9c"/>
+<rect x="439.25" y="182.04" width="8" height="8" fill="#a23e09"/>
+<circle cx="452.41" cy="243.76" r="4" fill="#075a9c"/>
+<rect x="457.56" y="123.58" width="8" height="8" fill="#a23e09"/>
+<circle cx="470.71" cy="234.14" r="4" fill="#075a9c"/>
+<rect x="475.86" y="224.22" width="8" height="8" fill="#a23e09"/>
+<circle cx="489.02" cy="231.18" r="4" fill="#075a9c"/>
+<rect x="494.17" y="109.52" width="8" height="8" fill="#a23e09"/>
+<circle cx="507.32" cy="205.28" r="4" fill="#075a9c"/>
+<rect x="512.47" y="238.28" width="8" height="8" fill="#a23e09"/>
+<circle cx="525.63" cy="166.06" r="4" fill="#075a9c"/>
+<rect x="530.78" y="204.24" width="8" height="8" fill="#a23e09"/>
+<circle cx="543.93" cy="115.74" r="4" fill="#075a9c"/>
+<rect x="549.08" y="146.52" width="8" height="8" fill="#a23e09"/>
+<circle cx="562.24" cy="224.52" r="4" fill="#075a9c"/>
+<rect x="567.39" y="217.56" width="8" height="8" fill="#a23e09"/>
+<circle cx="580.54" cy="177.90" r="4" fill="#075a9c"/>
+<rect x="585.69" y="125.80" width="8" height="8" fill="#a23e09"/>
+<circle cx="598.85" cy="107.60" r="4" fill="#075a9c"/>
+<rect x="604.00" y="90.28" width="8" height="8" fill="#a23e09"/>
+<text x="335.00" y="357.00" text-anchor="middle" fill="#1f2c38">Workflow run number</text>
+</g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="370" viewBox="0 0 640 370">
+<title>V2 elapsed seconds within each local pair</title>
+<rect width="640" height="370" fill="white"/>
+<g font-family="Arial, Helvetica, sans-serif" font-size="19">
+<text x="18.00" y="29.00" text-anchor="start" fill="#1f2c38">Pair / order</text>
+<circle cx="223.00" cy="22.00" r="4" fill="#075a9c"/>
+<text x="238.00" y="29.00" text-anchor="start" fill="#1f2c38">A  Sequential</text>
+<rect x="405.00" y="18.00" width="8" height="8" fill="#a23e09"/>
+<text x="424.00" y="29.00" text-anchor="start" fill="#1f2c38">B  Two workers</text>
+<line x1="105.00" y1="49.00" x2="105.00" y2="298.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="105.00" y="323.00" text-anchor="middle" fill="#1f2c38">0</text>
+<line x1="205.00" y1="49.00" x2="205.00" y2="298.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="205.00" y="323.00" text-anchor="middle" fill="#1f2c38">100</text>
+<line x1="305.00" y1="49.00" x2="305.00" y2="298.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="305.00" y="323.00" text-anchor="middle" fill="#1f2c38">200</text>
+<line x1="405.00" y1="49.00" x2="405.00" y2="298.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="405.00" y="323.00" text-anchor="middle" fill="#1f2c38">300</text>
+<line x1="505.00" y1="49.00" x2="505.00" y2="298.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="505.00" y="323.00" text-anchor="middle" fill="#1f2c38">400</text>
+<line x1="605.00" y1="49.00" x2="605.00" y2="298.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="605.00" y="323.00" text-anchor="middle" fill="#1f2c38">500</text>
+<text x="20.00" y="79.00" text-anchor="start" fill="#1f2c38">1    AB</text>
+<line x1="299.13" y1="73.00" x2="513.23" y2="73.00" stroke="#687785" stroke-width="1.5"/>
+<circle cx="513.23" cy="73.00" r="4" fill="#075a9c"/>
+<rect x="295.13" y="69.00" width="8" height="8" fill="#a23e09"/>
+<text x="286.13" y="79.00" text-anchor="end" fill="#a23e09">194.13</text>
+<text x="526.23" y="79.00" text-anchor="start" fill="#075a9c">408.23</text>
+<text x="20.00" y="129.00" text-anchor="start" fill="#1f2c38">2    BA</text>
+<line x1="299.07" y1="123.00" x2="516.36" y2="123.00" stroke="#687785" stroke-width="1.5"/>
+<circle cx="516.36" cy="123.00" r="4" fill="#075a9c"/>
+<rect x="295.07" y="119.00" width="8" height="8" fill="#a23e09"/>
+<text x="286.07" y="129.00" text-anchor="end" fill="#a23e09">194.07</text>
+<text x="529.36" y="129.00" text-anchor="start" fill="#075a9c">411.36</text>
+<text x="20.00" y="179.00" text-anchor="start" fill="#1f2c38">3    AB</text>
+<line x1="299.07" y1="173.00" x2="515.52" y2="173.00" stroke="#687785" stroke-width="1.5"/>
+<circle cx="515.52" cy="173.00" r="4" fill="#075a9c"/>
+<rect x="295.07" y="169.00" width="8" height="8" fill="#a23e09"/>
+<text x="286.07" y="179.00" text-anchor="end" fill="#a23e09">194.07</text>
+<text x="528.52" y="179.00" text-anchor="start" fill="#075a9c">410.52</text>
+<text x="20.00" y="229.00" text-anchor="start" fill="#1f2c38">4    BA</text>
+<line x1="298.87" y1="223.00" x2="515.70" y2="223.00" stroke="#687785" stroke-width="1.5"/>
+<circle cx="515.70" cy="223.00" r="4" fill="#075a9c"/>
+<rect x="294.87" y="219.00" width="8" height="8" fill="#a23e09"/>
+<text x="285.87" y="229.00" text-anchor="end" fill="#a23e09">193.87</text>
+<text x="528.70" y="229.00" text-anchor="start" fill="#075a9c">410.70</text>
+<text x="20.00" y="279.00" text-anchor="start" fill="#1f2c38">5    AB</text>
+<line x1="299.75" y1="273.00" x2="520.03" y2="273.00" stroke="#687785" stroke-width="1.5"/>
+<circle cx="520.03" cy="273.00" r="4" fill="#075a9c"/>
+<rect x="295.75" y="269.00" width="8" height="8" fill="#a23e09"/>
+<text x="286.75" y="279.00" text-anchor="end" fill="#a23e09">194.75</text>
+<text x="533.03" y="279.00" text-anchor="start" fill="#075a9c">415.03</text>
+<text x="356.00" y="355.00" text-anchor="middle" fill="#1f2c38">Local command wall time (s)</text>
+</g>
+</svg>
