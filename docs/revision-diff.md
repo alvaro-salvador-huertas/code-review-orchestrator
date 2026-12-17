@@ -114,6 +114,102 @@ puedes autorizar la revisión añadiendo `--invoke-model --output revision-local
 al segundo comando. El directorio debe ser nuevo y se usarán las opciones de
 revisor guardadas.
 
+### Leer los materiales antes de autorizar una revisión
+
+Usa `--from-preview` con `--format text` para inspeccionar una vista guardada,
+también si procede de `plan-pr-review preview`. Prueba desde la raíz de un clon
+con ambos commits disponibles. Estos comandos solo necesitan Python y Git.
+
+```bash
+directorio=$(mktemp -d)
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 8e6415f117d1056f560801574297890d5ead9e17 \
+  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
+  --file booking_batch.py \
+  --criterion 'Conservar el comportamiento de la CLI y sus diagnósticos.' \
+  --criterion 'Conservar la lectura UTF-8 estricta y el rechazo de JSON no válido.' \
+  --criterion 'No escribir resultados parciales si una consulta posterior falla.' \
+  --save-preview "$directorio/vista.json"
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --format text
+```
+
+Inicio de la salida de este ejemplo:
+
+```text
+Vista previa validada localmente · sin dictamen
+Modelo invocado: no · código del candidato ejecutado: no
+Pruebas ejecutadas: no · registro de revisión creado: no
+
+Privacidad: el texto puede contener información privada.
+La revisión incluye las versiones completas seleccionadas y el parche.
+
+Origen: diff local entre puntas
+Base efectiva: 8e6415f117d1056f560801574297890d5ead9e17
+Candidato: 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
+
+Solo la selección · archivos: 1 · criterios: 3
+1. booking_batch.py (modificado)
+   Base: 74 líneas, 2213 bytes · Candidato: 79 líneas, 2265 bytes
+```
+
+Comprueba la selección y los criterios antes de compartir nada. El texto
+puede contener datos privados, incluso en líneas sin cambios. Tras los
+criterios aparecen todos los parches, las versiones completas con sus blobs
+y SHA-256, las instrucciones del revisor y el esquema de respuesta. Una
+versión vacía existe y ocupa cero bytes. El resumen solo cubre la selección.
+En una PR o con `--merge-base` distingue la punta base del ancestro usado
+para comparar. La reapertura no consulta GitHub ni confirma el estado actual
+de las ramas. Las opciones del revisor indican lo solicitado o lo que quedó
+sin fijar. Cada campo de la configuración efectiva requiere evidencia explícita
+de la ejecución. Si falta evidencia válida o hay valores contradictorios,
+ese campo queda como `no consta`.
+
+El texto se escribe en UTF-8 sin recortar ni partir líneas largas. En los
+bloques de datos, cada fila comienza con `  |` y, si tiene contenido, un
+espacio separador. Cada LF abre otra fila, incluso al final. Un CRLF deja
+`\r` al final de la fila anterior. Se conserva el Unicode imprimible y se
+escapan las barras inversas (`\\`), tabuladores (`\t`), controles y marcas
+de dirección (`\x..`, `\u....` o `\U........`). El esquema conserva la sintaxis
+JSON. La terminal puede ajustar visualmente las líneas.
+
+Conserva el archivo de `--save-preview` para reabrir o autorizar la revisión.
+Redirigir el texto o el JSON mostrado puede perder la procedencia necesaria.
+Al reabrir la vista sin `--format` ni opciones de invocación, la inspección
+muestra el JSON predeterminado. `--format json` produce los mismos bytes.
+Ambos formatos explícitos se admiten una sola vez, solo al reabrir sin modelo.
+Son incompatibles con la creación directa, snapshots, listados, guardado,
+`--invoke-model` y `--output`.
+
+Un 0 en esta inspección indica que se validó y mostró la vista. No implica
+aprobación del código. Una combinación inválida o un fallo de validación
+devuelve 2, con un diagnóstico en stderr y stdout vacío.
+
+Para autorizar una revisión con modelo, omite `--format` y usa conjuntamente
+`--invoke-model` y `--output`. Indica en `--output` un directorio de registro
+que aún no exista.
+
+#### Navegar por vistas largas con `less`
+
+Si tienes `less`, puedes recorrer la vista del ejemplo sin guardar otra copia
+del texto. Ejecuta el comando en la misma terminal.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --format text | less
+```
+
+- Para ir al primer parche, escribe `/^Parche` seguido de un espacio y pulsa
+  Intro. Si hay más parches, pulsa `n` para ir al siguiente.
+- Busca `/^Versiones completas` o `/^Instrucciones del revisor` y pulsa Intro.
+- Pulsa `q` para salir.
+
+El ancla `^` limita la búsqueda al comienzo de la línea. Las filas de datos
+llevan un prefijo con `|`, incluso si contienen el mismo título.
+Si sales antes de que termine la escritura, puedes interrumpirla. En Bash,
+sin `pipefail`, el código de la tubería corresponde a `less`. Para comprobar
+el código de la inspección, ejecuta el comando sin `| less`.
+
 ### Planificar una revisión local en castellano
 
 Desde la raíz del orquestador, define `REPO` como la ruta al clon y `BASE`

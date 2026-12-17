@@ -559,13 +559,13 @@ def check_pinned_history(repo, environment, pr):
     require(ancestor == pr["ancestro_comun"], "El ancestro común no coincide con el ancestro guardado")
 
 
-def from_preview(repo, path):
+def _validated_preview(repo, path):
     saved = parse_json(path.read_bytes())
     require(isinstance(saved, dict) and saved.get("estado") == "vista_previa_sin_modelo",
             "Se requiere una vista previa de diff")
     require(("diff_local" in saved) != ("pull_request" in saved),
             "La vista debe indicar un único origen: diff_local o pull_request")
-    local = None
+    local = pr = None
     if "pull_request" in saved:
         pr = saved["pull_request"]
         validate_pr_metadata(pr)
@@ -590,11 +590,104 @@ def from_preview(repo, path):
         require(local.get("archivos") == files and local.get("criterios") == stored["criterios"],
                 "La selección de diff_local no coincide con los materiales")
     materials = prepare(repo, base, candidate, files, stored["criterios"])
-    for field, expected in preview_document(materials).items():
+    preview = preview_document(materials)
+    for field, expected in preview.items():
         # Comparar tipos JSON (false y 0 son distintos) sin depender del orden de las claves.
         require(json.dumps(saved.get(field), sort_keys=True) == json.dumps(expected, sort_keys=True),
                 f"La vista guardada no coincide en {field}")
-    return materials, selected, local
+    return preview, selected, local, pr
+
+
+def from_preview(repo, path):
+    """Conservar el contrato de lectura para consumidores Python."""
+    preview, selected, local, _ = _validated_preview(repo, path)
+    return preview["materiales"], selected, local
+
+
+def _literal(text):
+    """Mantener Unicode imprimible y distinguir escapes de barras literales."""
+    return "".join(c if c.isprintable() and c != "\\" else ascii(c)[1:-1] for c in text)
+
+
+def _block(text):
+    # Solo LF separa filas. El último fragmento vacío conserva un LF final.
+    return ["  | " + _literal(line) if line else "  |" for line in text.split("\n")]
+
+
+def _source_summary(source):
+    if source is None:
+        return "ausente"
+    text = source["texto"]
+    if not text:
+        return "vacío (0 líneas, 0 bytes)"
+    lines = len(source_lines(text))
+    size = len(text.encode("utf-8"))
+    return f"{lines} línea{'s' if lines != 1 else ''}, {size} byte{'s' if size != 1 else ''}"
+
+
+def preview_text(preview, selected, local, pr):
+    """Presentar solo los campos reconstruidos y la procedencia ya validada."""
+    materials = preview["materiales"]
+    files = materials["archivos"]
+    criteria = materials["criterios"]
+    lines = [
+        "Vista previa validada localmente · sin dictamen",
+        "Modelo invocado: no · código del candidato ejecutado: no",
+        "Pruebas ejecutadas: no · registro de revisión creado: no",
+        "",
+        "Privacidad: el texto puede contener información privada.",
+        "La revisión incluye las versiones completas seleccionadas y el parche.",
+        "",
+    ]
+    base = "Base efectiva (ancestro común)"
+    if pr is not None:
+        lines.extend(["Origen: PR de GitHub guardada (sin consulta remota)", f"  {pr['url']}",
+                      f"Punta de la rama base: {pr['base_rama']}"])
+    elif "ancestro_comun" in local:
+        lines.extend(["Origen: diff local desde el ancestro común", f"Punta base: {local['base']}"])
+    else:
+        lines.append("Origen: diff local entre puntas")
+        base = "Base efectiva"
+    lines.extend([f"{base}: {materials['commit_base']}", f"Candidato: {materials['commit_candidato']}",
+                  "", f"Solo la selección · archivos: {len(files)} · criterios: {len(criteria)}"])
+    for index, file in enumerate(files, 1):
+        before, after = file["base"], file["candidato"]
+        status = "modificado"
+        if before is None:
+            status = "añadido"
+        elif after is None:
+            status = "eliminado"
+        lines.extend([f"{index}. {_literal(file['archivo'])} ({status})",
+                      f"   Base: {_source_summary(before)} · Candidato: {_source_summary(after)}"])
+
+    lines.extend(["", "Revisor solicitado · configuración efectiva desconocida"])
+    for label, key in (("Modelo", "model"), ("Proveedor", "provider"), ("Esfuerzo", "reasoning_effort")):
+        lines.append(f"  {label}: {selected[key] or 'por defecto (sin fijar)'}")
+
+    lines.extend(["", r"Datos tras |, con controles escapados y barras inversas duplicadas (\\)."])
+    for index, criterion in enumerate(criteria, 1):
+        lines.append(f"Criterio {index}")
+        lines.extend(_block(criterion))
+
+    lines.append("")
+    for file in files:
+        lines.append(f"Parche · {_literal(file['archivo'])}")
+        lines.extend(_block(file["diff"]))
+
+    lines.extend(["", "Versiones completas"])
+    for file in files:
+        for key, label in (("base", "Base"), ("candidato", "Candidato")):
+            source = file[key]
+            if source is None:
+                continue
+            lines.extend([f"{label} · {_literal(file['archivo'])}", f"  Blob Git: {source['blob']}",
+                          f"  SHA-256: {source['sha256']}"])
+            lines.extend(_block(source["texto"]))
+
+    lines.extend(["", "Instrucciones del revisor"])
+    lines.extend(_block(preview["instrucciones"]))
+    lines.extend(["", "Esquema de respuesta (JSON)", json.dumps(preview["esquema"], indent=2)])
+    return "\n".join(lines) + "\n"
 
 
 def main(argv=None, *, prog=None):
@@ -607,6 +700,9 @@ def main(argv=None, *, prog=None):
     mode.add_argument("--base", help="SHA completo de la base del diff (o rama local con --merge-base, --save-preview o --reviewable-only)")
     mode.add_argument("--pr-url", help="URL de la PR de GitHub para listar cambios o generar la vista previa")
     mode.add_argument("--from-preview", type=Path, help="Reconstruye con Git local una vista guardada de diff local o PR")
+    parser.add_argument("--format", choices=("json", "text"), action="append",
+                        help="Solo con --from-preview sin invocar al modelo: JSON predeterminado o "
+                             "texto legible con versiones completas y parches (puede contener datos privados)")
     # Antes de añadir --save-preview, argparse aceptaba --s como abreviatura de --snapshot.
     mode.add_argument("--snapshot", "--s", help="SHA completo de la única versión C++")
     parser.add_argument("--candidate", help="SHA completo del candidato (o rama local con --merge-base, --save-preview o --reviewable-only); requiere --base")
@@ -630,6 +726,12 @@ def main(argv=None, *, prog=None):
     parser.add_argument("--provider", help="ID de proveedor ya configurado en Codex; no admite URLs ni definiciones")
     parser.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     args = parser.parse_args(argv)
+    if args.format is not None:
+        if len(args.format) != 1:
+            parser.error("Indica --format una sola vez")
+        if args.from_preview is None or args.invoke_model or args.output is not None:
+            parser.error("--format requiere --from-preview sin --invoke-model ni --output")
+    as_text = args.format == ["text"]
     if args.merge_base and (args.base is None or args.candidate is None):
         parser.error("--merge-base requiere --base y --candidate locales")
     if args.reviewable_only and not args.list_files:
@@ -679,10 +781,14 @@ def main(argv=None, *, prog=None):
         local = None
         if args.from_preview is not None:
             try:
-                materials, selected, local = from_preview(repo, args.from_preview)
+                preview, selected, local, pr = _validated_preview(repo, args.from_preview)
+                materials = preview["materiales"]
             except GitQueryError as exc:
                 raise ValueError(f"{exc}. Comprueba que --repo contiene los objetos Git de la vista previa.") from exc
             validate_codex_provider(selected["provider"])
+            if as_text:
+                sys.stdout.buffer.write(preview_text(preview, selected, local, pr).encode("utf-8"))
+                return 0
         elif args.pr_url is not None:
             materials, pr = prepare_pr(repo, args.pr_url, args.file, args.criterion)
         elif args.snapshot is not None:
@@ -716,7 +822,7 @@ def main(argv=None, *, prog=None):
             options["local"] = {key: local[key] for key in ("base", "candidato", "ancestro_comun")}
         result = run_review(materials, args.output, **options)
     except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
-        print(f"review_diff: {exc}", file=sys.stderr)
+        print(f"review_diff: {_literal(str(exc)) if as_text else exc}", file=sys.stderr)
         return 2
     print(json.dumps({"estado": result["estado"], "registro": str(args.output.absolute())},
                      ensure_ascii=False))
