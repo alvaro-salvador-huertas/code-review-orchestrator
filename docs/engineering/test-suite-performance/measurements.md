@@ -130,9 +130,11 @@ stopped V2 before any pairs. The restarted protocol excluded one functional
 validation per mode before timing the five pairs. No timed pair was dropped,
 including the slower fourth V1 pair. V3 has no valid paired measurements.
 
+The plot and table below show all five V2 pairs in execution order.
+
 ![Five V2 pairs in execution order. Each line connects two elapsed times. A ranges from 408.23 to 415.03 seconds and B from 193.87 to 194.75.](figures/pairs.svg)
 
-| Pair | A (s) | B (s) | Saved (s) | Reduction | A/B |
+| V2 pair | A (s) | B (s) | Saved (s) | Reduction | A/B |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 408.23 | 194.13 | 214.10 | 52.45% | 2.103× |
 | 2 | 411.36 | 194.07 | 217.29 | 52.82% | 2.120× |

@@ -1,8 +1,8 @@
 # Why we kept the test suite sequential
 
-[The ordinary GitHub Actions job on main](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/actions/runs/49138198810/job/151156758147)
-took **578 seconds**. With a ten-minute limit, another 22 seconds would have
-used the entire budget. Code Review Orchestrator relies on these tests to
+In GitHub Actions run 172 on `main`, the [ordinary test job](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/actions/runs/49138198810/job/151156758147)
+took **578 seconds**, leaving 22 seconds under the ten-minute limit.
+Code Review Orchestrator relies on these tests to
 check how it evaluates proposed changes, from running Python projects to
 reporting partial failures. A timeout would leave maintainers without a
 complete result.
@@ -44,7 +44,8 @@ python3 -I -B examples/fixture_boundary.py check
 ```
 
 The checker verifies both traces and outcomes, including the deliberate
-error. The [failure analysis](failure-analysis.md) explains how V2 produced it.
+error. The [failure analysis](failure-analysis.md) explains why V2 missed the
+second teardown error.
 
 ## Why split the suite at all?
 
