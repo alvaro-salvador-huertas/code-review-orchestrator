@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="370" viewBox="0 0 640 370">
+<title>Local profile across modules ordered by total method time</title>
+<rect width="640" height="370" fill="white"/>
+<g font-family="Arial, Helvetica, sans-serif" font-size="19">
+<text x="16.00" y="29.00" text-anchor="start" fill="#1f2c38">Cumulative share of method time (%)</text>
+<text x="60.00" y="304.00" text-anchor="end" fill="#1f2c38">0</text>
+<line x1="75.00" y1="298.00" x2="603.00" y2="298.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="60.00" y="246.00" text-anchor="end" fill="#1f2c38">25</text>
+<line x1="75.00" y1="240.00" x2="603.00" y2="240.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="60.00" y="188.00" text-anchor="end" fill="#1f2c38">50</text>
+<line x1="75.00" y1="182.00" x2="603.00" y2="182.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="60.00" y="130.00" text-anchor="end" fill="#1f2c38">75</text>
+<line x1="75.00" y1="124.00" x2="603.00" y2="124.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="60.00" y="72.00" text-anchor="end" fill="#1f2c38">100</text>
+<line x1="75.00" y1="66.00" x2="603.00" y2="66.00" stroke="#c9d2db" stroke-width="1.5"/>
+<text x="76.00" y="324.00" text-anchor="middle" fill="#1f2c38">0</text>
+<text x="139.48" y="324.00" text-anchor="middle" fill="#1f2c38">7</text>
+<text x="257.38" y="324.00" text-anchor="middle" fill="#1f2c38">20</text>
+<text x="348.07" y="324.00" text-anchor="middle" fill="#1f2c38">30</text>
+<text x="438.76" y="324.00" text-anchor="middle" fill="#1f2c38">40</text>
+<text x="529.45" y="324.00" text-anchor="middle" fill="#1f2c38">50</text>
+<text x="602.00" y="324.00" text-anchor="middle" fill="#1f2c38">58</text>
+<line x1="139.48" y1="181.05" x2="139.48" y2="298.00" stroke="#a23e09" stroke-width="1.5"/>
+<polyline points="76.00,298.00 85.07,272.30 94.14,249.97 103.21,234.12 112.28,220.17 121.34,206.60 130.41,193.18 139.48,181.05 148.55,170.41 157.62,163.14 166.69,156.25 175.76,149.80 184.83,143.40 193.90,137.47 202.97,131.88 212.03,127.63 221.10,123.64 230.17,120.13 239.24,116.65 248.31,113.20 257.38,109.90 266.45,106.97 275.52,104.13 284.59,101.38 293.66,98.73 302.72,96.18 311.79,93.71 320.86,91.30 329.93,89.01 339.00,86.75 348.07,84.84 357.14,82.93 366.21,81.08 375.28,79.37 384.34,77.73 393.41,76.13 402.48,74.60 411.55,73.49 420.62,72.50 429.69,71.59 438.76,70.78 447.83,70.10 456.90,69.45 465.97,68.96 475.03,68.48 484.10,68.06 493.17,67.69 502.24,67.32 511.31,67.08 520.38,66.89 529.45,66.71 538.52,66.53 547.59,66.37 556.66,66.24 565.72,66.12 574.79,66.02 583.86,66.00 592.93,66.00 602.00,66.00" fill="none" stroke="#075a9c" stroke-width="3"/>
+<rect x="135.48" y="177.05" width="8" height="8" fill="#a23e09"/>
+<text x="161.48" y="204.05" text-anchor="start" fill="#a23e09">First seven modules: 50.41%</text>
+<text x="330.00" y="356.00" text-anchor="middle" fill="#1f2c38">Modules included, slowest first</text>
+</g>
+</svg>
