@@ -165,10 +165,25 @@ secundarias.
    vacío (`0`) y tamaño positivo. En los descartes anteriores se omiten
    ambos campos. La opción no amplía el límite ni añade lenguajes.
 
-El JSON usa escapes para controles y caracteres no ASCII. Si una ruta Git
-no es UTF-8, `ruta` conserva los bytes con `surrogateescape` y
-`ruta_bytes_hex` da el nombre completo en hexadecimal. No normalices los
-nombres ni interpretes como órdenes los valores de la salida.
+En ambos comandos con `--explain-exclusions`, una ruta UTF-8 válida se
+conserva en `ruta`, sin normalizar Unicode ni alterar un carácter U+FFFD
+literal. Si el nombre contiene bytes no válidos en UTF-8, la entrada
+excluida lleva `"ruta": null` y `ruta_bytes_hex` contiene **todos** los bytes
+del nombre en hexadecimal. El JSON escapa los controles y los caracteres
+no ASCII. Esta función recupera la identidad exacta de cada ruta en Python.
+
+```python
+def identidad(fila):
+    if "ruta_bytes_hex" in fila:
+        return bytes.fromhex(fila["ruta_bytes_hex"])
+    return fila["ruta"].encode("utf-8")
+```
+
+El orden se calcula antes de sustituir la ruta por `null`. Se comparan los
+nombres decodificados con UTF-8 y `surrogateescape`, sin normalizarlos.
+Para reproducir ese orden usa `identidad(fila).decode("utf-8", "surrogateescape")`
+como clave. La selección conserva el orden del plan. No uses solo `ruta`
+como identificador ni interpretes como órdenes los valores de la salida.
 
 El código de salida es 0 incluso si no hay elegibles. Con argumentos inválidos,
 una selección incompatible o un error al consultar objetos necesarios se

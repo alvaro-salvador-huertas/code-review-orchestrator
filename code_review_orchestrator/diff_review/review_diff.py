@@ -466,7 +466,11 @@ def review_scope(repo, environment, origin, base, candidate, *, explain):
                       privacidad="Los nombres de las rutas pueden contener información privada.")
     result["elegibles_por_metadatos"] = files
     if explain:
-        result["excluidas"] = excluded
+        # Proyectar después de ordenar por el nombre Git, sin exponer sustitutos aislados en JSON.
+        result["excluidas"] = [
+            {**entry, "ruta": None} if "ruta_bytes_hex" in entry else entry
+            for entry in excluded
+        ]
     return {"tipo": comparison, "base_efectiva": base, "candidato": candidate}, result
 
 

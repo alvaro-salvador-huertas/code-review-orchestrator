@@ -228,44 +228,61 @@ class ReviewDiffTests(unittest.TestCase):
             self.assertNotIn("motivo", rows["app.py/hijo.py"])
 
     def test_explanation_preserves_path_bytes_in_both_commands(self):
-        raw = b"no-\xff.py"
-        odd = raw.decode("utf-8", "surrogateescape")
+        raw = (b"visible\x80.py", b"visible\xff.py", b"visible\xff.txt")
+        odd = [name.decode("utf-8", "surrogateescape") for name in raw]
+        literal = "visible\ufffd.py"
         long = "x" * 238 + ".py"
         valid = "elegibles  por  metadatos/niño.py"
         (self.repo / valid).parent.mkdir()
-        names = [odd, long, long[1:], "nota.md", "a\nb.py", "a\u202eb.py", "excluidas.py", valid]
-        for name in names:
+        eligible = sorted([literal, "café.py", "cafe\u0301.py", long[1:], "excluidas.py", valid])
+        reasons = {odd[0]: "ruta_no_admitida", odd[1]: "ruta_no_admitida", odd[2]: "extension_no_admitida",
+                   long: "ruta_demasiado_larga", "nota.md": "extension_no_admitida",
+                   "a\nb.py": "ruta_no_admitida", "a\u202eb.py": "ruta_no_admitida"}
+        for name in [*eligible, *reasons]:
             (self.repo / name).write_bytes(b"")
         candidate = self.commit()
-        rows = self.explained(self.head, candidate)
-        self.assertEqual(set(rows), set(names))
-        self.assertEqual(rows[long]["motivo"], "ruta_demasiado_larga")
-        self.assertEqual(rows["nota.md"]["motivo"], "extension_no_admitida")
-        for path in (odd, "a\nb.py", "a\u202eb.py"):
-            self.assertEqual(rows[path]["motivo"], "ruta_no_admitida")
-        for path in (long[1:], "excluidas.py", valid):
-            self.assertNotIn("motivo", rows[path])
         proposal = self.root / "plan.json"
-        plan = {"archivos": ["excluidas.py", valid], "criterios": self.criteria, "pregunta": None}
+        plan = {"archivos": [literal, valid], "criterios": self.criteria, "pregunta": None}
         proposal.write_bytes(json_bytes({"version": 1, "diff_local": {"base": self.head, "candidato": candidate},
                                          "plan": plan}))
         before = snapshot_tree(self.root)
+        args = ["--base", self.head, "--candidate", candidate, "--list-files"]
+        listing = self.local_cli(*args, "--explain-exclusions")
+        self.assertEqual(listing.returncode, 0, listing.stderr)
         command = [sys.executable, "-B", "-m", "code_review_orchestrator", "plan-pr-review", "inspect",
                    "--repo", (self.repo / valid).parent, "--from-proposal", proposal, "--explain-exclusions"]
         output = subprocess.check_output(command, timeout=15)
         self.assertEqual(output, subprocess.check_output(command, timeout=15))
         self.assertEqual(snapshot_tree(self.root), before)
-        self.assertIn(b"\\udcff", output)
-        self.assertIn(b"\\u202e", output)
+
+        for label, data in (("list-files", listing.stdout), ("inspect", output)):
+            with self.subTest(command=label):
+                self.assertIn(b"\\u202e", data)
+                scope = json.loads(data)
+                json.dumps(scope, ensure_ascii=False).encode("utf-8", "strict")
+                self.assertEqual(scope["total_cambiadas"], len(eligible) + len(reasons))
+                self.assertEqual([e["ruta"] for e in scope["elegibles_por_metadatos"]], eligible)
+                for entry, name in zip(scope["excluidas"], sorted(reasons), strict=True):
+                    self.assertEqual(entry["motivo"], reasons[name])
+                    if name in odd:
+                        self.assertIsNone(entry["ruta"])
+                        self.assertEqual(bytes.fromhex(entry["ruta_bytes_hex"]),
+                                         name.encode("utf-8", "surrogateescape"))
+                    else:
+                        self.assertEqual(entry["ruta"], name)
+                        self.assertNotIn("ruta_bytes_hex", entry)
+
         report = json.loads(output)
         self.assertEqual([e["ruta"] for e in report["seleccionadas"]], plan["archivos"])
-        self.assertEqual([e["ruta"] for e in report["fuera_de_seleccion"]], [long[1:]])
+        self.assertEqual([e["ruta"] for e in report["fuera_de_seleccion"]],
+                         [name for name in eligible if name not in plan["archivos"]])
         self.assertEqual(report["total_seleccionadas"] + report["total_fuera_de_seleccion"],
                          report["total_elegibles_por_metadatos"])
-        self.assertEqual({e["ruta"]: e for e in report["excluidas"]},
-                         {k: v for k, v in rows.items() if "motivo" in v})
-        self.assertEqual(bytes.fromhex(rows[odd]["ruta_bytes_hex"]), raw)
-        self.assertEqual(rows[odd]["ruta"].encode("utf-8", "surrogateescape"), raw)
+        self.assertEqual(report["excluidas"], json.loads(listing.stdout)["excluidas"])
+        legacy = json.loads(self.local_cli(*args).stdout)["archivos"]
+        self.assertEqual([e["ruta"] for e in legacy], sorted([*eligible, *reasons]))
+        filtered = json.loads(self.local_cli(*args, "--reviewable-only").stdout)["archivos"]
+        self.assertEqual([e["ruta"] for e in filtered], eligible)
 
     def test_empty_scope_no_eligible_paths_and_invalid_options(self):
         self.assertEqual(self.explained(self.head, self.head), {})
