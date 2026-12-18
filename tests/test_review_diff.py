@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from case_evidence import digest
+from case_evidence import digest, snapshot_tree
+from code_review_orchestrator.diff_review import review_diff
 from code_review_orchestrator.diff_review.review_diff import GitQueryError, json_bytes, prepare, run_review, validate_response
 
 
@@ -151,6 +152,172 @@ class ReviewDiffTests(unittest.TestCase):
                 self.assertEqual(result.stdout, b"")
         self.assertFalse(output.exists())
 
+    def explained(self, base, candidate):
+        args = ["--base", base, "--candidate", candidate, "--list-files"]
+        result = self.local_cli(*args, "--explain-exclusions")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertTrue(result.stdout.isascii())
+        scope = json.loads(result.stdout)
+        self.assertFalse(scope["contenido_validado"])
+        self.assertEqual(scope["estado"], "sin_propuesta")
+        eligible, excluded = scope["elegibles_por_metadatos"], scope["excluidas"]
+        self.assertEqual(scope["total_cambiadas"], len(eligible) + len(excluded))
+        self.assertEqual(scope["total_elegibles_por_metadatos"], len(eligible))
+        self.assertEqual(scope["total_excluidas"], len(excluded))
+        paths = {e["ruta"] for e in eligible + excluded}
+        self.assertEqual(len(paths), scope["total_cambiadas"])
+        for entries in (eligible, excluded):
+            self.assertEqual([e["ruta"] for e in entries], sorted(e["ruta"] for e in entries))
+        for extra, entries in [([], eligible + excluded), (["--reviewable-only"], eligible)]:
+            previous = json.loads(self.local_cli(*args, *extra).stdout)["archivos"]
+            projected = [{"ruta": e["ruta"], "estado": e["estado"]} for e in entries]
+            self.assertEqual(previous, sorted(projected, key=lambda e: e["ruta"]))
+        return {e["ruta"]: e for e in eligible + excluded}
+
+    def test_explanation_separates_size_limits_per_side_and_absent_from_empty(self):
+        limit = review_diff.MAX_FILE
+        pairs = {"menor.py": (limit - 1, limit), "igual.h": (limit, limit - 1),
+                 "antes.cpp": (limit + 1, 0), "ahora.java": (0, limit + 1),
+                 "ambos.hpp": (limit + 1, limit + 1), "alta.py": (None, 0),
+                 "baja.py": (0, None), "nuevo.py": (None, limit + 1)}
+        commits = []
+        for i in (0, 1):
+            for name, sizes in pairs.items():
+                target = self.repo / name
+                if sizes[i] is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    target.write_bytes(bytes([i]) * sizes[i])  # Incluso un NUL es elegible por tamaño.
+            commits.append(self.commit())
+        rows = self.explained(*commits)
+        self.assertEqual(set(rows), set(pairs))
+        for name, sizes in pairs.items():
+            row = rows[name]
+            self.assertEqual((row["bytes_base"], row["bytes_candidato"]), sizes)
+            exceeded = [side for side, n in zip(("base", "candidato"), sizes) if n == limit + 1]
+            if exceeded:
+                self.assertEqual(row["motivo"], "tamano_excesivo")
+                self.assertEqual(row["superan_limite"], exceeded)
+            else:
+                self.assertNotIn("motivo", row)
+
+    def test_explanation_preserves_modes_types_and_directory_boundaries(self):
+        self.git("config", "core.filemode", "true")
+        self.file.chmod(0o755)
+        other = self.repo / "other.py"
+        other.chmod(0o755)
+        other.write_text("changed = True\n")
+        (self.repo / "link.txt").symlink_to("app.py")
+        self.commit()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.head},modulo.py")
+        self.git("commit", "-qm", "Gitlink")
+        rows = self.explained(self.head, self.git("rev-parse", "HEAD").strip())
+        self.assertEqual(rows["app.py"]["motivo"], "solo_modo")
+        self.assertEqual(rows["other.py"]["estado"], "cambio_de_modo_y_contenido")
+        self.assertNotIn("motivo", rows["other.py"])
+        self.assertEqual(rows["link.txt"]["motivo"], "enlace_simbolico")
+        self.assertEqual(rows["modulo.py"]["motivo"], "submodulo")
+        self.file.unlink()
+        self.file.mkdir()
+        (self.file / "hijo.py").write_bytes(b"")
+        directory = self.commit()
+        for a, b, side in [(self.head, directory, "candidato"), (directory, self.head, "base")]:
+            rows = self.explained(a, b)
+            self.assertEqual(rows["app.py"]["motivo"], "directorio_en_" + side)
+            self.assertNotIn("motivo", rows["app.py/hijo.py"])
+
+    def test_explanation_preserves_path_bytes_in_both_commands(self):
+        raw = (b"visible\x80.py", b"visible\xff.py", b"visible\xff.txt")
+        odd = [name.decode("utf-8", "surrogateescape") for name in raw]
+        literal = "visible\ufffd.py"
+        long = "x" * 238 + ".py"
+        valid = "elegibles  por  metadatos/niño.py"
+        (self.repo / valid).parent.mkdir()
+        eligible = sorted([literal, "café.py", "cafe\u0301.py", long[1:], "excluidas.py", valid])
+        reasons = {odd[0]: "ruta_no_admitida", odd[1]: "ruta_no_admitida", odd[2]: "extension_no_admitida",
+                   long: "ruta_demasiado_larga", "nota.md": "extension_no_admitida",
+                   "a\nb.py": "ruta_no_admitida", "a\u202eb.py": "ruta_no_admitida"}
+        for name in [*eligible, *reasons]:
+            (self.repo / name).write_bytes(b"")
+        candidate = self.commit()
+        proposal = self.root / "plan.json"
+        plan = {"archivos": [literal, valid], "criterios": self.criteria, "pregunta": None}
+        proposal.write_bytes(json_bytes({"version": 1, "diff_local": {"base": self.head, "candidato": candidate},
+                                         "plan": plan}))
+        before = snapshot_tree(self.root)
+        args = ["--base", self.head, "--candidate", candidate, "--list-files"]
+        listing = self.local_cli(*args, "--explain-exclusions")
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        command = [sys.executable, "-B", "-m", "code_review_orchestrator", "plan-pr-review", "inspect",
+                   "--repo", (self.repo / valid).parent, "--from-proposal", proposal, "--explain-exclusions"]
+        output = subprocess.check_output(command, timeout=15)
+        self.assertEqual(output, subprocess.check_output(command, timeout=15))
+        self.assertEqual(snapshot_tree(self.root), before)
+
+        for label, data in (("list-files", listing.stdout), ("inspect", output)):
+            with self.subTest(command=label):
+                self.assertIn(b"\\u202e", data)
+                scope = json.loads(data)
+                json.dumps(scope, ensure_ascii=False).encode("utf-8", "strict")
+                self.assertEqual(scope["total_cambiadas"], len(eligible) + len(reasons))
+                self.assertEqual([e["ruta"] for e in scope["elegibles_por_metadatos"]], eligible)
+                for entry, name in zip(scope["excluidas"], sorted(reasons), strict=True):
+                    self.assertEqual(entry["motivo"], reasons[name])
+                    if name in odd:
+                        self.assertIsNone(entry["ruta"])
+                        self.assertEqual(bytes.fromhex(entry["ruta_bytes_hex"]),
+                                         name.encode("utf-8", "surrogateescape"))
+                    else:
+                        self.assertEqual(entry["ruta"], name)
+                        self.assertNotIn("ruta_bytes_hex", entry)
+
+        report = json.loads(output)
+        self.assertEqual([e["ruta"] for e in report["seleccionadas"]], plan["archivos"])
+        self.assertEqual([e["ruta"] for e in report["fuera_de_seleccion"]],
+                         [name for name in eligible if name not in plan["archivos"]])
+        self.assertEqual(report["total_seleccionadas"] + report["total_fuera_de_seleccion"],
+                         report["total_elegibles_por_metadatos"])
+        self.assertEqual(report["excluidas"], json.loads(listing.stdout)["excluidas"])
+        legacy = json.loads(self.local_cli(*args).stdout)["archivos"]
+        self.assertEqual([e["ruta"] for e in legacy], sorted([*eligible, *reasons]))
+        filtered = json.loads(self.local_cli(*args, "--reviewable-only").stdout)["archivos"]
+        self.assertEqual([e["ruta"] for e in filtered], eligible)
+
+    def test_empty_scope_no_eligible_paths_and_invalid_options(self):
+        self.assertEqual(self.explained(self.head, self.head), {})
+        (self.repo / "notas.md").write_bytes(b"x" * (review_diff.MAX_FILE + 1))
+        only, = self.explained(self.head, self.commit()).values()
+        self.assertEqual(only["motivo"], "extension_no_admitida")
+        self.assertNotIn("bytes_candidato", only)
+        args = ["--base", self.base, "--candidate", self.head, "--explain-exclusions"]
+        for options in ([], ["--list-files", "--reviewable-only"], ["--list-files", "--format", "text"],
+                        ["--list-files", "--file", "app.py"], ["--list-files", "--save-preview", self.root / "out"]):
+            result = self.local_cli(*args, *options)
+            self.assertEqual((result.returncode, result.stdout), (2, b""))
+            self.assertTrue(result.stderr)
+        result = self.pr_cli(self.base, self.head, "--list-files", "--explain-exclusions")
+        self.assertEqual((result.returncode, result.stdout), (2, b""))
+        self.assertFalse((self.root / "gh.queries").exists())
+        self.assertFalse((self.root / "out").exists())
+
+    def test_explanation_batches_metadata_without_reading_blobs(self):
+        for i in range(24):
+            (self.repo / f"ruta{i}.py").write_bytes(b"\x00")
+        head = self.commit()
+        with patch.object(review_diff, "git", wraps=review_diff.git) as query:
+            report = review_diff.explain_local_files(self.repo, self.head, head, merge_base=False)
+        self.assertEqual(report["total_elegibles_por_metadatos"], 24)
+        calls = [call for call in query.call_args_list if call.args[2] == "cat-file"]
+        self.assertEqual([call.args[3] for call in calls],
+                         ["--batch-check=%(objectname) %(objecttype)", "--batch-check=%(objectsize)"])
+        self.assertEqual(len(calls[1].kwargs["input_bytes"].splitlines()), 1)
+
+        # Una respuesta truncada no justifica ocultar rutas del informe.
+        for responses in ([b":100644 100755"], [b":100644 100644 a b M\0app.py\0", b"2\n"]):
+            with patch.object(review_diff, "git", side_effect=responses), self.assertRaises(GitQueryError):
+                review_diff.file_inventory(self.repo, {}, self.head, head, reviewable_only=True)
+
     def test_list_pr_files_uses_tree_metadata_and_feeds_selected_path_to_preview(self):
         tool = self.repo / "tool.sh"
         script = self.repo / "script.sh"
@@ -226,6 +393,9 @@ class ReviewDiffTests(unittest.TestCase):
     def test_reviewable_listing_reports_missing_blob(self):
         oid = self.git("rev-parse", f"{self.head}:app.py").strip()
         (self.repo / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
+        local = self.local_cli("--base", self.base, "--candidate", self.head, "--list-files", "--explain-exclusions")
+        self.assertEqual((local.returncode, local.stdout), (2, b""))
+        self.assertIn("tamaño de un blob".encode(), local.stderr)
         result = self.pr_cli(self.base, self.head, "--list-files", "--reviewable-only")
         self.assertEqual(result.returncode, 2)
         self.assertIn("tamaño de un blob".encode(), result.stderr)
