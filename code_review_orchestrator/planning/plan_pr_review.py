@@ -160,36 +160,32 @@ def answer_proposal(repo, source, answer, request):
         return plan_proposal(repo, environment, origin, comparison, request, clarifications)
 
 
-def inspect_proposal(repo, source):
+def inspect_proposal(repo, source, *, explain=False):
     proposal = read_proposal(source)
     environment = diff.local_git_inspection_environment()
     origin, (base, candidate) = pinned_comparison(repo, environment, proposal)
-    total, inventory = diff.file_inventory(repo, environment, base, candidate, reviewable_only=True)
-
-    if "pull_request" in origin:
-        comparison = "pull_request"
-    elif "ancestro_comun" in origin["diff_local"]:
-        comparison = "ancestro_comun"
-    else:
-        comparison = "puntas"
-
+    comparison, scope = diff.review_scope(repo, environment, origin, base, candidate, explain=explain)
+    inventory = scope["elegibles_por_metadatos"]
     plan = proposal["plan"]
     question = plan["pregunta"]
-    selected = excluded = None
+    selected = unselected = None
     if question is None:
         selected = inventory_selection(plan["archivos"], inventory)
         names = set(plan["archivos"])
-        excluded = [entry for entry in inventory if entry["ruta"] not in names]
+        unselected = [entry for entry in inventory if entry["ruta"] not in names]
+    counts = {}
+    if explain:
+        counts["total_seleccionadas"] = len(selected) if selected is not None else None
+        counts["total_fuera_de_seleccion"] = len(unselected) if unselected is not None else None
     return {
         "version": 1,
         **origin,
-        "comparacion": {"tipo": comparison, "base_efectiva": base, "candidato": candidate},
+        "comparacion": comparison,
         "estado": "plan_cerrado" if question is None else "pregunta_pendiente",
-        "total_cambiadas": total,
-        "total_elegibles_por_metadatos": len(inventory),
-        "elegibles_por_metadatos": inventory,
+        **counts,
+        **scope,
         "seleccionadas": selected,
-        "fuera_de_seleccion": excluded,
+        "fuera_de_seleccion": unselected,
         "criterios": plan["criterios"],
         "pregunta": question,
     }
@@ -250,6 +246,8 @@ def main(argv=None, *, prog=None):
                                  help="Preparar una vista previa local desde la propuesta editada")
     inspect = actions.add_parser("inspect", allow_abbrev=False,
                                  help="Mostrar el alcance de una propuesta con Git local")
+    inspect.add_argument("--explain-exclusions", action="store_true",
+                         help="Incluye rutas excluidas por metadatos y sus motivos (las rutas pueden ser privadas)")
     for action in (preview, inspect):
         action.add_argument("--repo", type=Path, required=True, help="Clon local que contiene los SHA fijados")
         action.add_argument("--from-proposal", type=Path, required=True, help="Propuesta JSON guardada")
@@ -262,7 +260,9 @@ def main(argv=None, *, prog=None):
     try:
         repo = args.repo.resolve(strict=True)
         if args.action == "inspect":
-            sys.stdout.buffer.write(diff.json_bytes(inspect_proposal(repo, args.from_proposal)))
+            result = inspect_proposal(repo, args.from_proposal, explain=args.explain_exclusions)
+            # Las exclusiones pueden incluir rutas Git con bytes ajenos a UTF-8.
+            sys.stdout.buffer.write(diff.json_bytes(result, ensure_ascii=args.explain_exclusions))
             return 0
         if args.action == "preview":
             dest = args.save_preview

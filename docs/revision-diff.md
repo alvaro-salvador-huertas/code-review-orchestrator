@@ -24,7 +24,8 @@ rutas y estados que recibiría el planificador. El filtro usa metadatos de Git
 y muestra todas las rutas elegibles, aunque haya más de tres. Al preparar la
 vista, copia hasta tres rutas en opciones `--file`. En este ejemplo, copia
 `booking_batch.py` del segundo listado. La vista comprueba además el contenido
-de texto de los archivos elegidos.
+de texto de los archivos elegidos. Para saber por qué faltan rutas, consulta
+[cómo interpretar las exclusiones](#entender-qué-rutas-quedan-fuera).
 
 ```bash
 revision=(
@@ -65,6 +66,115 @@ original, eventos, diagnósticos y `resultado.json`. No publiques el registro.
 Un código 0 en este modo significa informe disponible, incluso si contiene
 hallazgos; no equivale a aprobación. Un 1 indica fallo de revisión, un 2 indica
 entrada u operación inválida y un 130 indica interrupción del revisor.
+
+### Entender qué rutas quedan fuera
+
+Usa `--explain-exclusions` antes de planificar para distinguir un diff vacío
+de un cambio sin archivos elegibles. Si ya tienes una propuesta guardada,
+la misma opción en `inspect` separa las exclusiones del filtro de los archivos
+elegibles que el plan dejó fuera. Ambos comandos imprimen JSON, funcionan
+con Git local y no invocan al planificador ni al revisor. **Las rutas pueden
+revelar información privada**, incluso las que nadie seleccionó.
+
+Por ejemplo, desde un clon que contenga los commits de la [PR #84](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/84),
+puedes examinar los tres cambios sin crear una propuesta.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 981aea81586be96a1fd0f7cadfe9ad766776befc \
+  --candidate 9938e554fa63a3da634e4dc5fff92089ed368643 \
+  --list-files --explain-exclusions
+```
+
+| Ruta | Resultado del filtro por metadatos |
+|---|---|
+| `code_review_orchestrator/diff_review/review_diff.py` | `tamano_excesivo` en la base (38.218 bytes) y el candidato (43.122 bytes) |
+| `docs/revision-diff.md` | `extension_no_admitida` |
+| `tests/test_readable_preview.py` | Elegible, añadido con 11.384 bytes |
+
+El estado `sin_propuesta` indica que todavía no se consultó ninguna selección.
+El listado acepta SHA completos o ramas locales. Compara las puntas salvo que
+añadas `--merge-base`. No lo combines con `--reviewable-only`, `--pr-url`,
+opciones de selección, vistas, formatos ni invocación.
+
+Para examinar una propuesta local o de PR ya guardada, usa su ruta y el
+repositorio con los objetos fijados. No se comprueba el estado remoto actual.
+Puedes probarlo sin modelo con esta propuesta **sintética** para los mismos
+commits. Guarda el JSON en un archivo nuevo `propuesta.json` y usa como
+`REPO` el clon del ejemplo.
+
+```json
+{
+  "version": 1,
+  "pull_request": {
+    "url": "https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/84",
+    "base_rama": "981aea81586be96a1fd0f7cadfe9ad766776befc",
+    "ancestro_comun": "981aea81586be96a1fd0f7cadfe9ad766776befc",
+    "candidato": "9938e554fa63a3da634e4dc5fff92089ed368643"
+  },
+  "plan": {
+    "archivos": ["tests/test_readable_preview.py"],
+    "criterios": ["Comprobar el alcance de las pruebas de la vista textual."],
+    "pregunta": null
+  }
+}
+```
+
+```bash
+python3 -B -m code_review_orchestrator plan-pr-review inspect \
+  --repo "$REPO" --from-proposal propuesta.json --explain-exclusions
+```
+
+- `comparacion` identifica el origen de la comparación, la base efectiva
+  y el candidato. En una PR se compara desde el ancestro común.
+- `total_cambiadas` suma `total_elegibles_por_metadatos` y `total_excluidas`.
+  Las listas `elegibles_por_metadatos` y `excluidas` van ordenadas por ruta.
+  Un renombre se trata como baja y alta.
+- En un plan cerrado, `seleccionadas` conserva el orden del plan.
+  `fuera_de_seleccion` contiene solo las demás elegibles. La suma de
+  `total_seleccionadas` y `total_fuera_de_seleccion` es el total elegible.
+  Con pregunta pendiente, ambas listas y sus
+  totales son `null`. Una lista vacía indicaría una decisión ya conocida.
+- En el ejemplo, el plan elige el archivo de pruebas. Quedan cero elegibles
+  sin seleccionar y dos exclusiones. Eso no mide la cobertura
+  del cambio. `contenido_validado` es `false` porque todavía falta comprobar
+  el texto y los límites del material conjunto al preparar la vista.
+
+#### Cómo interpretar cada exclusión
+
+Cada entrada de `excluidas` conserva el estado del diff y el primer `motivo`
+aplicable. El filtro sigue este orden y evita consultas para buscar causas
+secundarias.
+
+1. Modo Git, primero en la base y después en el candidato. Un enlace da
+   `enlace_simbolico`, un gitlink da `submodulo` y cualquier otro modo
+   incompatible da `tipo_no_admitido`.
+2. Blob idéntico. Un cambio exclusivamente de permisos da `solo_modo`.
+   `sin_cambio_de_contenido` cubre una entrada con el mismo modo y blob,
+   que Git normalmente omite. Si también cambió el contenido, el filtro sigue.
+3. Nombre. Más de 240 caracteres da `ruta_demasiado_larga`. Siguen
+   `extension_no_admitida` y `ruta_no_admitida` para nombres que incumplen
+   las reglas de ruta. Se mantienen las extensiones `.py`, `.java`, `.cpp`,
+   `.h` y `.hpp` y se admiten espacios interiores.
+4. Si el lado aparentemente ausente es un directorio, se indica
+   `directorio_en_base` o `directorio_en_candidato`. Los hijos se clasifican
+   por separado.
+5. Tamaño. `tamano_excesivo` enumera en `superan_limite` los lados que
+   superan 24.576 bytes por versión. En las rutas que llegan a este paso,
+   `bytes_base` y `bytes_candidato` distinguen ausencia (`null`), archivo
+   vacío (`0`) y tamaño positivo. En los descartes anteriores se omiten
+   ambos campos. La opción no amplía el límite ni añade lenguajes.
+
+El JSON usa escapes para controles y caracteres no ASCII. Si una ruta Git
+no es UTF-8, `ruta` conserva los bytes con `surrogateescape` y
+`ruta_bytes_hex` da el nombre completo en hexadecimal. No normalices los
+nombres ni interpretes como órdenes los valores de la salida.
+
+El código de salida es 0 incluso si no hay elegibles. Con argumentos inválidos,
+una selección incompatible o un error al consultar objetos necesarios se
+devuelve 2, con diagnóstico en stderr y sin JSON parcial. Sin la opción,
+los formatos anteriores se conservan.
+
 
 ### Guardar y reabrir el diff local
 
@@ -235,7 +345,8 @@ elegible por metadatos. Si hay plan cerrado, muestra la selección en el orden
 guardado, las rutas elegibles que quedaron fuera y los criterios tal como se
 guardaron. Si hay una pregunta pendiente, muestra la pregunta y deja ambos
 campos de selección en `null`. También admite propuestas anteriores y
-propuestas de PR cuyos objetos estén en el clon.
+propuestas de PR cuyos objetos estén en el clon. Para ver también las rutas
+descartadas y sus motivos, añade [`--explain-exclusions`](#entender-qué-rutas-quedan-fuera).
 
 Revisa el alcance, edita archivos o criterios si hace falta y prepara la vista.
 En este paso se leen y validan las versiones de texto seleccionadas y se

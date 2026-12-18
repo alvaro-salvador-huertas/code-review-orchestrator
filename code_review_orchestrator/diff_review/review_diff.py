@@ -27,6 +27,7 @@ SOURCE_PATH = re.compile(rf"{SOURCE_COMPONENT}(?:/{SOURCE_COMPONENT})*")
 CXX_EXTENSIONS = (".cpp", ".h", ".hpp")
 DIFF_LANGUAGES = {".py": "Python", ".java": "Java", **dict.fromkeys(CXX_EXTENSIONS, "C++")}
 DIFF_PATH_MESSAGE = "Solo se admiten rutas relativas explícitas de archivos .py, .java, .cpp, .h o .hpp"
+MAX_PATH = 240
 MAX_FILE = 24 * 1024
 MAX_MATERIALS = 160 * 1024
 MAX_RESPONSE = 32 * 1024
@@ -59,8 +60,8 @@ Respeta respuesta.schema.json.
 """
 
 
-def json_bytes(value):
-    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+def json_bytes(value, *, ensure_ascii=False):
+    return (json.dumps(value, ensure_ascii=ensure_ascii, indent=2) + "\n").encode("utf-8")
 
 
 def save_preview(path, content):
@@ -141,14 +142,22 @@ def source_at(repo, environment, commit, path):
     return {"blob": blob, "sha256": digest(content), "texto": content.decode("utf-8")}
 
 
-def supported_path(path, extensions):
-    if len(path) > 240 or Path(path).suffix not in extensions:
-        return False
+def _path_exclusion(path, extensions):
+    if len(path) > MAX_PATH:
+        return "ruta_demasiado_larga"
+    if Path(path).suffix not in extensions:
+        return "extension_no_admitida"
     if not path.isascii():
         # Comprobar la forma sin normalizar el nombre que Git tiene en su árbol.
         path = "".join("_" if not char.isascii() and unicodedata.category(char)[0] in "LMNS" else char
                        for char in path)
-    return SOURCE_PATH.fullmatch(path) is not None
+    if not SOURCE_PATH.fullmatch(path):
+        return "ruta_no_admitida"
+    return None
+
+
+def supported_path(path, extensions):
+    return _path_exclusion(path, extensions) is None
 
 
 def validate_selection(files, criteria, extensions, message, *, allow_spaces=True):
@@ -338,46 +347,135 @@ def changed_files(repo, environment, base, candidate, *, reviewable_only=False):
 
 
 def file_inventory(repo, environment, base, candidate, *, reviewable_only):
-    """Devuelve el total de rutas cambiadas y el listado según el filtro pedido."""
+    """Conservar la proyección histórica del listado y del mensaje al planificador."""
+    total, files, _ = _inventory(repo, environment, base, candidate, reviewable_only=reviewable_only)
+    return total, files
+
+
+def _exclusion(repo, environment, base, candidate, name, modes, identical, status):
+    for mode in modes:
+        if mode == b"120000":
+            return "enlace_simbolico"
+        if mode == b"160000":
+            return "submodulo"
+        if mode not in (b"000000", b"100644", b"100755"):
+            return "tipo_no_admitido"
+    if identical:
+        return "solo_modo" if modes[0] != modes[1] else "sin_cambio_de_contenido"
+    reason = _path_exclusion(name, DIFF_LANGUAGES)
+    if reason:
+        return reason
+    # El diff recursivo omite los directorios. Verificar el lado aparentemente ausente.
+    if status in (b"A", b"D"):
+        other_commit = base if status == b"A" else candidate
+        other = tree_entry_at(repo, environment, other_commit, name)
+        if other:
+            if not other.startswith(b"040000 tree "):
+                raise GitQueryError("Entrada inesperada en el lado ausente del diff")
+            return "directorio_en_base" if status == b"A" else "directorio_en_candidato"
+    return None
+
+
+def _blob_sizes(repo, environment, pending):
+    oids = sorted({oid for _, versions in pending for oid in versions.values()})
+    if not oids:
+        return {}
+    sizes = git(repo, environment, "cat-file", "--batch-check=%(objectsize)",
+                input_bytes=b"\n".join(oids) + b"\n").splitlines()
+    if len(sizes) != len(oids) or not all(size.isdigit() for size in sizes):
+        raise GitQueryError("No se pudo consultar el tamaño de un blob del diff")
+    return dict(zip(oids, map(int, sizes), strict=True))
+
+
+def _inventory(repo, environment, base, candidate, *, reviewable_only, explain=False):
+    """Una decisión por ruta. El listado completo sigue sin consultar tamaños."""
     raw = git(repo, environment, "diff-tree", "-r", "--raw", "-z", "--no-commit-id",
               "--no-renames", "--no-abbrev", "--no-relative", "--ignore-submodules=none",
               base, candidate, "--")
     # Sin renombres, cada registro contiene una cabecera y una sola ruta, ambas terminadas en NUL.
+    if raw and not raw.endswith(b"\0"):
+        raise GitQueryError("Diff de Git incompleto")
     fields = iter(raw.split(b"\0")[:-1])
     states = {b"A": "añadido", b"D": "eliminado", b"M": "modificado", b"T": "cambio_de_tipo"}
     total = 0
     files = []
-    blobs_by_path = {}
-    regular_or_absent = (b"000000", b"100644", b"100755")
+    excluded = []
+    pending = []
     for header, path in zip(fields, fields, strict=True):
         total += 1
         old_mode, new_mode, old_oid, new_oid, status = header.removeprefix(b":").split()
+        if status not in states:
+            raise GitQueryError("Estado inesperado en el diff de Git")
         state = states[status]
         if status == b"M" and old_mode != new_mode:
             state = "cambio_de_modo" if old_oid == new_oid else "cambio_de_modo_y_contenido"
         name = path.decode("utf-8", "surrogateescape")
-        if reviewable_only:
-            if (old_mode not in regular_or_absent or new_mode not in regular_or_absent
-                    or old_oid == new_oid or not supported_path(name, DIFF_LANGUAGES)):
-                continue
-            if status in (b"A", b"D"):
-                # El diff recursivo omite los directorios. Confirmar la ausencia en el otro árbol.
-                other_commit = base if status == b"A" else candidate
-                if tree_entry_at(repo, environment, other_commit, name):
-                    continue
-            blobs_by_path[name] = [oid for mode, oid in ((old_mode, old_oid), (new_mode, new_oid))
-                                   if mode != b"000000"]
-        files.append({"ruta": name, "estado": state})
-    if blobs_by_path:
-        # Una consulta de tamaños para todas las versiones presentes, sin leer sus textos.
-        oids = sorted({oid for versions in blobs_by_path.values() for oid in versions})
-        sizes = git(repo, environment, "cat-file", "--batch-check=%(objectsize)",
-                    input_bytes=b"\n".join(oids) + b"\n").splitlines()
-        if not all(size.isdigit() for size in sizes):
-            raise GitQueryError("No se pudo consultar el tamaño de un blob del diff")
-        allowed = {oid for oid, size in zip(oids, sizes, strict=True) if int(size) <= MAX_FILE}
-        files = [entry for entry in files if allowed.issuperset(blobs_by_path[entry["ruta"]])]
-    return total, sorted(files, key=lambda entry: entry["ruta"])
+        entry = {"ruta": name, "estado": state}
+        if not reviewable_only:
+            files.append(entry)
+            continue
+        reason = _exclusion(repo, environment, base, candidate, name,
+                            (old_mode, new_mode), old_oid == new_oid, status)
+        if reason:
+            if explain:
+                # También para lectores JSON que sustituyen los surrogates aislados.
+                if re.search(r"[\udc80-\udcff]", name):
+                    entry["ruta_bytes_hex"] = path.hex()
+                excluded.append({**entry, "motivo": reason})
+            continue
+        versions = {}
+        if old_mode != b"000000":
+            versions["base"] = old_oid
+        if new_mode != b"000000":
+            versions["candidato"] = new_oid
+        pending.append((entry, versions))
+
+    sizes = _blob_sizes(repo, environment, pending)
+    for entry, versions in pending:
+        over = [side for side, oid in versions.items() if sizes[oid] > MAX_FILE]
+        if explain:
+            for side in ("base", "candidato"):
+                entry["bytes_" + side] = sizes[versions[side]] if side in versions else None
+        if not over:
+            files.append(entry)
+        elif explain:
+            excluded.append({**entry, "motivo": "tamano_excesivo", "superan_limite": over})
+
+    files.sort(key=lambda entry: entry["ruta"])
+    excluded.sort(key=lambda entry: entry["ruta"])
+    return total, files, excluded
+
+
+def review_scope(repo, environment, origin, base, candidate, *, explain):
+    """Resumen común a la inspección de propuestas y al listado local explicado."""
+    total, files, excluded = _inventory(repo, environment, base, candidate,
+                                        reviewable_only=True, explain=explain)
+    if "pull_request" in origin:
+        comparison = "pull_request"
+    elif "ancestro_comun" in origin["diff_local"]:
+        comparison = "ancestro_comun"
+    else:
+        comparison = "puntas"
+    result = {
+        "total_cambiadas": total,
+        "total_elegibles_por_metadatos": len(files),
+    }
+    if explain:
+        result.update(total_excluidas=len(excluded), contenido_validado=False,
+                      limite_bytes_por_version=MAX_FILE, limite_caracteres_ruta=MAX_PATH,
+                      privacidad="Los nombres de las rutas pueden contener información privada.")
+    result["elegibles_por_metadatos"] = files
+    if explain:
+        result["excluidas"] = excluded
+    return {"tipo": comparison, "base_efectiva": base, "candidato": candidate}, result
+
+
+def explain_local_files(repo, base, candidate, *, merge_base):
+    environment = local_git_inspection_environment()
+    local = resolve_local_diff(repo, environment, base, candidate, allow_branches=True, merge_base=merge_base)
+    origin = {"diff_local": local}
+    comparison, scope = review_scope(repo, environment, origin, *local_comparison(local), explain=True)
+    return {"version": 1, **origin, "comparacion": comparison, "estado": "sin_propuesta", **scope}
 
 
 def prepare_snapshot(repo, snapshot, files, criteria):
@@ -697,7 +795,8 @@ def main(argv=None, *, prog=None):
         epilog=f"Para planificar una revisión desde una petición, usa {planner_help}.")
     parser.add_argument("--repo", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--base", help="SHA completo de la base del diff (o rama local con --merge-base, --save-preview o --reviewable-only)")
+    branch_help = "o rama local con --merge-base, --save-preview, --reviewable-only o --explain-exclusions"
+    mode.add_argument("--base", help=f"SHA completo de la base del diff ({branch_help})")
     mode.add_argument("--pr-url", help="URL de la PR de GitHub para listar cambios o generar la vista previa")
     mode.add_argument("--from-preview", type=Path, help="Reconstruye con Git local una vista guardada de diff local o PR")
     parser.add_argument("--format", choices=("json", "text"), action="append",
@@ -705,7 +804,7 @@ def main(argv=None, *, prog=None):
                              "texto legible con versiones completas y parches (puede contener datos privados)")
     # Antes de añadir --save-preview, argparse aceptaba --s como abreviatura de --snapshot.
     mode.add_argument("--snapshot", "--s", help="SHA completo de la única versión C++")
-    parser.add_argument("--candidate", help="SHA completo del candidato (o rama local con --merge-base, --save-preview o --reviewable-only); requiere --base")
+    parser.add_argument("--candidate", help=f"SHA completo del candidato ({branch_help}); requiere --base")
     parser.add_argument("--merge-base", action="store_true",
                         help="Compara desde el ancestro común único de --base y --candidate locales")
     parser.add_argument("--file", action="append",
@@ -715,6 +814,9 @@ def main(argv=None, *, prog=None):
                         help="Lista las rutas cambiadas y su estado en la PR o entre dos commits locales")
     parser.add_argument("--reviewable-only", action="store_true",
                         help="Con --list-files, muestra solo las rutas elegibles para el planificador")
+    parser.add_argument("--explain-exclusions", action="store_true",
+                        help="Con --list-files local, explica el filtro por metadatos en JSON "
+                             "sin leer el contenido (las rutas pueden ser privadas)")
     parser.add_argument("--invoke-model", action="store_true",
                         help="Autoriza enviar los materiales seleccionados a Codex")
     parser.add_argument("--output", type=Path, help="Directorio nuevo para el registro privado")
@@ -734,6 +836,8 @@ def main(argv=None, *, prog=None):
     as_text = args.format == ["text"]
     if args.merge_base and (args.base is None or args.candidate is None):
         parser.error("--merge-base requiere --base y --candidate locales")
+    if args.explain_exclusions and (not args.list_files or args.base is None or args.reviewable_only):
+        parser.error("--explain-exclusions requiere --list-files local sin --reviewable-only")
     if args.reviewable_only and not args.list_files:
         parser.error("--reviewable-only requiere --list-files")
     if args.save_preview is not None:
@@ -766,7 +870,9 @@ def main(argv=None, *, prog=None):
     try:
         if args.list_files:
             repo = args.repo.resolve(strict=True)
-            if args.pr_url is not None:
+            if args.explain_exclusions:
+                listing = explain_local_files(repo, args.base, args.candidate, merge_base=args.merge_base)
+            elif args.pr_url is not None:
                 listing = list_pr_files(repo, args.pr_url, reviewable_only=args.reviewable_only)
             else:
                 listing = list_local_files(repo, args.base, args.candidate,

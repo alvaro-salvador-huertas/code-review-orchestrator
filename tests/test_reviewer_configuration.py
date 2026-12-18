@@ -838,6 +838,13 @@ class ReviewerConfigurationTests(unittest.TestCase):
                                 "--invoke-planner", "--save-proposal", str(proposal)], check=True, capture_output=True)
                 received = json.loads((self.root / "planificador.json").read_bytes())
                 self.assertEqual(received["prompt"]["archivos"], listing["archivos"])
+                explained = json.loads(subprocess.check_output([
+                    *CLI, "plan-pr-review", "inspect", "--repo", self.repo, "--from-proposal", proposal,
+                    "--explain-exclusions"]))
+                self.assertEqual([{"ruta": e["ruta"], "estado": e["estado"]}
+                                  for e in explained["elegibles_por_metadatos"]], received["prompt"]["archivos"])
+                self.assertEqual(explained["total_excluidas"], 3)
+                self.assertEqual(explained["comparacion"]["tipo"], "puntas" if local else "pull_request")
                 self.assertFalse((self.bin / "gh.called").exists())
 
     def test_inspect_scope_preserves_order_and_supports_pinned_origins(self):
@@ -891,6 +898,16 @@ class ReviewerConfigurationTests(unittest.TestCase):
                                                    "peticion": "Revisa los valores.", "aclaraciones": []}))
         pending = json.loads(subprocess.check_output(inspect, env=env))
         self.assertEqual(pending["pregunta"], question["pregunta"])
+        expanded = json.loads(subprocess.check_output([*inspect, "--explain-exclusions"], env=env))
+        self.assertEqual(expanded["pregunta"], question["pregunta"])
+        for key in ("seleccionadas", "fuera_de_seleccion", "total_seleccionadas", "total_fuera_de_seleccion"):
+            self.assertIsNone(expanded[key])
+        self.assertEqual(expanded["total_excluidas"], 1)
+        direct = json.loads(subprocess.check_output([
+            *self.cli, "--base", branch_base, "--candidate", candidate, "--merge-base",
+            "--list-files", "--explain-exclusions"]))
+        for key in ("comparacion", "elegibles_por_metadatos", "excluidas"):
+            self.assertEqual(direct[key], expanded[key])
         self.assertEqual(pending["estado"], "pregunta_pendiente")
         self.assertEqual(pending["elegibles_por_metadatos"], result["elegibles_por_metadatos"])
         self.assertIsNone(pending["seleccionadas"])
@@ -942,6 +959,9 @@ class ReviewerConfigurationTests(unittest.TestCase):
                 self.assertEqual(result["fuera_de_seleccion"], [] if closed else None)
                 self.assertEqual(result["criterios"], plan["criterios"])
                 self.assertEqual(result["pregunta"], question)
+                expanded = json.loads(subprocess.check_output([*command, "--explain-exclusions"], env=environment))
+                self.assertEqual(expanded["excluidas"], [])
+                self.assertEqual(expanded["total_fuera_de_seleccion"], 0 if closed else None)
         self.assertFalse(trace.exists())
         self.assertEqual(self.calls_read(), [])
 
