@@ -1,68 +1,180 @@
 # Revisión estática de cambios en Python, Java y C++
 
-El [protocolo de evaluación con ocho diffs Python](evaluacion-review-diff.md)
-prepara casos congelados, vistas previas y puntuación con juicio humano. Su modo
-de comprobación usa informes sintéticos; cada campaña con modelo requiere
-revisar los casos y expectativas y autorizar su lanzamiento por separado.
-
 `review-diff` revisa un cambio que ya existe en Git. No inicia desarrollo,
 no requiere que falle la aceptación y no incorpora ningún cambio. El flujo
 de orquestación y sus registros anteriores quedan aparte.
 
 ## Primera revisión: el refactor de booking_batch
 
-Ejecuta desde la raíz del orquestador con Python 3.12 y Git. La base y el
-candidato son los commits de la PR #25. Lista primero las rutas que cambian
-entre sus dos árboles y elige `booking_batch.py` para la vista previa.
-El listado usa únicamente Git local e imprime un JSON con los SHA completos
-en `base` y `candidato` y las rutas de cualquier extensión con su estado en
-`archivos`. Si las ramas han divergido, verás también los cambios exclusivos
-de la base. Si los árboles coinciden, `archivos` estará vacío.
+Usa Bash, Python 3.12, Git y `mktemp` desde la raíz del controlador. Para
+comparar los commits de la [PR #25](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/25)
+necesitas un clon con ambos objetos. Si descargaste los archivos sin `.git`,
+sigue en la raíz de la extracción y sustituye cada `--repo .` por
+`--repo "$REPO"`, con `REPO` apuntando a ese clon.
 
-Añade `--reviewable-only` al listado local o al de una PR para ver las mismas
-rutas y estados que recibiría el planificador. El filtro usa metadatos de Git
-y muestra todas las rutas elegibles, aunque haya más de tres. Al preparar la
-vista, copia hasta tres rutas en opciones `--file`. En este ejemplo, copia
-`booking_batch.py` del segundo listado. La vista comprueba además el contenido
-de texto de los archivos elegidos. Para saber por qué faltan rutas, consulta
-[cómo interpretar las exclusiones](#entender-qué-rutas-quedan-fuera).
+Si usas [v2.0.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/v2.0.0/docs/revision-diff.md),
+lista con `--list-files --reviewable-only` y reabre sin `--format` para leer
+el JSON. Las dos opciones nuevas de los ejemplos siguientes son posteriores.
+
+Consulta las rutas antes de elegir. Hasta los nombres pueden ser privados.
+Esta comparación local entre puntas funciona sin credenciales.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 8e6415f117d1056f560801574297890d5ead9e17 \
+  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
+  --list-files --explain-exclusions
+```
+
+Busca `booking_batch.py` en `elegibles_por_metadatos`. Es la única ruta
+modificada y no hay exclusiones. El filtro todavía no ha validado el
+contenido ni elegido un archivo.
+
+### Leer los materiales antes de autorizar una revisión
+
+Selecciona el archivo de la PR #25 y fija tres criterios. El primer comando
+de revisión valida el contenido y guarda una vista privada en un directorio
+temporal nuevo. El segundo la reconstruye con Git local y la muestra en texto.
+También puedes leer así una vista creada con `plan-pr-review preview`.
 
 ```bash
 revision=(
   --repo .
   --base 8e6415f117d1056f560801574297890d5ead9e17
   --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
-)
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files --reviewable-only
-
-revision+=(
   --file booking_batch.py
   --criterion 'Conservar el comportamiento de la CLI y sus diagnósticos.'
   --criterion 'Conservar la lectura UTF-8 estricta y el rechazo de JSON no válido.'
   --criterion 'No escribir resultados parciales si una consulta posterior falla.'
 )
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}"
+directorio=$(mktemp -d) &&
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" \
+  --save-preview "$directorio/vista.json" &&
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --format text
 ```
 
-La vista previa imprime los materiales, las instrucciones y el esquema.
-Incluye cada versión presente de los archivos seleccionados, sus hashes,
-el diff y los criterios; no invoca Codex, no ejecuta los archivos y no crea un
-registro. Revisa esas versiones completas: enviar un diff también implica
-enviar contexto que no cambió.
+**Detente aquí.** Busca el aviso de privacidad y comprueba el parche y las
+dos versiones completas. El ejemplo termina sin enviar datos, ejecutar el
+candidato ni crear un registro de revisión.
 
-**Detente para comprobar la selección y la privacidad.** Si solo quieres
-[leer la vista en texto](#leer-los-materiales-antes-de-autorizar-una-revisión),
-continúa con las instrucciones de guardado y omite la orden de envío.
+La salida comienza así.
+
+```text
+Vista previa validada localmente · sin dictamen
+Modelo invocado: no · código del candidato ejecutado: no
+Pruebas ejecutadas: no · registro de revisión creado: no
+
+Privacidad: el texto puede contener información privada.
+La revisión incluye las versiones completas seleccionadas y el parche.
+
+Origen: diff local entre puntas
+Base efectiva: 8e6415f117d1056f560801574297890d5ead9e17
+Candidato: 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
+
+Solo la selección · archivos: 1 · criterios: 3
+1. booking_batch.py (modificado)
+   Base: 74 líneas, 2213 bytes · Candidato: 79 líneas, 2265 bytes
+```
+
+Comprueba la selección y los criterios antes de compartir nada. El texto
+puede contener datos privados, incluso en líneas sin cambios. Tras los
+criterios aparecen todos los parches, las versiones completas con sus blobs
+y SHA-256, las instrucciones del revisor y el esquema de respuesta. Una
+versión vacía existe y ocupa cero bytes. El resumen solo cubre la selección.
+En una PR o con `--merge-base` distingue la punta base del ancestro usado
+para comparar. La reapertura no consulta GitHub ni confirma el estado actual
+de las ramas. Las opciones del revisor indican lo solicitado o lo que quedó
+sin fijar. Cada campo de la configuración efectiva requiere evidencia explícita
+de la ejecución. Si falta evidencia válida o hay valores contradictorios,
+ese campo queda como `no consta`.
+
+El texto se escribe en UTF-8 sin recortar ni partir líneas largas. En los
+bloques de datos, cada fila comienza con `  |` y, si tiene contenido, un
+espacio separador. Cada LF abre otra fila, incluso al final. Un CRLF deja
+`\r` al final de la fila anterior. Se conserva el Unicode imprimible y se
+escapan las barras inversas (`\\`), tabuladores (`\t`), controles y marcas
+de dirección (`\x..`, `\u....` o `\U........`). El esquema conserva la sintaxis
+JSON. La terminal puede ajustar visualmente las líneas.
+
+Conserva el archivo de `--save-preview` para reabrir o autorizar la revisión.
+El JSON de materiales que imprime una vista local sin guardar carece de
+`diff_local`. Si lo rediriges y lo pasas a `--from-preview`, obtendrás un 2.
+Tampoco puedes reabrir el texto. Elige un destino nuevo para el guardado.
+Si el archivo ya existe, se conserva y el comando devuelve 2.
+Al reabrir la vista sin `--format` ni opciones de invocación, la inspección
+muestra el JSON predeterminado. `--format json` produce los mismos bytes.
+Ambos formatos explícitos se admiten una sola vez, solo al reabrir sin modelo.
+Son incompatibles con la creación directa, snapshots, listados, guardado,
+`--invoke-model` y `--output`.
+
+Un 0 en esta inspección indica que se validó y mostró la vista. No implica
+aprobación del código. Una combinación inválida o un fallo de validación
+devuelve 2, con un diagnóstico en stderr y stdout vacío.
+
+Para autorizar una revisión con modelo, omite `--format` y usa conjuntamente
+`--invoke-model` y `--output`. Indica en `--output` un directorio de registro
+que aún no exista.
+
+#### Navegar por vistas largas con `less`
+
+Si tienes `less`, puedes recorrer la vista del ejemplo sin guardar otra copia
+del texto. Ejecuta el comando en la misma terminal.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --format text | less
+```
+
+- Para ir al primer parche, escribe `/^Parche` seguido de un espacio y pulsa
+  Intro. Si hay más parches, pulsa `n` para ir al siguiente.
+- Busca `/^Versiones completas` o `/^Instrucciones del revisor` y pulsa Intro.
+- Pulsa `q` para salir.
+
+El ancla `^` limita la búsqueda al comienzo de la línea. Las filas de datos
+llevan un prefijo con `|`, incluso si contienen el mismo título.
+Si sales antes de que termine la escritura, puedes interrumpirla. En Bash,
+sin `pipefail`, el código de la tubería corresponde a `less`. Para comprobar
+el código de la inspección, ejecuta el comando sin `| less`.
+
+### Cuándo detenerse
+
+En la [PR #85](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/85),
+¿clasifica el filtro correctamente los archivos demasiado grandes y muestra
+el inspector ese motivo junto a la ruta correspondiente? Comprueba primero
+el inventario local en un clon con ambos commits.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 24c230bb9637148434007f11ad311ef5c3af1d4e \
+  --candidate bd19da268e10f4b8ed9d4d4e80bef305a6ae06b3 \
+  --list-files --explain-exclusions
+```
+
+El estado es `sin_propuesta`. De cinco rutas modificadas, solo
+`code_review_orchestrator/planning/plan_pr_review.py` es elegible. Permitiría
+examinar cómo el inspector incorpora los resultados del filtro a su respuesta.
+La clasificación está en `code_review_orchestrator/diff_review/review_diff.py`.
+Sus dos versiones (43.122 y 47.710 bytes) superan los 24 KiB por versión.
+También se excluyen por tamaño `tests/test_review_diff.py` y
+`tests/test_reviewer_configuration.py`, y por extensión `docs/revision-diff.md`.
+
+Incluso si eligieras la única ruta elegible, faltaría la lógica que asigna
+el motivo. Detén la revisión original o acótala a cómo se presenta el
+resultado. En ese caso queda pendiente comprobar la clasificación.
+
+### Autorizar una revisión de Booking
 
 **Revisión opcional con modelo.** Solo si autorizas compartir los criterios,
 las versiones completas y el parche, usa Codex CLI configurado con acceso al
 servicio. La orden crea un registro privado en un directorio nuevo.
-Ejecuta este bloque en la misma terminal del ejemplo de Booking.
+Vuelve a la terminal del ejemplo de Booking y comprueba que
+`$directorio/vista.json` es la vista que quieres enviar.
 
 ```bash
 mkdir -p runs &&
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --invoke-model --output runs/piloto-booking-01
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --invoke-model --output runs/piloto-booking-01
 ```
 
 El adaptador comprueba la CLI, reserva como máximo una invocación de revisor con
@@ -74,6 +186,15 @@ hallazgos; no equivale a aprobación. Un 1 indica fallo de revisión, un 2 indic
 entrada u operación inválida y un 130 indica interrupción del revisor.
 
 ### Entender qué rutas quedan fuera
+
+Con `--list-files` obtienes en `archivos` todas las rutas modificadas y sus
+estados. La lista queda vacía si coinciden los árboles. Si las ramas han
+divergido, la comparación de puntas incluye cambios exclusivos de la base.
+Añade `--reviewable-only` al listado local o al de una PR para ver las rutas
+y estados que recibiría el planificador, aunque haya más de tres. Para la
+vista, elige de uno a tres archivos distintos con `--file` y de uno a cinco
+criterios con `--criterion` (de 1 a 500 caracteres sin contar los espacios
+de los extremos).
 
 Usa `--explain-exclusions` antes de planificar para distinguir un diff vacío
 de un cambio sin archivos elegibles. Si ya tienes una propuesta guardada,
@@ -100,7 +221,7 @@ python3 -B -m code_review_orchestrator review-diff --repo . \
 
 El estado `sin_propuesta` indica que todavía no se consultó ninguna selección.
 El listado acepta SHA completos o ramas locales. Compara las puntas salvo que
-añadas `--merge-base`. No lo combines con `--reviewable-only`, `--pr-url`,
+añadas `--merge-base`. No combines `--explain-exclusions` con `--reviewable-only`, `--pr-url`,
 opciones de selección, vistas, formatos ni invocación.
 
 Para examinar una propuesta local o de PR ya guardada, usa su ruta y el
@@ -214,8 +335,9 @@ python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview
 Los diffs locales y de PR conservan cada espacio ASCII interior. Por ejemplo,
 `informe final.py` e `informe  final.py` pueden identificar archivos distintos.
 
-Para guardar y reabrir la selección de `booking_batch.py`, usa la variable
-`revision` del primer ejemplo en la misma terminal.
+Para guardar otra copia de la selección de `booking_batch.py` y reabrirla
+en JSON, utiliza la variable `revision` de la [vista de Booking](#leer-los-materiales-antes-de-autorizar-una-revisión)
+en la misma terminal.
 
 ```bash
 python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --save-preview vista-local.json &&
@@ -238,108 +360,12 @@ Los artefactos anteriores, sin `ancestro_comun` en `diff_local`, comparan
 directamente las dos puntas. Para una propuesta o vista ya guardada, la CLI
 comprueba la procedencia con Git local y recupera de ella la pareja efectiva.
 
-El segundo comando usa los objetos de Git local para reconstruir los
+El segundo comando de Booking usa los objetos de Git local para reconstruir los
 materiales y cotejarlos con la vista, junto con las instrucciones y el esquema.
 Puedes mover las ramas entre ambos pasos. Después de inspeccionar la vista,
 puedes autorizar la revisión añadiendo `--invoke-model --output revision-local`
 al segundo comando. El directorio debe ser nuevo y se usarán las opciones de
 revisor guardadas.
-
-### Leer los materiales antes de autorizar una revisión
-
-Usa `--from-preview` con `--format text` para inspeccionar una vista guardada,
-también si procede de `plan-pr-review preview`. Prueba desde la raíz de un clon
-con ambos commits disponibles. Usa Bash, Python 3.12, Git y `mktemp`.
-
-```bash
-directorio=$(mktemp -d) &&
-python3 -B -m code_review_orchestrator review-diff --repo . \
-  --base 8e6415f117d1056f560801574297890d5ead9e17 \
-  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
-  --file booking_batch.py \
-  --criterion 'Conservar el comportamiento de la CLI y sus diagnósticos.' \
-  --criterion 'Conservar la lectura UTF-8 estricta y el rechazo de JSON no válido.' \
-  --criterion 'No escribir resultados parciales si una consulta posterior falla.' \
-  --save-preview "$directorio/vista.json" &&
-python3 -B -m code_review_orchestrator review-diff --repo . \
-  --from-preview "$directorio/vista.json" --format text
-```
-
-Inicio de la salida de este ejemplo:
-
-```text
-Vista previa validada localmente · sin dictamen
-Modelo invocado: no · código del candidato ejecutado: no
-Pruebas ejecutadas: no · registro de revisión creado: no
-
-Privacidad: el texto puede contener información privada.
-La revisión incluye las versiones completas seleccionadas y el parche.
-
-Origen: diff local entre puntas
-Base efectiva: 8e6415f117d1056f560801574297890d5ead9e17
-Candidato: 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
-
-Solo la selección · archivos: 1 · criterios: 3
-1. booking_batch.py (modificado)
-   Base: 74 líneas, 2213 bytes · Candidato: 79 líneas, 2265 bytes
-```
-
-Comprueba la selección y los criterios antes de compartir nada. El texto
-puede contener datos privados, incluso en líneas sin cambios. Tras los
-criterios aparecen todos los parches, las versiones completas con sus blobs
-y SHA-256, las instrucciones del revisor y el esquema de respuesta. Una
-versión vacía existe y ocupa cero bytes. El resumen solo cubre la selección.
-En una PR o con `--merge-base` distingue la punta base del ancestro usado
-para comparar. La reapertura no consulta GitHub ni confirma el estado actual
-de las ramas. Las opciones del revisor indican lo solicitado o lo que quedó
-sin fijar. Cada campo de la configuración efectiva requiere evidencia explícita
-de la ejecución. Si falta evidencia válida o hay valores contradictorios,
-ese campo queda como `no consta`.
-
-El texto se escribe en UTF-8 sin recortar ni partir líneas largas. En los
-bloques de datos, cada fila comienza con `  |` y, si tiene contenido, un
-espacio separador. Cada LF abre otra fila, incluso al final. Un CRLF deja
-`\r` al final de la fila anterior. Se conserva el Unicode imprimible y se
-escapan las barras inversas (`\\`), tabuladores (`\t`), controles y marcas
-de dirección (`\x..`, `\u....` o `\U........`). El esquema conserva la sintaxis
-JSON. La terminal puede ajustar visualmente las líneas.
-
-Conserva el archivo de `--save-preview` para reabrir o autorizar la revisión.
-Redirigir el texto o el JSON mostrado puede perder la procedencia necesaria.
-Al reabrir la vista sin `--format` ni opciones de invocación, la inspección
-muestra el JSON predeterminado. `--format json` produce los mismos bytes.
-Ambos formatos explícitos se admiten una sola vez, solo al reabrir sin modelo.
-Son incompatibles con la creación directa, snapshots, listados, guardado,
-`--invoke-model` y `--output`.
-
-Un 0 en esta inspección indica que se validó y mostró la vista. No implica
-aprobación del código. Una combinación inválida o un fallo de validación
-devuelve 2, con un diagnóstico en stderr y stdout vacío.
-
-Para autorizar una revisión con modelo, omite `--format` y usa conjuntamente
-`--invoke-model` y `--output`. Indica en `--output` un directorio de registro
-que aún no exista.
-
-#### Navegar por vistas largas con `less`
-
-Si tienes `less`, puedes recorrer la vista del ejemplo sin guardar otra copia
-del texto. Ejecuta el comando en la misma terminal.
-
-```bash
-python3 -B -m code_review_orchestrator review-diff --repo . \
-  --from-preview "$directorio/vista.json" --format text | less
-```
-
-- Para ir al primer parche, escribe `/^Parche` seguido de un espacio y pulsa
-  Intro. Si hay más parches, pulsa `n` para ir al siguiente.
-- Busca `/^Versiones completas` o `/^Instrucciones del revisor` y pulsa Intro.
-- Pulsa `q` para salir.
-
-El ancla `^` limita la búsqueda al comienzo de la línea. Las filas de datos
-llevan un prefijo con `|`, incluso si contienen el mismo título.
-Si sales antes de que termine la escritura, puedes interrumpirla. En Bash,
-sin `pipefail`, el código de la tubería corresponde a `less`. Para comprobar
-el código de la inspección, ejecuta el comando sin `| less`.
 
 ### Planificar una revisión local en castellano
 
@@ -773,6 +799,11 @@ python3 -B -m unittest discover -s tests -p test_review_snapshot.py -v
 ```
 
 ## Qué puede confirmar la herramienta
+
+El [protocolo de evaluación con ocho diffs Python](evaluacion-review-diff.md)
+prepara casos congelados, vistas previas y puntuación con juicio humano. Su modo
+de comprobación usa informes sintéticos. Cada campaña con modelo requiere
+revisar los casos y expectativas y autorizar su lanzamiento por separado.
 
 El controlador comprueba que la cita devuelta aparece en la línea y versión
 indicadas y que el revisor no modificó su copia de los materiales. Una cita
