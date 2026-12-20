@@ -1,65 +1,183 @@
 # Revisión estática de cambios en Python, Java y C++
 
-El [protocolo de evaluación con ocho diffs Python](evaluacion-review-diff.md)
-prepara casos congelados, vistas previas y puntuación con juicio humano. Su modo
-de comprobación usa informes sintéticos; cada campaña con modelo requiere
-revisar los casos y expectativas y autorizar su lanzamiento por separado.
-
 `review-diff` revisa un cambio que ya existe en Git. No inicia desarrollo,
 no requiere que falle la aceptación y no incorpora ningún cambio. El flujo
 de orquestación y sus registros anteriores quedan aparte.
 
 ## Primera revisión: el refactor de booking_batch
 
-Ejecuta desde la raíz del orquestador con Python 3.12 y Git. La base y el
-candidato son los commits de la PR #25. Lista primero las rutas que cambian
-entre sus dos árboles y elige `booking_batch.py` para la vista previa.
-El listado usa únicamente Git local e imprime un JSON con los SHA completos
-en `base` y `candidato` y las rutas de cualquier extensión con su estado en
-`archivos`. Si las ramas han divergido, verás también los cambios exclusivos
-de la base. Si los árboles coinciden, `archivos` estará vacío.
+Usa Bash, Python 3.12, Git y `mktemp` desde la raíz del controlador. Para
+comparar los commits de la [PR #25](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/25)
+necesitas un clon con ambos objetos. Si descargaste los archivos sin `.git`,
+sigue en la raíz de la extracción y sustituye cada `--repo .` por
+`--repo "$REPO"`, con `REPO` apuntando a ese clon.
 
-Añade `--reviewable-only` al listado local o al de una PR para ver las mismas
-rutas y estados que recibiría el planificador. El filtro usa metadatos de Git
-y muestra todas las rutas elegibles, aunque haya más de tres. Al preparar la
-vista, copia hasta tres rutas en opciones `--file`. En este ejemplo, copia
-`booking_batch.py` del segundo listado. La vista comprueba además el contenido
-de texto de los archivos elegidos. Para saber por qué faltan rutas, consulta
-[cómo interpretar las exclusiones](#entender-qué-rutas-quedan-fuera).
+Si usas [v2.0.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/v2.0.0/docs/revision-diff.md),
+lista con `--list-files --reviewable-only` y reabre sin `--format` para leer
+el JSON. Las dos opciones nuevas de los ejemplos siguientes son posteriores.
+
+Consulta las rutas antes de elegir. Hasta los nombres pueden ser privados.
+Esta comparación local entre puntas funciona sin credenciales.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 8e6415f117d1056f560801574297890d5ead9e17 \
+  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
+  --list-files --explain-exclusions
+```
+
+Busca `booking_batch.py` en `elegibles_por_metadatos`. Es la única ruta
+modificada y no hay exclusiones. El filtro todavía no ha validado el
+contenido ni elegido un archivo.
+
+### Leer los materiales antes de autorizar una revisión
+
+Selecciona el archivo de la PR #25 y fija tres criterios. El primer comando
+de revisión valida el contenido y guarda una vista privada en un directorio
+temporal nuevo. El segundo la reconstruye con Git local y la muestra en texto.
+También puedes leer así una vista creada con `plan-pr-review preview`.
 
 ```bash
 revision=(
   --repo .
   --base 8e6415f117d1056f560801574297890d5ead9e17
   --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
-)
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files --reviewable-only
-
-revision+=(
   --file booking_batch.py
   --criterion 'Conservar el comportamiento de la CLI y sus diagnósticos.'
   --criterion 'Conservar la lectura UTF-8 estricta y el rechazo de JSON no válido.'
   --criterion 'No escribir resultados parciales si una consulta posterior falla.'
 )
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}"
+directorio=$(mktemp -d) &&
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" \
+  --save-preview "$directorio/vista.json" &&
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --format text
 ```
 
-La vista previa imprime los materiales, las instrucciones y el esquema.
-Incluye cada versión presente de los archivos seleccionados, sus hashes,
-el diff y los criterios; no invoca Codex, no ejecuta los archivos y no crea un
-registro. Revisa esas versiones completas: enviar un diff también implica
-enviar contexto que no cambió.
+**Detente aquí.** Busca el aviso de privacidad y comprueba el parche y las
+dos versiones completas. El ejemplo termina sin enviar datos, ejecutar el
+candidato ni crear un registro de revisión.
 
-Si autorizas enviar esos materiales, ejecuta en la misma terminal:
+La salida comienza así.
+
+```text
+Vista previa validada localmente · sin dictamen
+Modelo invocado: no · código del candidato ejecutado: no
+Pruebas ejecutadas: no · registro de revisión creado: no
+
+Privacidad: el texto puede contener información privada.
+La revisión incluye las versiones completas seleccionadas y el parche.
+
+Origen: diff local entre puntas
+Base efectiva: 8e6415f117d1056f560801574297890d5ead9e17
+Candidato: 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
+
+Solo la selección · archivos: 1 · criterios: 3
+1. booking_batch.py (modificado)
+   Base: 74 líneas, 2213 bytes · Candidato: 79 líneas, 2265 bytes
+```
+
+Comprueba la selección y los criterios antes de compartir nada. El texto
+puede contener datos privados, incluso en líneas sin cambios. Tras los
+criterios aparecen todos los parches, las versiones completas con sus blobs
+y SHA-256, las instrucciones del revisor y el esquema de respuesta. Una
+versión vacía existe y ocupa cero bytes. El resumen solo cubre la selección.
+En una PR o con `--merge-base` distingue la punta base del ancestro usado
+para comparar. La reapertura no consulta GitHub ni confirma el estado actual
+de las ramas. Las opciones del revisor indican lo solicitado o lo que quedó
+sin fijar. Cada campo de la configuración efectiva requiere evidencia explícita
+de la ejecución. Si falta evidencia válida o hay valores contradictorios,
+ese campo queda como `no consta`.
+
+El texto se escribe en UTF-8 sin recortar ni partir líneas largas. En los
+bloques de datos, cada fila comienza con `  |` y, si tiene contenido, un
+espacio separador. Cada LF abre otra fila, incluso al final. Un CRLF deja
+`\r` al final de la fila anterior. Se conserva el Unicode imprimible y se
+escapan las barras inversas (`\\`), tabuladores (`\t`), controles y marcas
+de dirección (`\x..`, `\u....` o `\U........`). El esquema conserva la sintaxis
+JSON. La terminal puede ajustar visualmente las líneas.
+
+Conserva el archivo de `--save-preview` para reabrir o autorizar la revisión.
+El JSON de materiales que imprime una vista local sin guardar carece de
+`diff_local`. Si lo rediriges y lo pasas a `--from-preview`, obtendrás un 2.
+Tampoco puedes reabrir el texto. Elige un destino nuevo para el guardado.
+Si el archivo ya existe, se conserva y el comando devuelve 2.
+Al reabrir la vista sin `--format` ni opciones de invocación, la inspección
+muestra el JSON predeterminado. `--format json` produce los mismos bytes.
+Ambos formatos explícitos se admiten una sola vez, solo al reabrir sin modelo.
+Son incompatibles con la creación directa, snapshots, listados, guardado,
+`--invoke-model` y `--output`.
+
+Un 0 en esta inspección indica que se validó y mostró la vista. No implica
+aprobación del código. Una combinación inválida o un fallo de validación
+devuelve 2, con un diagnóstico en stderr y stdout vacío.
+
+Para autorizar una revisión con modelo, omite `--format` y usa conjuntamente
+`--invoke-model` y `--output`. Indica en `--output` un directorio de registro
+que aún no exista.
+
+#### Navegar por vistas largas con `less`
+
+Si tienes `less`, puedes recorrer la vista del ejemplo sin guardar otra copia
+del texto. Ejecuta el comando en la misma terminal.
 
 ```bash
-mkdir -p runs
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --invoke-model --output runs/piloto-booking-01
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --format text | less
 ```
 
-Se requiere un directorio nuevo y un Codex CLI configurado. El adaptador
-existente comprueba la CLI, reserva como máximo una invocación de revisor con
+- Para ir al primer parche, escribe `/^Parche` seguido de un espacio y pulsa
+  Intro. Si hay más parches, pulsa `n` para ir al siguiente.
+- Busca `/^Versiones completas` o `/^Instrucciones del revisor` y pulsa Intro.
+- Pulsa `q` para salir.
+
+El ancla `^` limita la búsqueda al comienzo de la línea. Las filas de datos
+llevan un prefijo con `|`, incluso si contienen el mismo título.
+Si sales antes de que termine la escritura, puedes interrumpirla. En Bash,
+sin `pipefail`, el código de la tubería corresponde a `less`. Para comprobar
+el código de la inspección, ejecuta el comando sin `| less`.
+
+### Cuándo detenerse
+
+En la [PR #85](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/85),
+¿clasifica el filtro correctamente los archivos demasiado grandes y muestra
+el inspector ese motivo junto a la ruta correspondiente? Comprueba primero
+el inventario local en un clon con ambos commits.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 24c230bb9637148434007f11ad311ef5c3af1d4e \
+  --candidate bd19da268e10f4b8ed9d4d4e80bef305a6ae06b3 \
+  --list-files --explain-exclusions
+```
+
+El estado es `sin_propuesta`. De cinco rutas modificadas, solo
+`code_review_orchestrator/planning/plan_pr_review.py` es elegible. Permitiría
+examinar cómo el inspector incorpora los resultados del filtro a su respuesta.
+La clasificación está en `code_review_orchestrator/diff_review/review_diff.py`.
+Sus dos versiones (43.122 y 47.710 bytes) superan los 24 KiB por versión.
+También se excluyen por tamaño `tests/test_review_diff.py` y
+`tests/test_reviewer_configuration.py`, y por extensión `docs/revision-diff.md`.
+
+Incluso si eligieras la única ruta elegible, faltaría la lógica que asigna
+el motivo. Detén la revisión original o acótala a cómo se presenta el
+resultado. En ese caso queda pendiente comprobar la clasificación.
+
+### Autorizar una revisión de Booking
+
+**Revisión opcional con modelo.** Solo si autorizas compartir los criterios,
+las versiones completas y el parche, usa Codex CLI configurado con acceso al
+servicio. La orden crea un registro privado en un directorio nuevo.
+Vuelve a la terminal del ejemplo de Booking y comprueba que
+`$directorio/vista.json` es la vista que quieres enviar.
+
+```bash
+mkdir -p runs &&
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --from-preview "$directorio/vista.json" --invoke-model --output runs/piloto-booking-01
+```
+
+El adaptador comprueba la CLI, reserva como máximo una invocación de revisor con
 un límite de 180 s y usa una sesión de solo lectura. No hay reintentos
 automáticos. El directorio conserva materiales, esquema, instrucciones, salida
 original, eventos, diagnósticos y `resultado.json`. No publiques el registro.
@@ -68,6 +186,15 @@ hallazgos; no equivale a aprobación. Un 1 indica fallo de revisión, un 2 indic
 entrada u operación inválida y un 130 indica interrupción del revisor.
 
 ### Entender qué rutas quedan fuera
+
+Con `--list-files` obtienes en `archivos` todas las rutas modificadas y sus
+estados. La lista queda vacía si coinciden los árboles. Si las ramas han
+divergido, la comparación de puntas incluye cambios exclusivos de la base.
+Añade `--reviewable-only` al listado local o al de una PR para ver las rutas
+y estados que recibiría el planificador, aunque haya más de tres. Para la
+vista, elige de uno a tres archivos distintos con `--file` y de uno a cinco
+criterios con `--criterion` (de 1 a 500 caracteres sin contar los espacios
+de los extremos).
 
 Usa `--explain-exclusions` antes de planificar para distinguir un diff vacío
 de un cambio sin archivos elegibles. Si ya tienes una propuesta guardada,
@@ -94,7 +221,7 @@ python3 -B -m code_review_orchestrator review-diff --repo . \
 
 El estado `sin_propuesta` indica que todavía no se consultó ninguna selección.
 El listado acepta SHA completos o ramas locales. Compara las puntas salvo que
-añadas `--merge-base`. No lo combines con `--reviewable-only`, `--pr-url`,
+añadas `--merge-base`. No combines `--explain-exclusions` con `--reviewable-only`, `--pr-url`,
 opciones de selección, vistas, formatos ni invocación.
 
 Para examinar una propuesta local o de PR ya guardada, usa su ruta y el
@@ -201,18 +328,19 @@ y `BASE` y `CANDIDATO` a los SHA completos que quieres comparar:
 python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" --list-files --reviewable-only
 python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --base "$BASE" --candidate "$CANDIDATO" \
   --file 'src diario/informe final.py' --criterion 'Comprueba el valor del informe.' \
-  --save-preview vista-informe.json
+  --save-preview vista-informe.json &&
 python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista-informe.json
 ```
 
 Los diffs locales y de PR conservan cada espacio ASCII interior. Por ejemplo,
 `informe final.py` e `informe  final.py` pueden identificar archivos distintos.
 
-Para guardar y reabrir la selección de `booking_batch.py`, usa la variable
-`revision` del primer ejemplo en la misma terminal.
+Para guardar otra copia de la selección de `booking_batch.py` y reabrirla
+en JSON, utiliza la variable `revision` de la [vista de Booking](#leer-los-materiales-antes-de-autorizar-una-revisión)
+en la misma terminal.
 
 ```bash
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --save-preview vista-local.json
+python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --save-preview vista-local.json &&
 python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-local.json
 ```
 
@@ -232,172 +360,94 @@ Los artefactos anteriores, sin `ancestro_comun` en `diff_local`, comparan
 directamente las dos puntas. Para una propuesta o vista ya guardada, la CLI
 comprueba la procedencia con Git local y recupera de ella la pareja efectiva.
 
-El segundo comando usa los objetos de Git local para reconstruir los
+El segundo comando de Booking usa los objetos de Git local para reconstruir los
 materiales y cotejarlos con la vista, junto con las instrucciones y el esquema.
 Puedes mover las ramas entre ambos pasos. Después de inspeccionar la vista,
 puedes autorizar la revisión añadiendo `--invoke-model --output revision-local`
 al segundo comando. El directorio debe ser nuevo y se usarán las opciones de
 revisor guardadas.
 
-### Leer los materiales antes de autorizar una revisión
-
-Usa `--from-preview` con `--format text` para inspeccionar una vista guardada,
-también si procede de `plan-pr-review preview`. Prueba desde la raíz de un clon
-con ambos commits disponibles. Estos comandos solo necesitan Python y Git.
-
-```bash
-directorio=$(mktemp -d)
-python3 -B -m code_review_orchestrator review-diff --repo . \
-  --base 8e6415f117d1056f560801574297890d5ead9e17 \
-  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
-  --file booking_batch.py \
-  --criterion 'Conservar el comportamiento de la CLI y sus diagnósticos.' \
-  --criterion 'Conservar la lectura UTF-8 estricta y el rechazo de JSON no válido.' \
-  --criterion 'No escribir resultados parciales si una consulta posterior falla.' \
-  --save-preview "$directorio/vista.json"
-python3 -B -m code_review_orchestrator review-diff --repo . \
-  --from-preview "$directorio/vista.json" --format text
-```
-
-Inicio de la salida de este ejemplo:
-
-```text
-Vista previa validada localmente · sin dictamen
-Modelo invocado: no · código del candidato ejecutado: no
-Pruebas ejecutadas: no · registro de revisión creado: no
-
-Privacidad: el texto puede contener información privada.
-La revisión incluye las versiones completas seleccionadas y el parche.
-
-Origen: diff local entre puntas
-Base efectiva: 8e6415f117d1056f560801574297890d5ead9e17
-Candidato: 9318c5b02c20daa7362194f40a2e4c2ee36ce38d
-
-Solo la selección · archivos: 1 · criterios: 3
-1. booking_batch.py (modificado)
-   Base: 74 líneas, 2213 bytes · Candidato: 79 líneas, 2265 bytes
-```
-
-Comprueba la selección y los criterios antes de compartir nada. El texto
-puede contener datos privados, incluso en líneas sin cambios. Tras los
-criterios aparecen todos los parches, las versiones completas con sus blobs
-y SHA-256, las instrucciones del revisor y el esquema de respuesta. Una
-versión vacía existe y ocupa cero bytes. El resumen solo cubre la selección.
-En una PR o con `--merge-base` distingue la punta base del ancestro usado
-para comparar. La reapertura no consulta GitHub ni confirma el estado actual
-de las ramas. Las opciones del revisor indican lo solicitado o lo que quedó
-sin fijar. Cada campo de la configuración efectiva requiere evidencia explícita
-de la ejecución. Si falta evidencia válida o hay valores contradictorios,
-ese campo queda como `no consta`.
-
-El texto se escribe en UTF-8 sin recortar ni partir líneas largas. En los
-bloques de datos, cada fila comienza con `  |` y, si tiene contenido, un
-espacio separador. Cada LF abre otra fila, incluso al final. Un CRLF deja
-`\r` al final de la fila anterior. Se conserva el Unicode imprimible y se
-escapan las barras inversas (`\\`), tabuladores (`\t`), controles y marcas
-de dirección (`\x..`, `\u....` o `\U........`). El esquema conserva la sintaxis
-JSON. La terminal puede ajustar visualmente las líneas.
-
-Conserva el archivo de `--save-preview` para reabrir o autorizar la revisión.
-Redirigir el texto o el JSON mostrado puede perder la procedencia necesaria.
-Al reabrir la vista sin `--format` ni opciones de invocación, la inspección
-muestra el JSON predeterminado. `--format json` produce los mismos bytes.
-Ambos formatos explícitos se admiten una sola vez, solo al reabrir sin modelo.
-Son incompatibles con la creación directa, snapshots, listados, guardado,
-`--invoke-model` y `--output`.
-
-Un 0 en esta inspección indica que se validó y mostró la vista. No implica
-aprobación del código. Una combinación inválida o un fallo de validación
-devuelve 2, con un diagnóstico en stderr y stdout vacío.
-
-Para autorizar una revisión con modelo, omite `--format` y usa conjuntamente
-`--invoke-model` y `--output`. Indica en `--output` un directorio de registro
-que aún no exista.
-
-#### Navegar por vistas largas con `less`
-
-Si tienes `less`, puedes recorrer la vista del ejemplo sin guardar otra copia
-del texto. Ejecuta el comando en la misma terminal.
-
-```bash
-python3 -B -m code_review_orchestrator review-diff --repo . \
-  --from-preview "$directorio/vista.json" --format text | less
-```
-
-- Para ir al primer parche, escribe `/^Parche` seguido de un espacio y pulsa
-  Intro. Si hay más parches, pulsa `n` para ir al siguiente.
-- Busca `/^Versiones completas` o `/^Instrucciones del revisor` y pulsa Intro.
-- Pulsa `q` para salir.
-
-El ancla `^` limita la búsqueda al comienzo de la línea. Las filas de datos
-llevan un prefijo con `|`, incluso si contienen el mismo título.
-Si sales antes de que termine la escritura, puedes interrumpirla. En Bash,
-sin `pipefail`, el código de la tubería corresponde a `less`. Para comprobar
-el código de la inspección, ejecuta el comando sin `| less`.
-
 ### Planificar una revisión local en castellano
 
-Desde la raíz del orquestador, define `REPO` como la ruta al clon y `BASE`
-y `CANDIDATO` como ramas locales o SHA completos. Usa nombres nuevos para
-los JSON y un directorio físico para las propuestas. Compara los dos listados
-para elegir el modo. Sin `--merge-base` se comparan las puntas.
+Aquí `--invoke-planner` autoriza al planificador de revisiones. El revisor
+necesita su propia autorización con `--invoke-model`. Para planificar tareas
+de desarrollo, [`plan` con una petición](planificacion-proyectos.md) invoca
+a otro planificador sin estas opciones.
+
+Define `REPO` como la ruta al clon y `BASE` y `CANDIDATO` como ramas locales
+o SHA completos. Usa Bash desde la raíz del orquestador. Los dos listados
+son locales. El primero compara las puntas y el segundo toma como base el
+ancestro común. Si las ramas han divergido, decide cuál responde a tu pregunta.
 
 ```bash
-revision=(--repo "$REPO" --base "$BASE" --candidate "$CANDIDATO")
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files --reviewable-only
-python3 -B -m code_review_orchestrator review-diff "${revision[@]}" --list-files --reviewable-only --merge-base
-python3 -B -m code_review_orchestrator plan-pr-review propose "${revision[@]}" --merge-base \
-  --request 'Revisa si al cancelar un pedido se recupera el stock.' \
-  --invoke-planner --save-proposal propuesta.json
-python3 -B -m code_review_orchestrator plan-pr-review inspect --repo "$REPO" --from-proposal propuesta.json
+cambio=(--repo "$REPO" --base "$BASE" --candidate "$CANDIDATO")
+python3 -B -m code_review_orchestrator review-diff "${cambio[@]}" --list-files --reviewable-only
+python3 -B -m code_review_orchestrator review-diff "${cambio[@]}" --list-files --reviewable-only --merge-base
 ```
 
-El planificador recibe la petición y las rutas elegibles con su estado.
-`inspect` usa solo Git local. Con el comando anterior escribe el JSON en stdout
-y funciona sin un directorio temporal escribible. El JSON incluye el tipo de
-comparación, los SHA efectivos, el total de rutas cambiadas y el inventario
-elegible por metadatos. Si hay plan cerrado, muestra la selección en el orden
-guardado, las rutas elegibles que quedaron fuera y los criterios tal como se
-guardaron. Si hay una pregunta pendiente, muestra la pregunta y deja ambos
-campos de selección en `null`. También admite propuestas anteriores y
-propuestas de PR cuyos objetos estén en el clon. Para ver también las rutas
-descartadas y sus motivos, añade [`--explain-exclusions`](#entender-qué-rutas-quedan-fuera).
+**Detente si faltan rutas imprescindibles.** Puedes consultar las
+[exclusiones](#entender-qué-rutas-quedan-fuera) o elegir tú los archivos.
+Ninguna de esas operaciones requiere un modelo.
 
-Revisa el alcance, edita archivos o criterios si hace falta y prepara la vista.
-En este paso se leen y validan las versiones de texto seleccionadas y se
-incorporan los parches, las instrucciones y el esquema.
+**Planificación opcional con modelo.** El ejemplo elige el ancestro común.
+Con Codex CLI configurado y acceso al servicio, `--invoke-planner` autoriza
+una llamada con tu petición, las rutas elegibles, sus estados y las instrucciones
+de planificación. El planificador no recibe los textos ni los parches.
+Usa un nombre nuevo en un directorio físico. Se guardará una propuesta
+con archivos y criterios o una pregunta pendiente.
+
+```bash
+python3 -B -m code_review_orchestrator plan-pr-review propose "${cambio[@]}" --merge-base \
+  --request 'Revisa si al cancelar un pedido se recupera el stock.' \
+  --invoke-planner --save-proposal propuesta-pedido.json
+```
+
+**Inspección local.** Comprueba los SHA efectivos, la selección y las rutas
+que quedan fuera. `inspect` funciona con Git local, incluso sin un directorio
+temporal escribible. Si hay una pregunta, la selección sigue siendo desconocida.
+
+```bash
+python3 -B -m code_review_orchestrator plan-pr-review inspect --repo "$REPO" \
+  --from-proposal propuesta-pedido.json --explain-exclusions
+```
+
+**Solo si hay una pregunta y autorizas otra llamada.** Lee la pregunta y adapta
+la respuesta. `answer` usa los objetos locales y envía al planificador de Codex
+la petición, las aclaraciones en orden y el inventario elegible. Guarda el
+resultado en otro archivo. Si ya hay un plan cerrado, omite este paso.
+
+```bash
+python3 -B -m code_review_orchestrator plan-pr-review answer --repo "$REPO" \
+  --from-proposal propuesta-pedido.json \
+  --answer 'Al cancelar, deben devolverse todas las unidades del pedido.' \
+  --invoke-planner --save-proposal pedido-aclarado.json
+```
+
+**Solo con un plan cerrado.** Si respondiste, repite `inspect` sobre
+`pedido-aclarado.json` y usa ese archivo en lugar de `propuesta-pedido.json`
+en el bloque siguiente. Si persiste una pregunta, detente. Revisa y, si
+procede, ajusta `plan.archivos` y `plan.criterios` en el JSON antes de crear la vista.
 
 ```bash
 python3 -B -m code_review_orchestrator plan-pr-review preview --repo "$REPO" \
-  --from-proposal propuesta.json --save-preview vista.json
-python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista.json
+  --from-proposal propuesta-pedido.json --save-preview vista-pedido.json &&
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" \
+  --from-preview vista-pedido.json --format text
 ```
 
-Si hay una pregunta pendiente, contéstala antes de preparar la vista:
-
-```bash
-python3 -B -m code_review_orchestrator plan-pr-review answer --repo "$REPO" --from-proposal propuesta.json \
-  --answer 'Al cancelar, deben devolverse todas las unidades del pedido.' \
-  --invoke-planner --save-proposal aclarada.json
-cat aclarada.json
-```
-
-Cuando tengas un plan cerrado, usa `aclarada.json` en `--from-proposal`.
-Cada `--invoke-planner` autoriza una llamada. Todo el recorrido local funciona
-sin `gh`. La vista incorpora los contenidos de los commits fijados. Tanto
-`preview` como `--from-preview` permiten inspeccionarlos sin invocar al revisor.
+El guardado comprueba los textos y prepara los parches. La reapertura los
+reconstruye. Ambas operaciones son locales y no invocan al revisor.
 
 ## Vista previa de una pull request de GitHub
 
-Desde la raíz del orquestador, lista primero las rutas cambiadas en la PR #42.
-Después de consultar el listado, elige `review_diff.py` y guarda su vista en
-un archivo nuevo.
+**Consulta de metadatos.** Necesitas un clon completo con los objetos, red
+y `gh` con acceso de lectura. Al usar `--pr-url` autorizas consultar la PR
+en GitHub. El controlador obtiene las puntas, calcula el ancestro común con
+Git local y muestra el inventario. No envía fuentes a un modelo.
 
 ```bash
 pr=https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/42
 python3 -B -m code_review_orchestrator review-diff --repo . --pr-url "$pr" --list-files
-python3 -B -m code_review_orchestrator review-diff --repo . --pr-url "$pr" --file review_diff.py \
-  --criterion 'Preservar la ruta del registro.' --save-preview vista-pr.json
 ```
 
 El listado imprime en stdout un JSON con `url`, `base_rama`, `ancestro_comun`,
@@ -415,22 +465,35 @@ Con `gh` configurado para leer la PR, `pull_request` muestra el SHA de la rama b
 el del candidato y su ancestro común. El diff compara ese ancestro con el candidato,
 incluso si la rama base ha avanzado. Repite `--file` y `--criterion` para ampliar
 la selección. Tanto el listado como
-la vista previa requieren un historial completo. Si la copia es superficial, ejecuta
-manualmente `git fetch --unshallow` en ella y repite la consulta. Si faltan objetos
+la vista previa requieren un historial completo. Si la copia es superficial, necesitarás descargar el historial.
+Solo si autorizas conectar con el remoto y actualizar el clon, ejecuta
+`git fetch --unshallow` en él y repite la consulta. Si faltan objetos
 locales, el diagnóstico indica el comando para traerlos.
 
-La versión v1.4.0 permitía seleccionar módulos Python modificados que existían
-en ambos commits. A partir de este cambio también puedes seleccionar módulos
-añadidos o eliminados, tanto con `--pr-url` como con `--base` y `--candidate`.
-Por ejemplo, si tu PR incorpora `src/calculo.py`, elimina `src/legado.py` y
-adapta `src/cli.py`, puedes revisar los tres juntos. Usa la URL de tu PR y
-una ruta nueva para la vista.
+**Guardado con nueva consulta a GitHub.** Comprueba que `review_diff.py`
+figura en el listado de la PR #42. Si autorizas repetir la consulta con `gh`,
+guarda la vista en un archivo nuevo. Revisa después las puntas guardadas
+porque la PR puede cambiar entre consultas.
 
 ```bash
-python3 -B -m code_review_orchestrator review-diff --repo . --pr-url "$PR_URL" \
+python3 -B -m code_review_orchestrator review-diff --repo . --pr-url "$pr" \
+  --file review_diff.py --criterion 'Preservar la ruta del registro.' \
+  --save-preview vista-pr-42.json
+```
+
+La versión v1.4.0 permitía seleccionar módulos Python modificados que existían
+en ambos commits. También se admiten ahora altas y bajas en PR y diffs locales.
+Como ejemplo independiente, si tu PR incorpora `src/calculo.py`, elimina
+`src/legado.py` y adapta `src/cli.py`, define `PR_URL` y apunta `REPO`
+al clon de esa PR. Usa el mismo `--repo "$REPO"` al reabrir `vista-modulos.json`.
+Solo si autorizas consultar sus referencias mediante `gh`, guarda esta otra
+vista local sin modelo.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --pr-url "$PR_URL" \
   --file src/calculo.py --file src/legado.py --file src/cli.py \
   --criterion 'Comprobar que la CLI usa el módulo nuevo y conserva el cálculo anterior.' \
-  --save-preview vista-pr.json
+  --save-preview vista-modulos.json
 ```
 
 En cada entrada de `materiales.archivos`, `base: null` indica un alta y
@@ -439,7 +502,7 @@ Cada lado presente conserva su blob Git, SHA-256 y texto completo, incluso si
 el archivo tiene cero bytes. Cada cita debe corresponder a una línea del
 archivo y del lado indicados. Un archivo vacío carece de líneas citables.
 
-Para volver a comprobar la vista guardada, indica el JSON y la copia local
+Para volver a comprobar la vista de la PR #42, indica el JSON y la copia local
 que contiene sus objetos Git. Puedes usar otro clon. Tanto la inspección como
 la invocación requieren que el clon indicado en `--repo` tenga el historial
 completo. La CLI recupera los SHA, los archivos, los criterios y las opciones
@@ -447,13 +510,16 @@ del revisor. Recalcula el ancestro común y coteja los materiales, las
 instrucciones y el esquema antes de mostrar la vista reconstruida.
 
 ```bash
-python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-pr.json
+python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-pr-42.json
 ```
 
-Tras inspeccionar esa vista, autoriza el envío indicando un directorio nuevo:
+**Punto de parada.** Solo si autorizas enviar la vista de la PR #42 a un
+revisor de Codex, con la CLI configurada y acceso al servicio, ejecuta el
+siguiente bloque. Se compartirán los criterios, las versiones completas y
+el parche. El registro privado se guardará en el directorio nuevo `revision-42`.
 
 ```bash
-python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-pr.json --invoke-model --output revision-42
+python3 -B -m code_review_orchestrator review-diff --repo . --from-preview vista-pr-42.json --invoke-model --output revision-42
 ```
 
 Ambos comandos usan Git local y omiten la consulta a GitHub. El campo
@@ -470,19 +536,30 @@ Desde la raíz del orquestador, define `REPO` como la ruta al clon completo
 del proyecto Java y `PR_URL` como la URL de su PR. En este ejemplo la PR
 añade `Reserva.java` y modifica `GestorReservas.java`. Si están dentro de un
 paquete, usa en `--file` las rutas relativas que muestre el primer comando.
-Elige un nombre de vista que esté libre.
+Solo si autorizas consultar los metadatos en GitHub con `gh` y acceso de
+lectura, pide el listado. Necesitas red y los objetos Git locales.
 
 ```bash
 python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --pr-url "$PR_URL" --list-files
+```
+
+Si las rutas coinciden y autorizas repetir la consulta a GitHub, guarda
+las fuentes seleccionadas y el parche en una vista nueva, sin modelo.
+
+```bash
 python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --pr-url "$PR_URL" \
   --file Reserva.java --file GestorReservas.java \
   --criterion 'Comprueba si se puede reservar dos veces el mismo palco para la misma fecha' \
   --save-preview vista-reservas.json
+```
+
+Comprueba la vista con Git local, sin consultar GitHub ni invocar al revisor.
+
+```bash
 python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista-reservas.json
 ```
 
-El último comando reconstruye la vista con Git local. Para probar el
-recorrido completo en un repositorio temporal con `gh` y revisor simulados:
+Para probar el recorrido completo en un repositorio temporal con `gh` y revisor simulados:
 
 ```bash
 python3 -B -m unittest -v tests.test_reviewer_configuration.ReviewerConfigurationTests.test_java_pr_lists_saves_and_reviews_reservas_offline
@@ -496,78 +573,83 @@ calidad del diagnóstico de un modelo requiere una evaluación aparte.
 
 Para la misma PR Java, define `REPO` y `PR_URL` como en el ejemplo anterior.
 Desde la raíz del orquestador, usa un nombre nuevo para cada salida.
-En `propose` y `answer`, indica en `--save-proposal` la ruta física del
-directorio, sin enlaces simbólicos en sus componentes.
+En `propose` y `answer`, guarda la propuesta en un directorio físico, sin
+enlaces simbólicos en sus componentes.
+
+**Consulta remota y planificación con modelo.** Ejecuta el bloque solo si
+autorizas ambas operaciones. Con red y `gh` en lectura, el controlador
+consulta las puntas de la PR. Con Codex CLI configurado, `--invoke-planner`
+autoriza una llamada con la petición y las rutas y estados elegibles, junto
+con instrucciones y un esquema. Trabaja en un directorio temporal fuera
+del clon. La propuesta contendrá una pregunta o un plan. Los textos y
+parches se preparan después, al generar la vista.
 
 ```bash
 python3 -B -m code_review_orchestrator plan-pr-review propose --repo "$REPO" --pr-url "$PR_URL" \
   --request 'Comprueba si se puede reservar dos veces el mismo palco para la misma fecha' \
-  --invoke-planner --save-proposal propuesta.json
-cat propuesta.json
+  --invoke-planner --save-proposal propuesta-reservas.json
 ```
 
-`--invoke-planner` autoriza una llamada de planificación. El controlador consulta
-la PR con `gh` en lectura y calcula el inventario entre el ancestro común y el
-candidato. El planificador recibe la petición y los pares de ruta y estado
-elegibles, junto con instrucciones y un esquema de respuesta. Trabaja en un
-directorio temporal de solo lectura fuera del clon. Los textos y diffs se
-preparan al generar la vista. El inventario filtra por ruta admitida, tipo
-regular, cambio de contenido (incluidas altas y bajas) y tamaño de cada blob.
-Si un archivo pasa a ser un directorio o viceversa, el controlador excluye esa
-ruta y evalúa cada archivo hijo por separado. La preparación posterior comprueba
-también el texto UTF-8 y el tamaño combinado.
+Examina la propuesta con Git local. Si hay una pregunta, pasa a
+[responderla](#responder-a-una-pregunta-guardada) o detente.
+
+```bash
+python3 -B -m code_review_orchestrator plan-pr-review inspect --repo "$REPO" \
+  --from-proposal propuesta-reservas.json --explain-exclusions
+```
 
 El controlador incorpora a `pull_request` la URL y los tres SHA obtenidos.
 Conserva esos metadatos. Puedes editar `plan.archivos` (de una a tres rutas
 del diff) y `plan.criterios` (de uno a cinco textos). Por ejemplo, concreta
 el criterio como «Comprueba que rechazar una reserva duplicada conserva la
-reserva original». Para un plan con archivos y criterios, prepara e inspecciona la vista.
+reserva original». Solo con el plan cerrado, prepara
+e inspecciona la vista local sin invocar al revisor.
 
 ```bash
-"${EDITOR:-vi}" propuesta.json
 python3 -B -m code_review_orchestrator plan-pr-review preview --repo "$REPO" \
-  --from-proposal propuesta.json --save-preview vista-planificada.json
+  --from-proposal propuesta-reservas.json --save-preview vista-planificada.json &&
 python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista-planificada.json
 ```
 
 ### Responder a una pregunta guardada
 
-Si `propose` guardó una pregunta en `pregunta.json`, lee `plan.pregunta`.
-Por ejemplo, si pregunta en qué sentido del intercambio cambia la unidad de
-un plano, puedes responder desde el mismo clon.
-
-```bash
-python3 -B -m code_review_orchestrator plan-pr-review answer --repo "$REPO" \
-  --from-proposal pregunta.json \
-  --answer 'Al exportar. La otra aplicación abre el plano con una unidad distinta.' \
-  --invoke-planner --save-proposal propuesta-aclarada.json
-cat propuesta-aclarada.json
-```
-
-Cada `answer` autoriza una sola llamada. El planificador recibe la petición
+Si `propuesta-reservas.json` contiene una pregunta, lee `plan.pregunta`
+y adapta la respuesta al caso. Con Git local y Codex CLI configurado para
+acceder al servicio, `--invoke-planner` autoriza una nueva llamada y guarda
+otra propuesta. No se repite la consulta a GitHub. El planificador recibe la petición
 original, las parejas de pregunta y respuesta en orden y el inventario elegible
 reconstruido con Git local. Las preguntas nuevas (v2) guardan ese contexto.
 Para una pregunta antigua (v1), añade `--request 'Petición original completa'`
-al comando anterior. Las peticiones y respuestas del usuario admiten hasta
+al comando siguiente. Las peticiones y respuestas del usuario admiten hasta
 16 000 caracteres cada una. La propuesta JSON, incluido el contexto acumulado,
 debe caber en 32 KiB.
 
+```bash
+python3 -B -m code_review_orchestrator plan-pr-review answer --repo "$REPO" \
+  --from-proposal propuesta-reservas.json \
+  --answer 'Comprueba dos solicitudes para el mismo palco y la misma fecha.' \
+  --invoke-planner --save-proposal propuesta-aclarada.json
+```
+
 Si hay otra pregunta, puedes contestarla con otro `answer` indicando
 `propuesta-aclarada.json` como entrada y un nombre de salida nuevo. Si ya hay
-un plan, inspecciona sus archivos y criterios, edítalos si lo necesitas y
-prepara su vista.
+un plan cerrado, comprueba `plan.archivos` y `plan.criterios` en su JSON.
+Si hubo varias rondas, sustituye `propuesta-aclarada.json` en el siguiente
+bloque por el nombre del archivo que contiene el plan cerrado.
 
 ```bash
 python3 -B -m code_review_orchestrator plan-pr-review preview --repo "$REPO" \
-  --from-proposal propuesta-aclarada.json --save-preview vista.json
-python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista.json
+  --from-proposal propuesta-aclarada.json --save-preview vista-aclarada.json &&
+python3 -B -m code_review_orchestrator review-diff --repo "$REPO" --from-preview vista-aclarada.json
 ```
 
 `answer` y `preview` usan los SHA guardados aunque avance la PR y funcionan
 con `gh` deshabilitado. Los planes v1 también se pueden abrir con `preview`.
 Inspecciona los archivos completos, los criterios y las instrucciones de la vista.
-**Solo si autorizas una revisión del código**, añade `--invoke-model --output
-revision-reservas` al último comando con un directorio de salida nuevo.
+Solo si autorizas compartir las versiones completas, los criterios y el
+parche mediante Codex CLI con acceso al servicio, añade
+`--invoke-model --output revision-reservas` al último comando. Usa un
+directorio nuevo para el registro privado.
 
 ## Selección explícita y trazabilidad del revisor
 
@@ -578,18 +660,17 @@ el esquema, la política de aprobación `never`, el aislamiento ni el límite de
 180 s. La vista previa sin opciones conserva su formato; con opciones añade
 `seleccion_revisor` fuera de los materiales enviados al revisor.
 
-Ejemplo **ilustrativo**, sin invocación: `modelo-ejemplo` y `proveedor_ejemplo`
+Ejemplo **ilustrativo**, sin invocación. Usa la selección `revision` de Booking.
+`modelo-ejemplo` y `proveedor_ejemplo`
 no identifican un modelo o servicio recomendado. Sustitúyelos por identificadores
 que admita tu instalación; el proveedor debe existir previamente.
 
 ```bash
 python3 -B -m code_review_orchestrator review-diff "${revision[@]}" \
   --model modelo-ejemplo --provider proveedor_ejemplo --reasoning-effort high
-# Tras revisar la vista y autorizar el envío, las mismas opciones pueden acompañar
-# --invoke-model --output runs/una-revision-nueva en un directorio nuevo.
 ```
 
-Se reutilizan las validaciones de `codex_model_options()`: el modelo es un ID
+Se reutilizan las validaciones de `codex_model_options()`. El modelo es un ID
 ASCII de hasta 200 caracteres y el esfuerzo debe pertenecer a
 `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` o `ultra`. La aceptación
 del esfuerzo por un modelo concreto depende de Codex y del servicio.
@@ -719,6 +800,11 @@ python3 -B -m unittest discover -s tests -p test_review_snapshot.py -v
 
 ## Qué puede confirmar la herramienta
 
+El [protocolo de evaluación con ocho diffs Python](evaluacion-review-diff.md)
+prepara casos congelados, vistas previas y puntuación con juicio humano. Su modo
+de comprobación usa informes sintéticos. Cada campaña con modelo requiere
+revisar los casos y expectativas y autorizar su lanzamiento por separado.
+
 El controlador comprueba que la cita devuelta aparece en la línea y versión
 indicadas y que el revisor no modificó su copia de los materiales. Una cita
 exacta no valida el impacto del hallazgo. Clasifica cada propuesta como
@@ -771,12 +857,14 @@ Los materiales contienen `modo: snapshot`, `commit_snapshot` y una sola
 versión completa por archivo bajo `snapshot`, con blob y SHA-256. La respuesta
 utiliza `lado: snapshot`; se validan las citas literales contra sus líneas,
 con los mismos límites de archivos, tamaño y hallazgos que la revisión de diffs.
+En este modo las rutas no admiten espacios.
 Incluye explícitamente las cabeceras propias necesarias: no se recopilan
 dependencias, enunciados ni pruebas automáticamente.
 
-La vista previa no llama al modelo. Para una revisión posterior autorizada,
-añade `--invoke-model --output /ruta/a/registro-nuevo`; conserva el límite de
-una invocación, sin reintentos. La revisión estática no compila ni ejecuta C++.
+La vista previa no llama al modelo. Solo si autorizas enviar los criterios y
+las fuentes completas mediante Codex CLI configurado con acceso al servicio,
+añade `--invoke-model --output /ruta/a/registro-nuevo`. Se crea un registro
+privado con una invocación como máximo y sin reintentos. La revisión estática no compila ni ejecuta C++.
 
 Pruebas enfocadas sin modelos (las invocaciones del revisor se simulan):
 

@@ -1,20 +1,30 @@
 # Tareas de proyecto mediante configuración
 
+Primero [registra la tarea](#registrar-una-tarea). `tasks/config/mi-tarea.json`
+es una ruta de ejemplo. Necesitas Linux, Python 3.12, Git, la base disponible
+en el clon y Codex CLI autenticada con acceso al servicio. Desde la raíz
+del clon, [prepara y comprueba el evaluador con Podman rootless](aislamiento-evaluador-python.md#preparación-separada-de-la-evaluación).
+
+**Este comando ejecuta pruebas y puede invocar agentes reales.** Úsalo solo
+si confías en los materiales y autorizas el envío a Codex del contrato,
+la configuración, las referencias, el código y los diagnósticos. Con dos
+intentos puede haber hasta dos desarrollos y dos revisiones, con posible
+coste. El controlador trabaja en copias, muestra el estado y guarda el
+registro en `runs/`. La incorporación requiere revisión humana.
+
 ```bash
 python3 -B orchestrate_project.py --task-config tasks/config/mi-tarea.json --max-attempts 2
 ```
 
-Este comando **invoca agentes reales** cuando dispone de Codex autenticado.
-Este hito se ha comprobado con repositorios temporales y una CLI de agentes
+En la validación inicial se usaron repositorios temporales y una CLI de agentes
 simulada, sin llamadas a modelos ni nuevos experimentos.
 
-Reutiliza el bucle de desarrollo, evaluación, corrección y revisión existente.
+La tarea reutiliza el bucle de desarrollo, evaluación, corrección y revisión.
 Los comandos `orchestrate_project.py inspect-json` y
 `orchestrate_project.py export-csv` conservan selecciones, presupuestos y
 precondiciones históricas. No se pueden combinar con `--task-config` ni repetir
 esa opción. El presupuesto sigue siendo de uno o dos intentos, con una reserva
-por rol e intento. Una aprobación deja la entrega para revisión humana; no la
-incorpora al proyecto.
+por rol e intento.
 
 ## Registrar una tarea
 
@@ -26,7 +36,8 @@ incorpora al proyecto.
    que acepte `--project <copia>`, clases explícitas de `unittest.TestCase`, una
    sola ejecución de `TextTestRunner` y código 0/1 según su resultado. La lectura
    AST de estas identidades admite herencia local; no admite descubrimiento
-   dinámico ni herencia importada. La regresión usa descubrimiento en un hijo.
+   dinámico ni herencia importada. La regresión usa descubrimiento dentro del
+   contenedor.
 4. Escribir prompts bajo `prompts/` y declarar las referencias necesarias. El
    revisor debe emitir `decision`, `resumen` y `hallazgos` según el esquema que
    recibe, con archivo y línea localizados. Su sesión es independiente.
@@ -111,14 +122,18 @@ utilidades, versiones del motor y procedencia con hashes. Las referencias se
 guardan en `materiales/`, separadas de las utilidades de `autoridades/`.
 No pueden declarar como materiales los nombres reservados de las utilidades del
 controlador (`repair_case.py`, `run_case.py`, `case_config.py`, `case_evidence.py`,
-`process_environment.py` y `project_test_inventory.py`).
+`process_environment.py`, `python_evaluator.py`, `bounded_output.py` y
+`project_test_inventory.py`).
 
-El inventario procede de la copia protegida de la base **antes del agente**,
-en un hijo con intérprete absoluto, `-B`, entorno `evaluation`, cwd y timeout
-explícitos. Se conservan informe, identidades, versión de la utilidad, hashes y
-comprobaciones de inmutabilidad. Descubrir importa módulos y puede ejecutar
-su inicialización: no es análisis estático ni aislamiento de seguridad. Nunca
-se descubren identidades esperadas desde una entrega candidata.
+**Antes del primer agente**, el controlador obtiene las identidades esperadas
+de la regresión mediante un inventario dinámico de la copia protegida de la
+base. El descubrimiento importa módulos y puede ejecutar su inicialización.
+Tanto el inventario como las evaluaciones de la base y de cada entrega se
+ejecutan en [contenedores sin red](aislamiento-evaluador-python.md#controles-y-materiales).
+Se conservan el informe, las identidades, la versión de la utilidad, los hashes
+y las comprobaciones de inmutabilidad. El candidato no determina las identidades
+esperadas. Los [agentes y las invocaciones directas de auxiliares](aislamiento-evaluador-python.md#puntos-de-entrada-fuera-del-aislamiento)
+quedan fuera de este aislamiento.
 
 Solo se autoriza desarrollar con el estado inicial declarado, regresión completa
 superada y aceptación con fallos de aserción acreditados mediante identidades,
@@ -148,14 +163,26 @@ La configuración v1 produce `orquestacion_configurable_v1`; v2 produce
 `configuracion` con versión, identificador, origen, SHA-256 del JSON y commit base.
 Los tipos y validadores históricos no se sustituyen.
 
+Desde la raíz del checkout puedes consultar un registro local sin ejecutar
+pruebas ni llamar a agentes. Sustituye `ruta/al/registro` por el directorio
+de la orquestación. El [inspector](inspector-proyectos.md) muestra el
+resumen en la terminal.
+
 ```bash
 python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro
-python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro --format json > consulta.json
+```
+
+Si también necesitas CSV, elige un nombre libre para `consulta.json`. La
+redirección escribe el JSON local y puede sobrescribir un archivo existente.
+Si la consulta se completa, `export-runs` muestra el CSV en la terminal.
+
+```bash
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro --format json > consulta.json &&
 python3 -B -m code_review_orchestrator export-runs consulta.json
 ```
 
-El [inspector](inspector-proyectos.md) solo lee `resultado.json`, incluidos los
-metadatos registrados de configuración. No abre su origen ni verifica sus hashes.
+El inspector solo lee `resultado.json`, incluidos los metadatos de
+configuración. No abre su origen ni verifica sus hashes.
 La proyección mantiene JSON de exportación v1: `ejecucion.caso` recibe `tarea`.
 La consulta no constituye autorización, integridad o incorporación. No se amplía
 la revisión aislada histórica para aceptar este formato.

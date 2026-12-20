@@ -11,6 +11,12 @@ controladores localizan el proyecto junto al script; `--run` recibe una ruta
 absoluta o relativa al directorio desde el que se lanza la CLI. Los registros
 de las etapas se enlazan por sus rutas explícitas, nunca buscando el más reciente.
 
+**Elige una operación antes de ejecutar.** `inspect-run` solo lee registros.
+Para evaluar código necesitas el [entorno de Podman sin privilegios](aislamiento-evaluador-python.md).
+Reparar, revisar y orquestar pueden invocar agentes de Codex. Requieren la CLI
+configurada, acceso al servicio y permiso para compartir los materiales del caso.
+Cada controlador crea su registro. El inspector solo consulta el existente.
+
 | Interfaz | Operación | Agentes reales |
 | --- | --- | --- |
 | `python3 -B run_case.py case_01` | Evalúa el original en una copia y conserva su registro. | Ninguno |
@@ -25,14 +31,18 @@ de las etapas se enlazan por sus rutas explícitas, nunca buscando el más recie
 sin otro argumento que pueda cambiarlo. El inspector está pensado para registros
 generales de orquestación, no para los de `run_case.py` o una reparación aislada.
 
-Para usar reparación y revisión por separado, primero ejecuta una reparación:
+**Reparación con agente.** Ejecuta el bloque solo si autorizas a Codex a
+trabajar sobre una copia del caso 02 con su contrato y los datos del fallo.
+El controlador evalúa la entrega y conserva el registro de reparación.
 
 ```bash
 python3 -B repair_case.py case_02
 ```
 
-Solo si terminó aceptada, copia la ruta de su línea `Registro:` y revisa esa
-reparación con una nueva invocación real:
+**Revisión con otro agente.** Detente si la reparación no fue aceptada.
+Si autorizas una nueva llamada a Codex con el contrato, las fuentes, el diff,
+las pruebas y el informe, introduce la ruta de la línea `Registro:` del paso
+anterior. La revisión guarda su propio dictamen.
 
 ```bash
 read -r -p 'Ruta del registro de reparación aceptada: ' REGISTRO_REPARACION
@@ -285,14 +295,18 @@ La suite del controlador usa fixtures temporales y agentes simulados. No
 necesita los registros personales de `runs/`. Incluye los métodos de aceptación
 JSON, hallazgos y anidamiento mediante [clases de CI](../tests/test_inspect_json.py),
 sin duplicar las suites ni modificar sus aserciones. Las comprobaciones nuevas
-no dependen de Git histórico ni de credenciales. Para ejecutarla en otro momento:
+no dependen de Git histórico ni de credenciales. Esta orden ejecuta pruebas
+en el anfitrión con código de confianza y deja desactivadas las integraciones
+reales de Podman.
 
 ```bash
-python3 -B -m unittest discover -s tests -v
+env -u CRO_REAL_PODMAN python3 -B -m unittest discover -s tests -v
 ```
 
-Los benchmarks defectuosos se evalúan por separado, si se desea observar sus
-fallos, con un proceso por caso para evitar conflictos de nombres:
+Estas órdenes directas de `unittest` ejecutan los ejemplos defectuosos en
+el anfitrión, fuera del evaluador aislado. Úsalas únicamente con las fuentes
+de confianza del benchmark, en procesos separados para evitar conflictos
+de nombres.
 
 ```bash
 python3 -B -m unittest discover -s benchmark/case_01 -v

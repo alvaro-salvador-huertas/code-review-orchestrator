@@ -1,6 +1,8 @@
 # Comparar dos revisiones guardadas
 
-Desde la raíz de un clon, con Python 3.12 y Git, ejecuta la demo:
+Ejecuta todos los comandos desde la raíz de Code Review Orchestrator, donde
+está la carpeta `code_review_orchestrator/`. Así Python 3.12 encuentra el
+módulo en esta copia. Para probar la demo también necesitas Git.
 
 ```bash
 python3 -B examples/compare_review_runs/demo.py
@@ -11,6 +13,12 @@ revisiones se añade una cabecera a `report final.py`. Verás una coincidencia
 del hallazgo de la línea 2 con el de la línea 3. Se muestran la ruta, el
 contexto literal y la coincidencia del mensaje que respaldan el emparejamiento.
 La demo usa Git local y funciona sin red, credenciales, modelos ni Podman.
+
+Si los datos están en otra carpeta, pasa sus rutas entre comillas sin cambiar
+de directorio. `inventory --root` busca en la colección de registros. Cada
+registro es un directorio de salida de `review-diff`. En `compare` e `history`,
+`--repo` señala el repositorio Git local que conserva los commits revisados.
+Usa `--repo .` solo si están en el propio repositorio del controlador.
 
 ## Buscar las revisiones guardadas de un candidato
 
@@ -28,8 +36,8 @@ mostrar el resumen Markdown. Puedes conservar los datos en un temporal y
 repetir la consulta para el segundo candidato.
 
 ```bash
-carpeta=$(mktemp -d)
-python3 -B examples/compare_review_runs/demo.py --buscar --output "$carpeta/demo"
+carpeta=$(mktemp -d) &&
+python3 -B examples/compare_review_runs/demo.py --buscar --output "$carpeta/demo" &&
 python3 -B -m code_review_orchestrator inventory --root "$carpeta/demo/revisiones guardadas" \
   --candidate b748c8bb2b3f0b9e35ac393085832930fabf85dd --format json
 ```
@@ -81,8 +89,8 @@ queda fuera de esta consulta.
 Puedes repetir el filtro en JSON y conservar los informes en un temporal.
 
 ```bash
-carpeta=$(mktemp -d)
-python3 -B examples/compare_review_runs/demo.py --inventario --output "$carpeta/demo"
+carpeta=$(mktemp -d) &&
+python3 -B examples/compare_review_runs/demo.py --inventario --output "$carpeta/demo" &&
 python3 -B -m code_review_orchestrator inventory --root "$carpeta/demo/revisiones guardadas" \
   --inventory --selected-path 'src/informe final.py' --status informe_disponible --format json
 ```
@@ -158,26 +166,30 @@ el Markdown. El listado empieza por `later`. La comparación empieza por
 python3 -B examples/compare_review_runs/demo.py --seleccion
 ```
 
-Puedes conservar los datos con `--output` y repetir la elección. La demo
-deja el inventario filtrado en `inventario.json`. Para tu colección, guarda
-la salida de `python3 -m code_review_orchestrator inventory --root COLECCIÓN --inventory --format json`
-con los filtros que necesites.
+Para conservar los datos y repetir la elección, usa Bash y `mktemp`. Si
+personalizas `TMPDIR`, indica una ruta absoluta sin enlaces simbólicos.
+Sigue en la misma terminal y detente si falla algún paso.
+
+La demo deja en `$carpeta/demo` el inventario `inventario.json`, el plan `pareja.json`,
+los registros bajo `revisiones guardadas/` y el repositorio `repo.git`. Aquí
+guardas una segunda elección en `$carpeta/mi-pareja.json`.
 
 ```bash
-carpeta=$(mktemp -d)
-python3 -B examples/compare_review_runs/demo.py --seleccion --output "$carpeta/demo"
+carpeta=$(mktemp -d) &&
+python3 -B examples/compare_review_runs/demo.py --seleccion --output "$carpeta/demo" &&
 python3 -B -m code_review_orchestrator select --inventario "$carpeta/demo/inventario.json" \
   --anterior 'revisiones guardadas/older' --posterior 'revisiones guardadas/later' \
-  --guardar "$carpeta/mi-pareja.json"
+  --guardar "$carpeta/mi-pareja.json" &&
 python3 -B -m code_review_orchestrator compare --seleccion "$carpeta/mi-pareja.json" \
   --repo "$carpeta/demo/repo.git" --format markdown
 ```
 
-Los directorios pueden ser absolutos o relativos a la carpeta del JSON de
-inventario. Al guardar, la CLI muestra la ubicación, la base, el candidato,
-el estado, la selección y el total de hallazgos de cada rol. Admite dos
-informes del mismo candidato y dos ubicaciones con idéntica evidencia. En
-ese último caso lo indica expresamente. Los roles los decide quien revisa.
+En `select`, las rutas de `--anterior` y `--posterior` pueden ser absolutas o
+relativas a la carpeta del JSON de inventario. Al guardar, la CLI muestra
+la ubicación, la base, el candidato, el estado, la selección y el total
+de hallazgos de cada rol. Admite dos informes del mismo candidato y dos
+ubicaciones con idéntica evidencia. En ese último caso lo indica
+expresamente. Los roles los decide quien revisa.
 
 El inventario puede proceder de una búsqueda incompleta (código **1**).
 La pareja se puede guardar si ambas ubicaciones figuran una sola vez entre
@@ -203,8 +215,37 @@ La autoría del plan requiere una garantía externa. Las huellas se fijan al
 guardar la pareja. Un inventario anterior solo permite contrastar los
 metadatos que contiene.
 
-Puedes mover el plan y reabrirlo desde cualquier directorio. Si mueves un
-registro, vuelve a inventariar y a guardar la pareja con las rutas actuales.
+Puedes mover el plan e indicar su nueva ruta en `--seleccion`. La reapertura
+lee los informes en las rutas absolutas guardadas y prescinde del inventario.
+Para comprobarlo, copia solo el plan y vuelve a comparar desde la raíz del
+controlador. Verás el mismo resumen Markdown.
+
+```bash
+mkdir "$carpeta/mis planes" &&
+cp "$carpeta/mi-pareja.json" "$carpeta/mis planes/pareja.json" &&
+python3 -B -m code_review_orchestrator compare --seleccion "$carpeta/mis planes/pareja.json" \
+  --repo "$carpeta/demo/repo.git" --format markdown
+```
+
+Si trasladas los registros, repite el inventario con la nueva ruta en
+`--root` y guarda otra pareja. Para practicar sin alterar los originales,
+copia la colección de la demo y usa las rutas absolutas de la copia.
+Con tu propia colección, toma esas rutas de `registros[].directorio` en el
+nuevo inventario y elige qué informe va primero.
+
+```bash
+coleccion="$carpeta/copia de informes"
+mkdir "$coleccion" &&
+cp -R "$carpeta/demo/revisiones guardadas/." "$coleccion" &&
+python3 -B -m code_review_orchestrator inventory --root "$coleccion" \
+  --inventory --format json > "$carpeta/inventario nuevo.json" &&
+python3 -B -m code_review_orchestrator select --inventario "$carpeta/inventario nuevo.json" \
+  --anterior "$coleccion/older" --posterior "$coleccion/later" \
+  --guardar "$carpeta/pareja nueva.json" &&
+python3 -B -m code_review_orchestrator compare --seleccion "$carpeta/pareja nueva.json" \
+  --repo "$carpeta/demo/repo.git" --format markdown
+```
+
 Si cambian los roles guardados o una huella, el comparador devuelve **2**,
 explica el motivo en stderr y deja stdout vacío. Una reapertura válida
 produce el mismo texto, JSON o Markdown que la comparación directa. Con
@@ -422,13 +463,13 @@ los tres registros y comparar cada par a mano.
 ## Seguir un historial de tres o más revisiones
 
 El historial recibe los directorios en el orden que elijas. Para A, B y C
-calcula A → B y B → C. Usa `--repo` para indicar el clon local que conserva
-los objetos Git de los informes. Puedes ejecutar el comando desde otro
-directorio si indicas las rutas correspondientes.
+calcula A → B y B → C. Ejecuta `history` desde la raíz del controlador y
+sustituye las rutas por las del clon con los commits y los tres registros.
+Puedes indicar rutas absolutas aunque estén en ubicaciones distintas.
 
 ```bash
-python3 -B -m code_review_orchestrator history --repo . \
-  runs/revision-a runs/revision-b runs/revision-c
+python3 -B -m code_review_orchestrator history --repo "/ruta/al/clon revisado" \
+  "/ruta/a/informes/revisión A" "/ruta/a/informes/revisión B" "/ruta/a/informes/revisión C"
 ```
 
 En texto, cada trayectoria muestra las observaciones, su ruta y línea, el
@@ -464,9 +505,9 @@ une R1 con R2 y el paso 2 une R2 con R3. Repite la opción para aportar más
 archivos.
 
 ```bash
-python3 -B -m code_review_orchestrator history --repo . --format json \
-  --decisiones 1 decisiones-a-b.json \
-  runs/revision-a runs/revision-b runs/revision-c
+python3 -B -m code_review_orchestrator history --repo "/ruta/al/clon revisado" \
+  --format json --decisiones 1 decisiones-a-b.json \
+  "/ruta/a/informes/revisión A" "/ruta/a/informes/revisión B" "/ruta/a/informes/revisión C"
 ```
 
 En JSON, `version` vale 1. `revisiones` contiene las huellas de los informes

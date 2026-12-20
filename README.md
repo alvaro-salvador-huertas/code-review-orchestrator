@@ -4,27 +4,51 @@
 
 Code Review Orchestrator helps maintainers decide whether to accept a change proposed by an agent. You can run independent tests on a Python task, review a diff without running the code, or compare findings from saved reviews offline. You set the scope and decide what to merge.
 
-**Latest stable release** · [v2.0.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/tag/v2.0.0) · [Migration notes](docs/release-notes-v2.0.0.md)
-
-**Upgrading from v1.7.0?** v2.0.0 removes eleven scripts from the repository root. Their top-level Python module names are gone too. Use the [command and import table](CONTRIBUTING.md#migrating-root-scripts) to update callers. If you already have a comparison plan, [reopen the saved pair](#reopen-a-v170-plan).
-
 <a id="inicio-rápido-sin-credenciales"></a>
 
 ## Quick start
 
-Try the [selection demo](examples/compare_review_runs/demo.py) with **Python 3.12** (`python3`) and **Git**. Start in an empty directory. You need a network connection to clone the public tag. Once inside the clone, you can run these examples offline without installing the package, providing credentials, calling models or running Podman.
+Run these examples from the root of this checkout with **Python 3.12**. They work without installing the package, providing credentials, calling models or running Podman. The CLI reports results in Spanish.
 
-**Keep this page open.** The READMEs stored in the tag still show v1.7.0 commands. After cloning, continue here. Git’s `detached HEAD` message is expected when checking out a tag.
+| Goal | Start here | Additional requirements |
+|---|---|---|
+| Check a change before sharing code | [Inspect exclusions and read the full preview](docs/release-notes-v2.1.0.md#try-it-locally) | Git with the relevant commits, Bash and `mktemp` for the example |
+| Read a saved run | [Distinguish a successful query from a failed run](#unified-command-line) | A source archive is enough |
+| Compare two reviews | [Try the selection demo](#compare-two-reviews) | Git, even without project history |
+
+**Using v2.0.0?** Follow the [guide for that tag](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/v2.0.0/docs/revision-diff.md). In the listing below, replace `--explain-exclusions` with `--reviewable-only`. Reopen saved previews without `--format` for JSON. Exclusion details and text previews came later. [Published releases](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases)
+
+### Inspect a local change
+
+If you need a copy, use Git to download the public history. This step requires network access and creates a new directory. Continue with the README in that checkout.
 
 ```bash
-git clone --branch v2.0.0 https://github.com/alvaro-salvador-huertas/code-review-orchestrator.git
+git clone https://github.com/alvaro-salvador-huertas/code-review-orchestrator.git
 cd code-review-orchestrator
+```
+
+In a clone containing both commits from PR #25, inspect the scope offline. File names can be private.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 8e6415f117d1056f560801574297890d5ead9e17 \
+  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
+  --list-files --explain-exclusions
+```
+
+Look for `booking_batch.py` under `elegibles_por_metadatos` (`archivos` in the filtered v2.0.0 listing). It passes the [metadata filter](docs/revision-diff.md#entender-qué-rutas-quedan-fuera).
+
+**With the new options in this checkout**, [save the preview](docs/release-notes-v2.1.0.md#try-it-locally) with `--save-preview`. [Reopen the saved JSON](docs/revision-diff.md#leer-los-materiales-antes-de-autorizar-una-revisión) with `--from-preview VIEW --format text` before sharing anything. Check the complete file versions as well as the patch. [When to stop](docs/release-notes-v2.1.0.md#when-to-stop) shows how even a selection of every eligible path can miss essential evidence.
+
+### Compare two reviews
+
+The [selection demo](examples/compare_review_runs/demo.py) creates a temporary Git repository and two synthetic reviews. It works from a source archive without `.git`.
+
+```bash
 python3 -B examples/compare_review_runs/demo.py --seleccion
 ```
 
-The demo creates a temporary Git repository and two synthetic reviews. The inventory lists `later` before `older` because it sorts by directory name. You choose which review counts as earlier.
-
-The demo saves `older` as `anterior` (earlier) and `later` as `posterior` (later). It reopens the plan, verifies the reports against their saved fingerprints and prints a Markdown summary in Spanish. Look for this excerpt.
+The inventory sorts by directory name and lists `later` before `older`. The demo chooses `older` as `anterior` (earlier) and `later` as `posterior` (later). It reopens the plan, verifies the saved fingerprints and prints a Markdown summary. Look for this excerpt.
 
 ```text
 ## Hallazgos nuevos
@@ -38,7 +62,7 @@ Both reviews covered the same file. The earlier one recorded zero findings. Only
 
 ## Unified command line
 
-Run `python3 -B -m code_review_orchestrator --help` to list commands. Pass the original arguments after the new subcommand. For example, `inspect-run` reads a [bundled synthetic record](examples/inspect_run/README.md) using only the Python standard library.
+Run `python3 -B -m code_review_orchestrator --help` to list commands. For example, `inspect-run` reads a [bundled synthetic record](examples/inspect_run/README.md) using only the Python standard library.
 
 ```bash
 python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/aprobada --format json
@@ -46,28 +70,31 @@ python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/ap
 
 Expect exit code **0**. In the JSON, `consulta.estado` is `completada` because the inspector finished reading the record. `ejecucion.estado` is `aprobada` because that was the recorded outcome.
 
+```bash
+python3 -B -m code_review_orchestrator inspect-run --run examples/inspect_run/fallo_agente --format json
+```
+
+The inspector also exits with **0** here. It successfully read a failed run. The record reports `fallo_agente` and `ejecucion.codigo_salida` is **3**.
+
 <a id="guarda-tu-propia-pareja"></a>
 
 ## Save and reopen a pair
 
-Run this block in one Bash session from the v2.0.0 root. It uses `mktemp` to create a fresh workspace. The demo writes its output to `$work/demo.log` and creates `inventario.json` and `pareja.json` under `$demo`. You will create a separate inventory and plan. Stop if a command fails.
+Run this block in one Bash session from the root of this checkout. It uses `mktemp` to create a fresh workspace. The demo writes its output to `$work/demo.log` and creates `inventario.json` and `pareja.json` under `$demo`. You will create a separate inventory and plan. Stop if a command fails.
 
 ```bash
-work=$(mktemp -d)
-demo="$work/revisión local"
-python3 -B examples/compare_review_runs/demo.py --seleccion --output "$demo" > "$work/demo.log"
-
+work=$(mktemp -d) &&
+demo="$work/revisión local" &&
+python3 -B examples/compare_review_runs/demo.py --seleccion --output "$demo" > "$work/demo.log" &&
 python3 -B -m code_review_orchestrator inventory \
   --root "$demo/revisiones guardadas" \
   --inventory --selected-path 'src/informe final.py' \
-  --status informe_disponible --format json > "$demo/inventory.json"
-
+  --status informe_disponible --format json > "$demo/inventory.json" &&
 python3 -B -m code_review_orchestrator select \
   --inventario "$demo/inventory.json" \
   --anterior 'revisiones guardadas/older' \
   --posterior 'revisiones guardadas/later' \
-  --guardar "$work/pair.json"
-
+  --guardar "$work/pair.json" &&
 python3 -B -m code_review_orchestrator compare \
   --seleccion "$work/pair.json" --repo "$demo/repo.git" --format markdown
 ```
@@ -88,7 +115,7 @@ Use `--candidate` **instead of** `--inventory`. Only `--inventory` accepts filte
 
 ### Reopen a v1.7.0 plan
 
-Already have a plan? From the v2.0.0 root, set `plan` to the path of your saved JSON plan and `repo` to the repository containing the reviewed commits. Keep those Git objects for coverage checks across commits. To practice with the new pair instead, set `plan="$work/pair.json"` and `repo="$demo/repo.git"` in the same Bash session.
+Already have a plan? From the root of this checkout, set `plan` to the path of your saved JSON plan and `repo` to the repository containing the reviewed commits. Keep those Git objects for coverage checks across commits. To practice with the new pair instead, set `plan="$work/pair.json"` and `repo="$demo/repo.git"` in the same Bash session.
 
 ```bash
 python3 -B -m code_review_orchestrator compare \
@@ -109,7 +136,7 @@ If a report moves, [rebuild the inventory and select again](docs/comparar-revisi
 
 The detailed guides in this section are in Spanish.
 
-- **Plan a task.** Review the proposed scope, questions and acceptance criteria. You can [prepare a task](docs/preparacion-tareas.md) locally from a [saved plan](docs/planificacion-proyectos.md).
+- **Plan a task.** Running `plan` with a new request can call Codex. Review the proposed scope, questions and acceptance criteria. You can [prepare a task](docs/preparacion-tareas.md) locally from a [saved plan](docs/planificacion-proyectos.md).
 - **Evaluate Python changes.** You define the [task and tests](docs/tareas-configurables.md). A developer agent works on a copy, an independent evaluator runs the tests and a reviewer examines the change and recorded results. The [controller](docs/orquestacion-proyectos.md) limits attempts and preserves the evidence. [Workflow and budgets](docs/funcionamiento.md)
 - **Review a diff.** Choose two commits, one to three Python, Java or C++ files and explicit criteria. Inspect the preview before authorizing a reviewer to read the source and patch. [Static review](docs/revision-diff.md) archives the findings and locations without executing the candidate.
 - **Trace a finding.** [Compare saved reports](docs/comparar-revisiones.md) directly or via a plan. You can [resolve uncertain matches with a written rationale](docs/comparar-revisiones.md#resolver-parejas-indeterminadas) for an ordered pair. [History](docs/comparar-revisiones.md#seguir-un-historial-de-tres-o-más-revisiones) links confirmed matches between adjacent reviews and leaves gaps where coverage is missing.
@@ -134,11 +161,17 @@ The detailed guides in this section are in Spanish.
 - **Interpretation.** Zero findings is a known count. An interrupted attempt has an unknown count (`hallazgos: null`). Without the archived materials, the file selection is also unknown (`archivos: null`). If a finding disappears, verify the behavior before concluding that the defect was fixed.
 - **Comparison.** The demo’s final `compare` command returns **0** by default. With [`--ci`](docs/comparar-revisiones.md#usar-el-resultado-en-ci), a later-only finding in comparable scope returns **1**. Uncertainty or a scope difference takes precedence and returns **2** with the comparison on stdout.
 
+[Review scope evaluation](evals/review_scope/README.md) replays synthetic predictions offline. It does not choose files for the CLI. The [test suite study](docs/engineering/test-suite-performance/README.md) explains why differences in test outcomes outweighed local speedups and the suite still runs sequentially.
+
 For the v2.0.0 source tree, see the [ordinary tests on the push to main](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/actions/runs/48995400849/job/150699269712) and the [rootless Podman integrations on PR #79](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/actions/runs/48993985300/job/150694747916). The PR job ran on a synthetic merge with the same tree.
 
 <a id="versiones-y-documentación"></a>
 
 ## Documentation and releases
+
+[Scope and previews in v2.1.0](docs/release-notes-v2.1.0.md) · [Migration to v2.0.0](docs/release-notes-v2.0.0.md)
+
+**Upgrading from v1.7.0?** v2.0.0 removes eleven scripts from the repository root. Their top-level Python module names are gone too. Use the [command and import table](CONTRIBUTING.md#migrating-root-scripts) to update callers. If you already have a comparison plan, [reopen the saved pair](#reopen-a-v170-plan).
 
 [Project summaries and CSV export](docs/inspector-proyectos.md) · [Earlier case studies](docs/historial.md#experimento-multicaso-del-15-de-octubre) · [Product walkthroughs](docs/cierre-v1.md#recorridos-de-producto) · [Published releases](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases)
 
