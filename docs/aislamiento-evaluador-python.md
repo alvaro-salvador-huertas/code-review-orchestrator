@@ -1,27 +1,40 @@
 # Aislamiento de los evaluadores Python de proyectos
 
-El recorrido de `orchestrate_project.py` usa Podman **rootless local** para todas
-las etapas que ejecutan Python del proyecto: inventario dinámico de la base
-(`inventory_base`) y evaluación inicial/posterior (`evaluate_flow`, incluidas
-aceptación, regresión, hallazgos y anidamiento). Se aplica también a las tareas
-configurables y a las entregas con varios archivos. La CLI directa
-`repair_project.py inspect-json` también aísla sus cuatro evaluaciones:
-aceptación y regresión, tanto iniciales como posteriores. La CLI `run_case.py`
-también ejecuta el descubrimiento y unittest dentro de esta frontera. La
+En [el flujo de proyectos](../code_review_orchestrator/projects/flow.py),
+`orchestrate_project.py` usa Podman **rootless local** para ejecutar las
+evaluaciones de la base y de cada entrega sin red (`evaluate_flow`).
+`export-csv` y las tareas configurables v1 y v2 ejecutan también el inventario
+dinámico de la regresión de la base (`inventory_base`) en un contenedor antes
+del desarrollo. `inspect-json` obtiene las identidades esperadas por análisis
+estático y añade las comprobaciones de hallazgos y anidamiento a las de
+aceptación y regresión de cada entrega.
+
+La CLI directa `repair_project.py inspect-json` aísla la aceptación y la
+regresión, tanto iniciales como posteriores. La CLI `run_case.py`
+ejecuta el descubrimiento y unittest dentro de esta frontera. La
 evaluación compartida `repair_case.evaluate()` aísla asimismo las pruebas de
 reparación (directa y orquestada) y de preparación de `evaluate_reviewer.py`.
 
-`unittest.discover()` importa módulos, ejecuta su inicialización y puede invocar
-`load_tests`; no basta con aislar los métodos de prueba. Por eso el proceso
-completo de `project_test_inventory.py` entra en el contenedor desde
-`inventory_base`, antes de disponer de un candidato. El descubrimiento de la
-regresión dentro de `project_flow_runner.py` también queda dentro. La extracción
-de blobs Git y el inventario estático por AST no importan código del proyecto.
+El descubrimiento de `unittest` importa módulos, ejecuta su inicialización y
+puede invocar `load_tests`. Por eso `inventory_base` ejecuta todo el proceso
+de `project_test_inventory.py` en el contenedor antes de disponer de un
+candidato. El descubrimiento de la regresión en `project_flow_runner.py`
+también se ejecuta en un contenedor. La extracción de blobs Git y el
+inventario estático por AST se hacen en el anfitrión sin
+importar código del proyecto. Consulta la [preparación del evaluador](#preparación-separada-de-la-evaluación)
+y los [puntos de entrada fuera del aislamiento](#puntos-de-entrada-fuera-del-aislamiento)
+antes de elegir cómo ejecutar las pruebas.
 
 ## CLI directa repair_project.py
 
-`python3 -B repair_project.py inspect-json` conserva su interfaz y autorización:
-solo una aceptación inicial con la funcionalidad ausente (diagnóstico
+**Esta reparación puede invocar a un desarrollador real.** Desde la raíz de un
+clon con la base del [contrato 003](../tasks/003-inspect-run-json.md), el
+evaluador preparado y Codex CLI autenticada, continúa solo si autorizas las
+pruebas y el envío a Codex del contrato, código y resultados iniciales. La
+llamada puede tener coste. El controlador guarda el registro en `runs/`.
+
+Al ejecutar `python3 -B repair_project.py inspect-json`, solo una aceptación
+inicial con la funcionalidad ausente (diagnóstico
 `unrecognized arguments: --format json`) y una regresión superada permiten
 invocar al desarrollador una vez. Las evaluaciones iniciales y posteriores se
 lanzan mediante `run_isolated()`, con 60 s para aceptación y 180 s para regresión.
@@ -87,6 +100,10 @@ sus cuatro contenedores y cuatro volúmenes. Las pruebas comunes de la frontera
 siguen cubriendo red, señuelos, cuotas y timeout sin duplicarlas.
 
 ## CLI directa run_case.py
+
+Con el evaluador preparado, usa estos comandos desde la raíz del checkout si
+autorizas ejecutar la solución y las pruebas del caso en un contenedor. No
+invocan agentes y guardan sus resultados en `runs/`.
 
 `python3 -B run_case.py case_01` y `case_02` conservan sus identificadores,
 argumentos, plazo de unittest de 30 s y resumen textual. Se copian los mismos
@@ -233,16 +250,26 @@ publicado se registran en el cuerpo de la PR.
 ## Preparación separada de la evaluación
 
 Se necesita Linux, cgroups v2 con controladores de memoria, swap, CPU y procesos
-delegados al usuario, un runtime OCI con seccomp y Podman rootless. En Ubuntu:
+delegados al usuario, un runtime OCI con seccomp y Podman rootless.
+
+**Instalación opcional en Ubuntu.** Si faltan los paquetes, estos comandos
+consultan los repositorios configurados, actualizan los índices e instalan
+software en el sistema. Úsalos solo con autorización de administración y
+revisa los cambios que propone APT.
 
 ```sh
 sudo apt-get update
 sudo apt-get install podman uidmap crun slirp4netns fuse-overlayfs
+```
+
+**Comprobación local.** Como usuario habitual, consulta tu identidad, los
+rangos subordinados y el informe de Podman. La salida puede contener nombres
+de cuentas y rutas locales. Revísala antes de compartirla.
+
+```sh
 id
 cat /etc/subuid /etc/subgid
 podman info --format json
-python3 -B python_evaluator.py prepare
-python3 -B python_evaluator.py check
 ```
 
 El administrador debe configurar rangos no solapados de subuid/subgid si no
@@ -252,9 +279,16 @@ controlador con `sudo`. En Ubuntu 24.04, comprobar también los diagnósticos de
 AppArmor si el paquete/perfil del runtime no permite crear namespaces. Un fallo
 no se resuelve desactivando seccomp, AppArmor o los límites en el controlador.
 
-`prepare` es la única operación que descarga capas. Debe ejecutarse como el
-mismo usuario y con el mismo `XDG_DATA_HOME` que la evaluación. Usa la imagen
-Docker Official Image Python **3.12.16-bookworm**, fijada al índice OCI:
+**Descarga de la imagen.** Desde la raíz del orquestador, con Python 3.12,
+usa la misma cuenta y el mismo `XDG_DATA_HOME` que en la evaluación.
+Ejecuta `prepare` solo si autorizas a Podman a solicitar a Docker Hub la
+imagen oficial Python **3.12.16-bookworm** y guardarla en el almacén local.
+El comando muestra la salida de `podman pull`. La petición identifica la
+imagen por el digest del índice OCI y no incluye archivos del proyecto.
+
+```sh
+python3 -B python_evaluator.py prepare
+```
 
 ```text
 docker.io/library/python@sha256:4209fae09a3e20afd863e528bfddc235da5fd5977983e1996cd54cc9a72e6267
@@ -267,8 +301,17 @@ aceptan tags flotantes ni imágenes configurables desde una tarea. Una
 actualización de imagen requiere cambiar el digest en código y repetir las
 integraciones. La preparación no hereda autenticación de registros privados.
 
-`check` arranca una sonda con los mismos controles que la evaluación. Cada
-invocación vuelve a comprobar el runtime y ejecuta esa sonda dentro del propio
+**Verificación local.** Con la imagen disponible, ejecuta `check` si autorizas
+iniciar una sonda en un contenedor temporal sin red, sin descargas ni código
+del proyecto. Comprueba en el JSON de salida que `estado` sea `finalizada` y
+`codigo_salida` sea 0. Si falla, revisa el diagnóstico antes de evaluar.
+
+```sh
+python3 -B python_evaluator.py check
+```
+
+La sonda usa los mismos controles que la evaluación. Cada invocación vuelve a
+comprobar el runtime y ejecuta esa sonda dentro del propio
 contenedor **antes de importar los materiales del proyecto**. Comprueba UID no
 root, capacidades efectivas vacías, `NoNewPrivs`, seccomp activo, ausencia de
 interfaces externas y los valores efectivos de `memory.max`, `memory.swap.max`
@@ -281,6 +324,31 @@ diagnóstico (la CLI simple `run_case.py` conserva el código 1); nunca se
 invoca Python del candidato en el anfitrión como alternativa.
 
 ## Controles y materiales
+
+El entorno cambia según el proceso que ejecuta cada paso.
+
+1. **Anfitrión.** El controlador conserva el entorno con el que se inició.
+   Para consultar Git crea un entorno reducido con la política `evaluation`
+   de [`process_environment.py`](../process_environment.py). Los agentes
+   usan la [política `codex`](credenciales-y-entornos.md#política-de-codex)
+   fuera del contenedor de evaluación.
+2. **Cliente de Podman en el anfitrión.** [`run_isolated`](../python_evaluator.py)
+   conserva `politica_entorno` con valor `evaluation` en el registro del proceso
+   lógico. Para lanzar Podman usa la política `podman`, que recupera del padre
+   `HOME`, `XDG_RUNTIME_DIR` y `XDG_DATA_HOME` cuando existen para acceder a la
+   sesión y al almacén rootless. Usa configuración temporal, un directorio de
+   hooks vacío y un archivo de autenticación de registro vacío.
+3. **Python dentro del contenedor.** Tras comprobar los controles, la sonda
+   inicia el intérprete con un entorno nuevo. Fija `PATH`, `HOME` en `/tmp/home`,
+   `TMPDIR` en `/tmp`, `LANG`, `LC_ALL`, `TZ` y cuatro opciones de Python
+   (`PYTHONDONTWRITEBYTECODE`, `PYTHONNOUSERSITE`, `PYTHONUTF8` y
+   `PYTHONIOENCODING`). Las variables adicionales de la imagen y las rutas
+   personales del cliente de Podman quedan fuera de ese entorno. Cada auxiliar
+   puede definir el de sus propios hijos. Por ejemplo,
+   [`project_test_inventory.py`](../project_test_inventory.py) aplica
+   `evaluation` al proceso de descubrimiento dentro del mismo contenedor.
+
+El contenedor de evaluación aplica los siguientes controles.
 
 - Red `none`, descarga `never`, cliente local (`--remote=false`), sin proxies.
 - Montajes automáticos desactivados con la opción global
@@ -303,13 +371,9 @@ invoca Python del candidato en el anfitrión como alternativa.
   controlador. Tras detenerlo se recogen únicamente
   `pruebas.json`, su temporal `pruebas.tmp` y `consultas/`, rechazando enlaces y
   archivos especiales y con otro presupuesto agregado durante la copia.
-- El HOME del candidato está en `/tmp/home`. El entorno interno es una lista
-  cerrada y no recibe credenciales, HOME personal, directorios de configuración,
-  repositorios ajenos, sockets de agentes ni sockets Podman/Docker del anfitrión.
-  La CLI Podman recibe HOME y rutas de almacenamiento/runtime del usuario para
-  operar rootless, pero esas rutas **no se montan** en el contenedor. Usa
-  configuración efímera sin hooks ni credenciales. La opción global de Podman
-  impide los montajes automáticos, conservando el almacenamiento rootless.
+- El controlador no monta el directorio personal del usuario, el almacén
+  rootless ni los sockets de agentes o de Podman/Docker. Revisa los materiales
+  que sí se montan, pues su contenido queda disponible para las pruebas.
 
 Cada ejecución tiene un nombre `cro-eval-<uuid>`. Tras éxito, fallo, timeout o
 interrupción, el controlador ejecuta `podman rm --force --time=0 --ignore` sobre
@@ -334,9 +398,13 @@ automática y la aprobación humana continúa siendo necesaria.
 
 ## Pruebas y evidencia de validación
 
+**Suite ordinaria.** Desde la raíz de un checkout de confianza, con Python
+3.12 y Git, usa este bloque si autorizas ejecutar las pruebas en el anfitrión.
+Usan datos y agentes simulados. `unittest` muestra los resultados y omite
+las integraciones reales de Podman con esta invocación.
+
 ```sh
-python3 -B -m unittest discover -s tests -v
-CRO_REAL_PODMAN=1 python3 -B -m unittest discover -s tests -p test_python_isolation_real.py -v
+env -u CRO_REAL_PODMAN python3 -B -m unittest discover -s tests -v
 ```
 
 La suite ordinaria sustituye explícitamente la frontera en los fixtures
@@ -350,6 +418,16 @@ arranque, límites inefectivos, limpieza y salida hostil. Incluyen candidatos co
 marcador de ejecución en el anfitrión y una importación hostil durante el
 inventario. En ambos puntos el controlador se detiene antes de ejecutar el
 proyecto cuando no puede aplicar el aislamiento.
+
+**Integraciones con Podman real.** Tras [preparar y comprobar la imagen](#preparación-separada-de-la-evaluación),
+usa la misma sesión rootless. Ejecuta este bloque solo si autorizas a la
+suite a crear contenedores y volúmenes temporales y abrir un puerto local
+de prueba. Usa datos sintéticos, sin llamar a modelos. Comprueba en la
+salida de `unittest` que las 13 pruebas pasen sin omisiones.
+
+```sh
+CRO_REAL_PODMAN=1 python3 -B -m unittest discover -s tests -p test_python_isolation_real.py -v
+```
 
 Las trece integraciones opt-in usan Podman real, sin sustituirlo: recorrido
 completo de un candidato válido con agentes sintéticos; señuelo fuera de
@@ -402,14 +480,9 @@ falló antes de preparar la imagen por exigir incorrectamente ese booleano de
 Podman. `aa-status` confirmó el módulo activo. La comprobación corregida exige
 el módulo del anfitrión sin cambiar la configuración del runtime.
 
-El orden reproducible, una vez preparada esa sesión rootless en Ubuntu, es:
-
-```sh
-python3 -B python_evaluator.py prepare
-python3 -B python_evaluator.py check
-CRO_REAL_PODMAN=1 python3 -B -m unittest discover \
-  -s tests -p test_python_isolation_real.py -v
-```
+Para reproducir el orden del job en una sesión rootless de Ubuntu, sigue la
+[descarga y verificación de la imagen](#preparación-separada-de-la-evaluación)
+y después las [integraciones con Podman real](#pruebas-y-evidencia-de-validación).
 
 `prepare` reutiliza el digest fijado en el evaluador, no una etiqueta flotante.
 Las versiones de los paquetes del runner pueden avanzar con las actualizaciones
@@ -864,18 +937,18 @@ se guarda únicamente en un commit local, sin publicarlo.
 
 ## Puntos de entrada fuera del aislamiento
 
-No se aíslan las invocaciones directas de `project_test_runner.py`, `project_flow_runner.py`, `project_test_inventory.py`,
-los evaluadores `evals/**/evaluar.py` ni el código ejecutado directamente fuera
-de los controladores. Las llamadas a agentes de `repair_case.py`,
-`orchestrate_case.py`, `review_case.py` y `evaluate_reviewer.py` conservan su
-política Codex; sus pruebas delegadas a `repair_case.evaluate()` sí se aíslan.
-Tampoco la ejecución manual de `unittest`/scripts ni los agentes de desarrollo y
-revisión, que conservan su política Codex. Los lectores y planificadores no
-pasan a ejecutar candidatos por este cambio. La protección aquí descrita se
-aplica al inventario y evaluación iniciados desde `orchestrate_project.py`
-a las cuatro evaluaciones de `repair_project.py inspect-json` y a unittest
-iniciado por `run_case.py`, y a las llamadas a `repair_case.evaluate()` desde
-la reparación directa/orquestada y la preparación del revisor.
+**Una invocación directa puede ejecutar código del proyecto en el anfitrión.**
+Esto incluye `unittest`, `project_test_runner.py`, `project_flow_runner.py`,
+`project_test_inventory.py` y los evaluadores `evals/**/evaluar.py`. Filtrar
+variables para un hijo o haber ejecutado `check` no activa el contenedor. Usa
+estos auxiliares directamente solo con materiales de confianza.
+
+Los agentes de desarrollo y revisión se ejecutan fuera del contenedor con su
+propia [política de Codex](credenciales-y-entornos.md#política-de-codex).
+Esto incluye las llamadas de `repair_case.py`, `orchestrate_case.py`,
+`review_case.py` y `evaluate_reviewer.py`. Las pruebas que los controladores
+delegan en `repair_case.evaluate()` sí pasan por el evaluador aislado.
+Los lectores y planificadores no pasan a ejecutar candidatos por este cambio.
 
 Referencias: [Podman run](https://docs.podman.io/en/latest/markdown/podman-run.1.html),
 [preparación rootless](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md),

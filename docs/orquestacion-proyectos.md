@@ -3,22 +3,33 @@
 Esta página conserva el recorrido y los presupuestos de `inspect-json`.
 La segunda selección, `export-csv`, comparte el bucle de orquestación y tiene
 [guía, base, presupuestos y preparación propios](../evals/tareas_reales/export_csv/README.md#integración-csv-validada-con-simulaciones).
-Su revisión aislada todavía no está admitida: se rechaza antes de invocar un agente.
+La revisión aislada de `export-csv` se rechaza antes de invocar un agente.
+
+Para `inspect-json` necesitas Linux, Python 3.12, Git, la base del
+[contrato 003](../tasks/003-inspect-run-json.md) disponible localmente y
+Codex CLI autenticada con acceso al servicio. Desde la raíz del clon,
+[prepara y comprueba el evaluador con Podman rootless](aislamiento-evaluador-python.md#preparación-separada-de-la-evaluación).
+
+**Este comando ejecuta pruebas y puede invocar agentes reales.** Úsalo solo
+si confías en la base y las pruebas y autorizas el envío a Codex del
+contrato, el código, las diferencias y los diagnósticos. Los dos intentos
+permiten hasta dos desarrollos y dos revisiones, con posible coste. El
+controlador muestra el estado y guarda el registro en `runs/`. Una entrega
+aprobada queda pendiente de revisión humana, sin integración automática.
 
 ```bash
 python3 -B orchestrate_project.py inspect-json --max-attempts 2
 ```
 
-Admite uno o dos intentos; dos es el valor predeterminado. Este comando **invoca
-agentes reales** cuando se ejecuta con Codex disponible. El hito se validó
-inicialmente con ejecutables simulados. La [primera ejecución real del 18 de
+Puedes limitar el flujo a un intento con `--max-attempts 1`. El valor
+predeterminado es dos. El hito se validó inicialmente con ejecutables
+simulados. La [primera ejecución real del 18 de
 octubre](../evals/tareas_reales/inspect_json/orquestacion-real-2026-10-18.md)
 acredita una corrección automática tras fallos de pruebas y una segunda entrega
 que supera todas las evaluaciones; se detuvo por `tiempo_agotado_revisor`, código
 4, sin dictamen final. Una revisión adicional a 300 s solicitó cambios y el
 [contraste posterior](../evals/tareas_reales/inspect_json/orquestacion-real-2026-10-18.md#revisión-adicional-y-contraste-de-sus-hallazgos)
 confirmó dos defectos. No acredita un ciclo completo con aprobación.
-No hace commit, push, merge ni aplica la entrega al proyecto original.
 
 Reproduce la tarea conocida del contrato 003 desde
 `9bec53279d82058fe188c0038bab5ba66ce64003`. Aunque `main` ya contiene exportación
@@ -77,7 +88,8 @@ al desarrollador para contrastarlos con contrato y código antes de corregir.
 Validar JSON y líneas no confirma que el hallazgo sea cierto. Todo feedback es
 dato; no autoriza cambiar contrato, pruebas, límites ni archivos protegidos.
 
-`project_flow.validate_delivery` comprueba base contra Git, referencias,
+[`validate_delivery`](../code_review_orchestrator/projects/flow.py)
+contrasta la base con Git y comprueba las referencias,
 autoridades, reserva previa, candidato exacto, continuidad, alcance, comandos,
 límites, informes completos y sellos de etapas. Deriva las identidades de los
 métodos desde el AST de cada referencia: no fija cantidades de pruebas en el
@@ -118,13 +130,21 @@ iniciar la revisión conserva el tratamiento de integridad existente.
 
 ## Revisión aislada de una entrega terminada
 
-`review_project.py` admite otro modo explícito:
+**Esta operación puede invocar a un revisor real una vez, con posible coste.**
+«Aislada» indica que la revisión tiene un presupuesto independiente. Codex
+se ejecuta fuera del contenedor de pruebas. Desde la raíz del clon, con
+Python 3.12, Git y Codex CLI autenticada, indica el registro local de una
+orquestación `inspect-json` cerrada, un intento válido y un identificador
+nuevo. Ejecuta el comando solo si autorizas enviar a Codex el contrato, el
+original, el candidato, el diff, las dependencias y el resumen de las
+evaluaciones. El controlador muestra su decisión y guarda otro registro en
+`runs/` sin repetir las pruebas.
 
 ```bash
 python3 -B review_project.py \
-  --orchestration-run runs/<registro_del_flujo> \
+  --orchestration-run ruta/al/registro \
   --attempt 2 \
-  --operation-id <identificador_unico> \
+  --operation-id mi-revision-1 \
   --review-timeout 300
 ```
 
@@ -137,7 +157,7 @@ defecto**. Los recorridos históricos y las revisiones dentro de la orquestació
 mantienen sus 180 s; la configuración congelada del origen no cambia.
 
 Primero se valida por lectura la orquestación cerrada y el intento explícito.
-Se reutiliza `project_flow.validate_delivery`: desarrollo satisfactorio,
+Se reutiliza `validate_delivery` para comprobar desarrollo satisfactorio,
 candidato recogido y evaluado idéntico, continuidad, cuatro evaluaciones
 completas y superadas, comandos, límites, autoridades congeladas, inventarios
 y cierres estructurados/textuales. Además se contrastan el resumen global,
@@ -263,28 +283,32 @@ registros parciales de desarrollo también se conservan al detenerse.
 | 8 | Fallo de controlador o persistencia. |
 | 9 | Interrupción. |
 
-El esquema JSON v1 y el inspector integrado **no cambian**. Estos registros son
-de tipo `orquestacion_inspect_json_v1`, distinto de los registros de benchmark
-que consulta `inspect_run.py`. Para consultarlos se necesita un lector JSON
-general; no hay aún inspector específico. Por ejemplo:
+En la base histórica, `inspect_run.py` consultaba registros del benchmark.
+Para leer hoy el resumen general de tipo `orquestacion_inspect_json_v1`,
+usa [`inspect-project`](inspector-proyectos.md) desde la raíz del checkout.
+Sustituye `ruta/al/registro` por el directorio de la orquestación. La consulta
+local muestra el resumen de `resultado.json` sin ejecutar pruebas ni agentes.
 
 ```bash
-python3 -m json.tool runs/<registro_del_flujo>/resultado.json
+python3 -B -m code_review_orchestrator inspect-project --run ruta/al/registro
 ```
 
-Se reutilizan las políticas `evaluation` y `codex` de
-[`process_environment.py`](../process_environment.py), sin volcar variables de
-entorno ni copiar configuración personal. Las copias, hashes, prompts y
-comprobaciones posteriores **no constituyen aislamiento de seguridad**. Los
-procesos de pruebas ejecutan código candidato; el controlador no lo importa.
-Los hashes detectan cambios respecto de estados observados, no certifican
-evidencia frente a un atacante capaz de reescribir a la vez archivos y registros.
+En el flujo actual de `inspect-json`, el controlador obtiene las identidades
+esperadas por análisis estático en el anfitrión. Las evaluaciones iniciales
+y posteriores, incluido el descubrimiento de regresión, se ejecutan en
+[contenedores sin red](aislamiento-evaluador-python.md#controles-y-materiales).
+Los [agentes y las invocaciones directas de auxiliares](aislamiento-evaluador-python.md#puntos-de-entrada-fuera-del-aislamiento)
+quedan fuera de este aislamiento. Los hashes permiten detectar cambios
+respecto de estados observados. Su alcance es limitado si alguien puede
+reescribir a la vez archivos y registros.
 
 ## Validación simulada
 
 Las pruebas de [`tests/test_orchestrate_project.py`](../tests/test_orchestrate_project.py)
-usan proyectos Git mínimos temporales, procesos reales de evaluación y una CLI
-de agentes simulada. Las correcciones cambian realmente el candidato. Cubren
+usan proyectos Git mínimos temporales y una CLI de agentes simulada. En
+estas pruebas [el simulador de Podman](../tests/evaluator_stub.py) ejecuta
+el código sintético en el anfitrión. Las correcciones cambian realmente el
+candidato. Estas pruebas cubren
 ambas rutas de corrección, presupuestos, continuidad, reservas, canales,
 fallos técnicos, timeout, interrupción, respuesta inválida, evidencia incompleta,
 alteraciones de integridad y ausencia de integración. Las pruebas existentes
@@ -314,11 +338,20 @@ contraste semántico por un modelo. El registro local, excluido de Git, es
 `runs/20261018T173050Z_inspect-json_orchestrate_23829212760744e383085009979479eb/`;
 `simulacion.json` identifica expresamente esta preparación con artefactos conocidos.
 
-Para comprobar localmente sin modelos:
+Para comprobar la simulación sin modelos, usa Python 3.12 y Git desde la
+raíz de un clon de confianza. Si autorizas la ejecución de pruebas en el
+anfitrión, este bloque limita la selección al patrón indicado. Usa registros
+temporales y muestra los resultados de `unittest`.
 
 ```bash
-python3 -B -m unittest discover -s tests -p 'test_*project.py' -v
-python3 -B -m unittest discover -s tests -v
+env -u CRO_REAL_PODMAN python3 -B -m unittest discover -s tests -p 'test_*project.py' -v
+```
+
+Si prefieres ejecutar toda la suite ordinaria en el anfitrión, elige este
+bloque. Incluye la selección anterior y omite las integraciones reales de Podman.
+
+```bash
+env -u CRO_REAL_PODMAN python3 -B -m unittest discover -s tests -v
 ```
 
 Validación local final del 18 de octubre de 2026: **20 métodos nuevos superados

@@ -1,25 +1,43 @@
 # Planificación de proyectos por lenguaje natural
 
-Desde la raíz, **cuando decidas invocar un modelo real**:
+Desde la raíz de Code Review Orchestrator con Python 3.12, consulta la ayuda
+sin crear registros ni llamar a modelos.
+
+```bash
+python3 -B -m code_review_orchestrator plan --help
+```
+
+Si ya tienes un registro de planificación, puedes exportar en local las
+plantillas de [respuestas](#continuación-con-respuestas-explícitas) y
+[decisiones](#operaciones-actuales) o [preparar una tarea](preparacion-tareas.md).
+
+**Al ejecutar `plan` con una petición autorizas una llamada al modelo**
+con posible coste, sin otra confirmación. Necesitas Git, un clon con `HEAD`
+disponible, permiso para escribir en `runs/` y Codex CLI con autenticación y
+acceso al servicio. Cada petición o continuación abre como máximo una sesión
+de solo lectura de hasta 300 segundos, sin reintentos.
+
+El modelo recibe tu petición, las instrucciones, las restricciones, el
+esquema, el commit `HEAD` y un inventario de los archivos Python de la raíz
+de ese commit. El inventario incluye nombres, tipos y marcas de protección.
+Las [referencias explícitas](#referencias-explícitas-de-lectura) permiten
+añadir el contenido de archivos de ese commit. Los cambios pendientes se
+conservan y quedan fuera del mensaje. El nombre de un módulo por sí solo
+no acredita su comportamiento.
+
+Si la respuesta es válida y se verifica la integridad, el nuevo registro
+incluye `propuesta.md` y `propuesta.json`. El código 0 indica que hay un
+borrador para revisar, incluso si requiere aclaraciones. El comando no
+desarrolla, evalúa, revisa ni incorpora cambios. Ejecuta este ejemplo solo
+si autorizas el envío de la petición y el contexto.
 
 ```bash
 python3 -B -m code_review_orchestrator plan "Descripción del trabajo que quiero realizar"
 ```
 
-Necesita Codex CLI disponible y autenticado. Genera un borrador revisable con una
-sola sesión nueva de solo lectura, sin desarrollo, evaluación, revisión del
-producto ni incorporación. La entrega de materiales en el mensaje tiene pruebas
-con una CLI simulada y un contraste real favorable para una petición abierta de
-API de reservas. Un caso no acredita fiabilidad general ni aprueba el borrador.
-`python3 -B -m code_review_orchestrator plan --help` no invoca modelos ni crea registros.
-
-El controlador fija la petición original y el commit `HEAD` de la base. Sin
-`--reference`, el modelo recibe petición, instrucciones, restricciones, esquema y
-nombres/tipos de los archivos Python de la raíz de esa base, sin sus fuentes.
-La selección explícita permite añadir los documentos descritos a continuación;
-no explora otras fuentes, registros privados ni configuración personal.
-Los cambios pendientes se conservan, pero no se entregan al modelo. Sin las fuentes,
-inferir el comportamiento de un módulo por su nombre no constituye un hecho comprobado.
+La entrega de materiales en el mensaje tiene pruebas con una CLI simulada
+y un contraste real favorable para una petición abierta de API de reservas.
+Un caso no acredita fiabilidad general ni aprueba el borrador.
 
 El stdin enviado al adaptador es un único objeto JSON con `instrucciones` y
 `materiales`. Este último contiene los textos UTF-8 íntegros de `solicitud.txt`,
@@ -31,8 +49,11 @@ por `--output-schema`, la validación local y `planificador/entrada.txt` con su 
 
 ## Referencias explícitas de lectura
 
-Al iniciar, puedes repetir `--reference RUTA`. Por ejemplo, **este comando
-invocaría un modelo real** si decides ejecutarlo:
+Al iniciar, puedes repetir `--reference RUTA`. Este ejemplo añade al mensaje
+el **contenido íntegro** de `booking_core.py` y `tasks/006-booking-core.md` en
+`HEAD`, con sus rutas y metadatos. Revisa esas versiones antes de compartirlas.
+Ejecuta esta variante solo si autorizas una nueva llamada al modelo para
+generar otro borrador.
 
 ```bash
 python3 -B -m code_review_orchestrator plan "Contrasta una propuesta de consulta con el contrato" \
@@ -391,27 +412,39 @@ encadenar desarrollo, evaluación o incorporación.
 ## Continuación con respuestas explícitas
 
 La ampliación posterior parte de `c09cf5ddca749c77da791634890ae1c8712f2f81`
-y conserva el comando inicial. Su primera versión (PR #18) añadió estas dos
-operaciones. La [ampliación de supuestos](#decisiones-explícitas-sobre-supuestos)
-descrita más abajo añade decisiones y permite combinarlas con respuestas:
+y conserva el comando inicial. Su primera versión (PR #18) añadió la plantilla
+y el envío de respuestas. La [ampliación de supuestos](#decisiones-explícitas-sobre-supuestos)
+permite combinarlas con decisiones.
+
+**Exportación local.** Sustituye `REGISTRO` por la ruta original del directorio
+con `resultado.json` y `propuesta.json`. Mantén toda la cadena en sus rutas
+originales. Elige un archivo nuevo en una carpeta existente fuera de esos
+registros y, si hay datos personales, fuera del repositorio. La exportación
+valida la cadena y escribe solo la plantilla, sin sobrescribir archivos ni
+enlaces, consultar Codex, crear registros o reservar una invocación.
 
 ```bash
-python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers-template respuestas.json
-python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers respuestas.json
+python3 -B -m code_review_orchestrator plan --from-plan "REGISTRO" --answers-template respuestas.json
 ```
 
-`REGISTRO` es el directorio original que contiene `resultado.json` y
-`propuesta.json`, no una propuesta aislada ni una copia reubicada. La exportación
-valida el origen, escribe exclusivamente un archivo nuevo fuera de los registros
-de la cadena y no consulta la CLI, crea registros ni reserva presupuesto. No
-sobrescribe archivos existentes, tampoco enlaces. Guarda la plantilla fuera de
-Git si contiene datos personales; el controlador no modifica las exclusiones.
+Puedes parar aquí. Si quieres continuar solo con respuestas, edita únicamente
+`respuesta` y contesta al menos una pregunta. Si también vas a decidir sobre
+supuestos, ve directamente a las [operaciones combinadas](#operaciones-actuales).
 
-La segunda operación valida origen y respuestas antes de consultar la CLI o
-reservar. Exige al menos una respuesta no blanca. Crea un registro exclusivo,
-con **una invocación nueva de hasta 300 segundos**, sin reintentos. No consume ni
-reabre reservas de registros anteriores. No admite una solicitud posicional junto
-a `--from-plan`; tampoco admite `--answers` o `--answers-template` por sí solos.
+**Envío al planificador.** Revisa la petición y el contexto originales, las
+referencias completas heredadas, la propuesta anterior, las preguntas y
+supuestos pendientes y las respuestas y decisiones acumuladas. Con acceso
+a Codex CLI, ejecuta este paso solo si autorizas enviar esos datos, incluidas
+las respuestas nuevas, para obtener otro borrador en un registro nuevo.
+
+```bash
+python3 -B -m code_review_orchestrator plan --from-plan "REGISTRO" --answers respuestas.json
+```
+
+El controlador valida el origen y las respuestas antes de consultar Codex o
+reservar la llamada de hasta 300 segundos. Las reservas anteriores quedan
+intactas. `--from-plan` excluye una petición posicional y es obligatorio con
+`--answers` o `--answers-template`.
 
 ### Plantilla de respuestas v1
 
@@ -467,19 +500,21 @@ sintéticos; no representan respuestas del usuario al experimento real.
 
 ### Datos enviados, procedencia y versiones
 
-El mensaje mantiene `instrucciones` y `materiales`. En las continuaciones añade
-el texto JSON íntegro de `continuacion.json`: `version: 1`,
+El mensaje mantiene `instrucciones` y `materiales`. Las continuaciones de
+la PR #18 añadían el texto JSON íntegro de `continuacion.json` con `version: 1`,
 `propuesta_anterior_del_modelo`, `preguntas_identificadas`,
 `respuestas_explicitas_del_usuario` acumuladas y `preguntas_sin_responder`.
-Se envían además los textos originales exactos de `solicitud.txt` y
-`contexto.json`, y el esquema v1. No se envían registros completos, canales,
-rutas locales de procedencia, fuentes del proyecto ni configuración personal.
+Las [continuaciones actuales](#procedencia-compatibilidad-y-estado) añaden
+los supuestos y decisiones en la versión 2 de ese archivo. Se envían además
+los textos originales exactos de `solicitud.txt` y `contexto.json`, el esquema
+v1 y, si se seleccionaron al iniciar, las referencias íntegras. Se excluyen
+los registros completos, canales, rutas locales de procedencia y configuración personal.
 No hace falta leer archivos mediante herramientas. Las prohibiciones del prompt,
 el adaptador compartido, `--output-schema` y la validación local se mantienen.
 
 La respuesta del modelo **sigue siendo v1**, y se conserva sin introducirle
-respuestas ni preguntas del controlador. Una continuación usa un envoltorio
-`propuesta.json` **v2**, con los campos anteriores más `continuacion`:
+respuestas ni preguntas del controlador. Las continuaciones de la PR #18
+usaban un envoltorio `propuesta.json` **v2** que añadía `continuacion`.
 
 - `version: 1` identifica este formato de metadatos de continuidad.
 - `profundidad` y `padre` vinculan la revisión y los hashes de propuesta y resultado.
@@ -503,7 +538,7 @@ se compara con el inicio de esta ejecución. `respuestas_usuario.json` conserva
 los bytes aportados. Los hashes de cada registro incluyen estos artefactos.
 
 El lector admite originales v1, tanto con materiales en stdin como con el antiguo
-mensaje que pedía leer archivos, y nuevas continuaciones v2. Revalida respuesta,
+mensaje que pedía leer archivos, y continuaciones v2 y v3. Revalida respuesta,
 propuesta, Markdown, solicitud, contexto, esquema, reserva, estado, materiales y
 sus identidades, entrada y hashes de artefactos. Recorre los padres con un límite;
 rechaza fallos técnicos, ausencias, incoherencias y archivos o directorios enlazados.
@@ -607,23 +642,45 @@ previo de la nueva operación. Ninguna prueba permanente depende del registro re
 
 ### Operaciones actuales
 
+**Exportación local.** Indica en `REGISTRO` el directorio original de la
+propuesta. Elige un archivo nuevo fuera de los registros de la cadena.
+El comando valida el origen y escribe una plantilla con los supuestos
+pendientes, sin consultar Codex, reservar llamadas ni sobrescribir archivos.
+
 ```bash
-# Exportación local, sin consultar la CLI, reservar ni sobrescribir.
-python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions-template decisiones.json
-# Solo decisiones: no necesita --answers ni preguntas pendientes.
-python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions decisiones.json
-# Respuestas y decisiones en una única revisión de hasta 300 segundos.
-python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --answers respuestas.json --decisions decisiones.json
+python3 -B -m code_review_orchestrator plan --from-plan "REGISTRO" --decisions-template decisiones.json
 ```
 
-Se conservan la petición inicial, `--answers-template` y `--answers`. Las dos
-exportaciones son mutuamente excluyentes y no se combinan con archivos de
-continuación ni con una petición nueva. `--answers` y `--decisions` sí pueden
-combinarse: ambos se validan antes de consultar la CLI o reservar y producen
-**una revisión, una invocación y un máximo de 300 s**, sin reintentos.
-Debe haber al menos una respuesta nueva no blanca o una decisión efectiva nueva;
-un archivo de respuestas sin contestar puede acompañar decisiones efectivas,
-y viceversa. Los archivos vacíos o inválidos no habilitan ninguna invocación.
+Puedes parar aquí. Para continuar, edita los [campos de decisión](#formato-cerrado-de-decisiones-v1).
+Si vas a incluir respuestas, exporta su [plantilla](#continuación-con-respuestas-explícitas)
+por separado desde el mismo registro. Las plantillas se exportan de una en
+una, sin combinar la exportación con una petición ni con archivos de entrada.
+
+**Envío al planificador.** Si autorizas una llamada a través de Codex CLI,
+elige una de las dos variantes. El mensaje incluye
+la petición, el contexto y las referencias completas de origen, la propuesta
+anterior, las preguntas y supuestos pendientes, las respuestas y decisiones
+acumuladas y tus nuevas aportaciones. Cada variante produce un borrador en
+un registro nuevo si la planificación termina correctamente.
+
+Para enviar solo decisiones, toma al menos una decisión efectiva. Puedes
+hacerlo aunque no queden preguntas.
+
+```bash
+python3 -B -m code_review_orchestrator plan --from-plan "REGISTRO" --decisions decisiones.json
+```
+
+Para autorizar el envío conjunto de respuestas y decisiones, aporta al
+menos una respuesta nueva con texto o una decisión efectiva nueva. Revisa
+ambos archivos antes de ejecutar este paso.
+
+```bash
+python3 -B -m code_review_orchestrator plan --from-plan "REGISTRO" \
+  --answers respuestas.json --decisions decisiones.json
+```
+
+El controlador valida los archivos antes de consultar Codex o reservar.
+El envío conjunto consume una sola llamada de hasta 300 segundos, sin reintentos.
 
 ### Formato cerrado de decisiones v1
 
@@ -719,9 +776,10 @@ uno vacío cuando no se suministra. El mensaje incluye el texto archivado de
   acción, explicación y alternativa.
 - `supuestos_sin_decidir`: pendientes que no recibieron una decisión efectiva.
 
-Las rutas y hashes de procedencia permanecen en el registro; el modelo recibe
-las referencias textuales necesarias, sin registros completos ni fuentes,
-credenciales o configuración personal. El prompt distingue las decisiones de
+Las rutas y hashes de procedencia de las decisiones permanecen en el registro.
+El mensaje incluye las referencias íntegras que se seleccionaron al iniciar
+la planificación. El controlador no añade registros completos, credenciales
+ni configuración personal. El prompt distingue las decisiones de
 los nuevos supuestos. Esta separación no acredita automáticamente el cumplimiento
 semántico por el modelo: requiere un contraste específico de cada propuesta.
 
@@ -791,11 +849,24 @@ tareas ejecutables.
 
 `--model` y `--reasoning-effort` son opciones independientes y opcionales para
 una petición inicial o una continuación, incluidas las que combinan respuestas
-y decisiones. Por ejemplo, estos comandos **invocarían** un modelo al ejecutarlos:
+y decisiones. Necesitas acceso al modelo y un nivel de esfuerzo compatible.
+Cada ejemplo autoriza una llamada real para generar un borrador. Elige solo
+el que corresponda a tu caso.
+
+Para empezar un plan, ejecuta este paso solo si autorizas enviar la petición
+y el inventario de `HEAD` con las instrucciones, restricciones y esquema.
 
 ```bash
 python3 -B -m code_review_orchestrator plan "Descripción del trabajo" --model gpt-6-astra --reasoning-effort medium
-python3 -B -m code_review_orchestrator plan --from-plan REGISTRO --decisions decisiones.json --model gpt-6-astra --reasoning-effort medium
+```
+
+Para continuar un plan, revisa los [datos de la continuación](#operaciones-actuales),
+incluidas las referencias heredadas. Ejecuta este paso solo si autorizas
+enviarlos junto con las decisiones nuevas sobre esa propuesta.
+
+```bash
+python3 -B -m code_review_orchestrator plan --from-plan "REGISTRO" \
+  --decisions decisiones.json --model gpt-6-astra --reasoning-effort medium
 ```
 
 Sin opciones se conserva el comando anterior y Codex aplica sus valores de

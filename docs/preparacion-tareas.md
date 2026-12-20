@@ -1,14 +1,20 @@
 # Preparación local de tareas (primer alcance de v1.1)
 
-```bash
-python3 -B -m code_review_orchestrator prepare --from-plan /ruta/al/registro --output /ruta/a/padre/paquete-nuevo
-```
+Ejecuta `prepare` desde la raíz de Code Review Orchestrator con Python 3.12.
+Necesitas leer el registro de planificación y sus antecesores en sus rutas
+originales y poder escribir en el directorio padre de un destino nuevo. Si aún
+no tienes registros, prueba la [demostración sintética](#demostración-reproducible-exclusivamente-sintética).
 
-El padre del destino debe existir. La operación reutiliza `load_parent()` y
-lee la cadena completa: no acepta solo `propuesta.json` o `propuesta.md`.
-No consulta Git, Codex, servicios ni modelos; tampoco ejecuta candidatos,
-pruebas o descubrimiento de tests, ni reserva invocaciones. Las reservas
-históricas se leen como evidencia y quedan intactas.
+`prepare` lee la cadena completa con `load_parent()` y exporta una revisión
+local y, si procede, dos borradores. Un archivo `propuesta.json` o
+`propuesta.md` suelto es insuficiente. La operación conserva las reservas
+históricas, sin crear otras ni consultar Git, Codex, servicios o modelos.
+Tampoco ejecuta candidatos ni busca o ejecuta pruebas.
+
+```bash
+python3 -B -m code_review_orchestrator prepare \
+  --from-plan "/ruta/al/registro" --output "/ruta/a/padre/paquete-nuevo"
+```
 
 | Código | Resultado |
 | --- | --- |
@@ -117,10 +123,11 @@ La revisión incluye este límite en todos los resultados, sin clasificar la pro
 
 ## Demostración reproducible, exclusivamente sintética
 
-Desde la raíz, el siguiente bloque construye evidencia ficticia a partir de
-los dos ejemplos documentados y exporta ambos resultados. **No ejecuta suites**:
-importa el constructor de fixtures, no llama al runner de `unittest`. Los datos
-de proceso y reserva son sintéticos y no representan llamadas a modelos.
+Desde la raíz del controlador, este bloque prepara dos casos ficticios en un
+directorio temporal y exporta ambos resultados. Importa una función de las
+pruebas sin ejecutar la suite ni llamar a modelos. Comprueba los códigos de
+`main` y muestra `paquete codigo 0` y `diagnostico codigo 3` junto a sus rutas.
+El bloque completo termina con código 0 si se cumplen ambas expectativas.
 
 ```bash
 python3 -B - <<'PY'
@@ -129,7 +136,7 @@ import tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path('tests').resolve()))
 from test_prepare_project import documented_records
-from prepare_project import main
+from code_review_orchestrator.planning.prepare_project import main
 demo = Path(tempfile.mkdtemp(prefix='preparacion-v1.1-demo-'))
 complete, pending = documented_records(demo)
 for source, name, expected in ((complete, 'paquete', 0), (pending, 'diagnostico', 3)):

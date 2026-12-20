@@ -1,5 +1,9 @@
 # Credenciales y entorno de los procesos
 
+Para el flujo actual, consulta las políticas de [evaluación](#política-de-evaluación)
+y de [Codex](#política-de-codex). La búsqueda de credenciales y los resultados
+de validación que se conservan aquí son históricos.
+
 Revisión local del **17 de octubre de 2026**, en la rama
 `eval/inspect-json-primer-intento`, con cambios pendientes conservados. No hubo
 commit, push, llamadas reales al modelo ni acceso a archivos personales de
@@ -51,49 +55,56 @@ secretos: su comprobación aquí es de integridad, por hashes y metadatos.
 
 ## Política de evaluación
 
-[`process_environment.py`](../process_environment.py) construye un diccionario
-nuevo mediante una lista cerrada. No copia `os.environ` ni lo modifica.
-[`run_process()`](../repair_case.py) usa `env_policy="evaluation"` por defecto;
-el llamador de Codex debe seleccionar expresamente `"codex"`.
+El controlador conserva su entorno en el anfitrión.
+[`process_environment.py`](../process_environment.py) crea un diccionario
+nuevo para los procesos hijos sin modificar `os.environ`.
+La tabla describe **solo la política `evaluation`**, la opción
+predeterminada de [`run_process()`](../repair_case.py). La usan, por ejemplo,
+las consultas Git de `repair_project.py`, `review_project.py` y
+`evaluate_reviewer.py`.
 
 | Variables | Procedencia y motivo |
 | --- | --- |
 | `PATH` | Directorio del intérprete activo más `os.defpath`; permite Python y utilidades del sistema sin heredar directorios del PATH del usuario. |
 | `LANG`, `LC_ALL`, `TZ` | Valores fijos `C.UTF-8` y `UTC`, para texto Unicode y resultados independientes de la zona del padre. |
 | `PYTHONNOUSERSITE`, `PYTHONDONTWRITEBYTECODE`, `PYTHONUTF8`, `PYTHONIOENCODING` | Valores fijados por el controlador: desactivar paquetes del usuario y cachés, activar UTF-8. No se heredan otras opciones Python. |
-| `HOME`, `USERPROFILE` | HOME nuevo y vacío por proceso de evaluación. |
+| `HOME`, `USERPROFILE` | Directorio personal nuevo y vacío para cada entorno. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`, `APPDATA`, `LOCALAPPDATA` | Directorios temporales nuevos para configuración, datos y cachés; evitan usar las ubicaciones personales por defecto. |
 | `TMPDIR`, `TMP`, `TEMP` | Directorio temporal propio para los hijos. Se elimina al salir, también tras timeout o error. |
 | `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_TERMINAL_PROMPT` | Desactivar configuración Git global/de sistema y solicitudes interactivas; las consultas de procedencia usan también este entorno. |
 | `SystemRoot`, `WINDIR` | Solo en Windows se toman del padre para localizar componentes del sistema. La validación realizada es en Linux. |
 
-No se transmiten claves de servicios, sockets SSH, configuración de credenciales,
-`PYTHONPATH`, `PYTHONHOME`, `PYTHONUSERBASE`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`,
-`BASH_ENV`, opciones Git del padre ni otras variables no incluidas. Los hijos
-que se creen sin un `env` propio heredan esta misma reducción.
+Con `evaluation` se excluyen claves de servicios, variables de acceso a
+sockets SSH, configuración de credenciales, `PYTHONPATH`, `PYTHONHOME`,
+`PYTHONUSERBASE`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BASH_ENV`, las opciones
+Git del padre y las demás variables ajenas a la lista. Los hijos sin un
+`env` propio heredan este entorno reducido.
 
-La política alcanza a la evaluación directa de `run_case.py`, las evaluaciones
-de reparación y orquestación de benchmark, aceptación y regresión de proyectos,
-y las evaluaciones de candidatos preparados de `evaluate_reviewer.py`.
-Las consultas Git de ese lanzador, `repair_project.py` y `review_project.py`
-también dejan de heredar el entorno completo. El inventario de fuentes del
-lanzador incluye el nuevo módulo.
+En el [evaluador aislado](aislamiento-evaluador-python.md#controles-y-materiales),
+`run_isolated` lanza el cliente local de Podman con la política `podman`.
+El cliente recupera del anfitrión `HOME`, `XDG_RUNTIME_DIR` y `XDG_DATA_HOME`
+si existen. Dentro del contenedor sin red, la sonda reconstruye el entorno
+del intérprete antes de ejecutar el inventario dinámico o las pruebas.
+La etiqueta `evaluation` del registro, por sí sola, no acredita aislamiento.
 
-El [evaluador externo de inspect-json](../evals/tareas_reales/inspect_json/evaluar.py)
-ya proporciona un entorno explícito de seis variables: PATH vacío, HOME y TMPDIR
-de su fixture, y valores fijos para cachés, codificación y locale. Sus hijos
-también reciben ese entorno. Se comprobó con una sonda, sin modificar el
-evaluador ni su identidad respecto de la reevaluación histórica. El runner
-de proyectos se ejecuta como hijo de `run_process()`; no se cambió su archivo.
+Un auxiliar puede definir otro entorno para sus hijos. El
+[evaluador de inspect-json](../evals/tareas_reales/inspect_json/evaluar.py)
+inicia las consultas con `PATH` vacío, `HOME` y `TMPDIR` del caso sintético
+y valores fijos para `PYTHONDONTWRITEBYTECODE`, `PYTHONIOENCODING` y `LC_ALL`.
+Con `--unified-cli` añade `PYTHONPATH` con el directorio del proyecto y
+`PYTHONSAFEPATH=1`. [Invocar directamente el evaluador](aislamiento-evaluador-python.md#puntos-de-entrada-fuera-del-aislamiento)
+puede ejecutar código del proyecto en el anfitrión.
 
 ## Política de Codex
 
-Versión, ayuda y ejecución del desarrollador y del revisor utilizan
-`env_policy="codex"`. Conservan solo estas excepciones sobre los valores básicos:
+Las consultas de versión y ayuda y las invocaciones del desarrollador y del
+revisor usan `env_policy="codex"`. Esta política añade a los valores básicos
+las siguientes variables del padre cuando están definidas.
 
 - `PATH`, para encontrar la CLI instalada por el usuario.
-- `HOME`, `USERPROFILE`, `CODEX_HOME`, directorios `XDG_*`, `APPDATA` y
-  `LOCALAPPDATA`, para localizar la configuración y autenticación ya existentes.
+- `HOME`, `USERPROFILE`, `CODEX_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+  `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `APPDATA` y `LOCALAPPDATA`, para localizar
+  la configuración y autenticación ya existentes.
 - `DBUS_SESSION_BUS_ADDRESS` y `XDG_RUNTIME_DIR`, para el acceso al servicio de
   credenciales del usuario cuando se utilice.
 - `TMPDIR`, `TMP`, `TEMP`, para los temporales de la CLI.
@@ -105,14 +116,17 @@ u otros servicios. Un proveedor personalizado que necesite otra variable requier
 una ampliación deliberada de la lista; no existe un paso genérico de todo el
 entorno. Tampoco se heredan opciones de carga de Python, Node o bibliotecas.
 
-La autenticación no se copia a comandos, prompts o registros. Los resultados
-nuevos solo añaden `politica_entorno`, sin inventarios ni valores de variables.
-No se modifican archivos de configuración de Codex ni su autenticación. Las
-interfaces, códigos, límites, captura de canales e interrupciones se conservan.
-La evaluación independiente posterior reconstruye su propio entorno aunque el
-padre haya usado antes autenticación para lanzar Codex.
+El controlador registra `politica_entorno` sin volcar el entorno del usuario
+ni copiar los valores de autenticación en comandos o prompts. La evaluación
+posterior reconstruye su propio entorno aunque el controlador haya utilizado
+credenciales para lanzar Codex.
 
 ## Validación y límites
+
+En la revisión de octubre, una sonda comprobó el entorno de seis variables
+de las consultas de `inspect-json`. El evaluador conservó su identidad
+respecto de la reevaluación histórica y el archivo del runner de proyectos
+permaneció intacto.
 
 Se añadieron nueve métodos en
 [`tests/test_process_environment.py`](../tests/test_process_environment.py).
@@ -146,16 +160,10 @@ del inicio de este hito; la entrega sigue sin aplicarse.
 Los registros congelados conservan sus implementaciones anteriores. En
 particular, la base de inspect-json contiene lanzadores que heredaban el entorno;
 no se retocan esas fuentes ni se atribuye esta protección a resultados pasados.
-Cuando una copia antigua se ejecuta dentro de una evaluación del controlador
-actual, su proceso inicial recibe el entorno reducido. No se repitieron las
-evaluaciones históricas de inspect-json.
+No se repitieron las evaluaciones históricas de inspect-json.
 
-**Filtrar variables no es aislamiento de seguridad.** No impide abrir archivos
-personales por ruta absoluta, consultar otros procesos si el sistema lo permite,
-acceder a la red, modificar el entorno desde el candidato o iniciar otros
-ejecutables. No redacta secretos que un proceso obtenga por otra vía y decida
-imprimir. Codex conserva acceso a su autenticación: el entorno de herramientas
-que abra internamente depende de la CLI y de su sandbox; esta modificación no
-reconfigura esas herramientas. La política cubre las evaluaciones independientes
-del controlador, no una ejecución manual de `unittest` o del runner fuera de él.
-No sustituye aislamiento de archivos/red ni valida credenciales reales.
+**El filtrado de variables tiene un alcance limitado.** Los permisos del
+proceso y su aislamiento determinan el acceso a archivos, red y otros procesos.
+El filtro no oculta secretos obtenidos por otra vía que un proceso decida imprimir.
+Codex conserva acceso a su autenticación. El entorno de las herramientas que
+abra depende de la CLI y de su sandbox.
