@@ -171,3 +171,7 @@ Para el árbol de v2.0.0, consulta las [pruebas ordinarias del push a main](http
 [Resúmenes de proyectos y exportación a CSV](docs/inspector-proyectos.md) · [Experimentos anteriores](docs/historial.md#experimento-multicaso-del-15-de-octubre) · [Recorridos de producto](docs/cierre-v1.md#recorridos-de-producto) · [Versiones publicadas](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases)
 
 Las notas históricas reflejan el estado de publicación y los comandos de su época. [v1.7.0](docs/notas-v1.7.0.md) introdujo la demo de selección. También puedes consultar las notas de [v1.6.0](docs/notas-v1.6.0.md), [v1.5.0](docs/notas-v1.5.0.md), [v1.4.0](docs/notas-v1.4.0.md), [v1.3.0](docs/notas-v1.3.0.md) y [v1.2.0](docs/notas-v1.2.0.md).
+
+## Licencia
+
+Este proyecto se distribuye bajo la [licencia MIT](LICENSE).
