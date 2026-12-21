@@ -176,3 +176,7 @@ For the v2.0.0 source tree, see the [ordinary tests on the push to main](https:/
 [Project summaries and CSV export](docs/inspector-proyectos.md) · [Earlier case studies](docs/historial.md#experimento-multicaso-del-15-de-octubre) · [Product walkthroughs](docs/cierre-v1.md#recorridos-de-producto) · [Published releases](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases)
 
 Historical notes reflect the release status and commands at the time. [v1.7.0](docs/release-notes-v1.7.0.md) introduced the selection demo. Earlier notes in Spanish cover [v1.6.0](docs/notas-v1.6.0.md), [v1.5.0](docs/notas-v1.5.0.md), [v1.4.0](docs/notas-v1.4.0.md), [v1.3.0](docs/notas-v1.3.0.md) and [v1.2.0](docs/notas-v1.2.0.md).
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
