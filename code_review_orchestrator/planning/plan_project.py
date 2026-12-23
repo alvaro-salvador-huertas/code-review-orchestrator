@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -76,6 +78,23 @@ def process_failure(agent):
     return None
 
 
+def planning_head(root):
+    """Git puede encontrar un repositorio superior incluso al usar -C."""
+    try:
+        top = git(root, "rev-parse", "--show-toplevel")
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("No se pudo identificar la raíz Git. Usa un clon o un worktree de CRO.") from exc
+    # Retirar solo el LF de Git: los espacios finales pueden pertenecer a la ruta.
+    require(Path(os.fsdecode(top.removesuffix(b"\n"))).resolve() == root,
+            "La raíz Git no coincide con la raíz de planificación. Usa un clon o un worktree propio de CRO.")
+    try:
+        head = git(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("HEAD no identifica un commit disponible para la planificación.") from exc
+    require(re.fullmatch(rb"[0-9a-f]{40}", head), "La planificación requiere un SHA de 40 caracteres para HEAD.")
+    return head.decode("ascii")
+
+
 def run_plan(request, project_root=PROJECT, *, from_plan=None, answers=None, decisions=None,
              model=None, reasoning_effort=None, references=None):
     started = time.monotonic()
@@ -115,6 +134,7 @@ def run_plan(request, project_root=PROJECT, *, from_plan=None, answers=None, dec
         else:
             require(answers is None and decisions is None, "Respuestas y decisiones requieren --from-plan")
         request_text(request)
+        controller_commit = planning_head(root)
         runs = root / "runs"
         require(not runs.is_symlink(), "runs no puede ser un enlace")
         runs.mkdir(exist_ok=True)
@@ -131,7 +151,6 @@ def run_plan(request, project_root=PROJECT, *, from_plan=None, answers=None, dec
         (archive / "solicitud.txt").write_text(request, encoding="utf-8")
         save()
         before = tree_state(root, filter_local=True)
-        controller_commit = git(root, "rev-parse", "HEAD^{commit}").decode().strip()
         context = json.loads(parent.materials["contexto.json"]) if parent else base_context(root, base=controller_commit)
         references_raw = parent.materials.get("referencias.json") if parent else None
         if selected:
@@ -195,15 +214,18 @@ def run_plan(request, project_root=PROJECT, *, from_plan=None, answers=None, dec
             final = Path(temporary) / "respuesta.txt"
 
             def check_integrity():
-                result["integridad"] = {
+                # Si se interrumpe el cotejo, no publicar resultados anteriores ni parciales.
+                result["integridad"] = {}
+                integrity = {
                     "proyecto_intacto": tree_state(root, filter_local=True) == before,
-                    "base_intacta": git(root, "rev-parse", "HEAD^{commit}").decode().strip() == controller_commit,
+                    "base_intacta": planning_head(root) == controller_commit,
                     "materiales_intactos": tree_state(archive) == expected,
                     "workspace_intacto": tree_state(workspace) == expected,
                 }
                 if parent:
-                    result["integridad"]["origen_intacto"] = parent.intact()
-                if not all(result["integridad"].values()):
+                    integrity["origen_intacto"] = parent.intact()
+                result["integridad"] = integrity
+                if not all(integrity.values()):
                     raise PlanningFailure("integridad", "Cambió el proyecto, la base o los materiales")
 
             def reserve():

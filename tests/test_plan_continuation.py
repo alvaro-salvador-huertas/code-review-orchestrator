@@ -168,6 +168,52 @@ class ContinuationTests(unittest.TestCase):
         ids = [q["id"] for q in continuity.load_parent(result["registro"]).pending]
         self.assertEqual(ids, ["r0:p2", "r0:p3", "r1:p1", "r1:p2", "r1:p3"])
 
+    def test_head_sin_commit_al_cerrar_invalida_integridad_y_conserva_reserva(self):
+        parent = self.origin()
+        answers = self.answers(parent, "Consultar")
+        before = tree_state(parent)
+
+        def lose_head(*args, on_invoke, **kwargs):
+            on_invoke()
+            self.git("symbolic-ref", "HEAD", "refs/heads/sin-commit")
+
+        with patch.object(planner, "invoke_read_only", side_effect=lose_head):
+            result = self.continue_plan(parent, answers)
+        self.assert_failure(result, "error_controlador", 1)
+        self.assertIn("HEAD", result["fallo"]["mensaje"])
+        saved = json.loads((Path(result["registro"]) / "resultado.json").read_bytes())
+        self.assertEqual(saved["integridad"], {})
+        self.assertEqual(tree_state(parent), before)
+
+    def test_interrupcion_al_comprobar_origen_no_deja_integridad_parcial(self):
+        parent = self.origin()
+        answers = self.answers(parent, "Consultar")
+
+        def interrupt_check(*args, on_invoke, **kwargs):
+            on_invoke()
+            self.enterContext(patch.object(continuity.Parent, "intact", side_effect=KeyboardInterrupt))
+
+        with patch.object(planner, "invoke_read_only", side_effect=interrupt_check):
+            result = self.continue_plan(parent, answers)
+        self.assert_failure(result, "interrumpida", 1)
+        saved = json.loads((Path(result["registro"]) / "resultado.json").read_bytes())
+        self.assertEqual(saved["integridad"], {})
+
+    def test_continuacion_rechaza_raiz_anidada_sin_alterar_el_origen(self):
+        parent = self.origin()
+        answers = self.answers(parent, "Consultar")
+        nested = self.root / "exportacion"
+        nested.mkdir()
+        before = tree_state(parent)
+        with patch.object(planner, "invoke_read_only", side_effect=KeyboardInterrupt) as invoke:
+            result = planner.run_plan(None, nested, from_plan=parent, answers=answers)
+        self.assert_failure(result, "error_controlador", 0)
+        self.assertIn("raíz Git", result["fallo"]["mensaje"])
+        self.assertIsNone(result["registro"])
+        self.assertFalse((nested / "runs").exists())
+        self.assertEqual(tree_state(parent), before)
+        invoke.assert_not_called()
+
     def test_respuestas_invalidas_no_consultan_cli_ni_reservan(self):
         parent = self.origin()
         answers = self.answers(parent, "Consultar")
