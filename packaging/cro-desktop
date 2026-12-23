@@ -1,0 +1,7 @@
+#!/bin/sh
+# Use CRO's Qt plugins on X11 or GNOME's XWayland.
+unset QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH
+if [ "${QT_QPA_PLATFORM:-}" != offscreen ]; then
+    export QT_QPA_PLATFORM=xcb
+fi
+exec /usr/bin/python3 -EsSB /usr/lib/cro-desktop/cro gui

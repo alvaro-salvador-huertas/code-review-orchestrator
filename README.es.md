@@ -2,7 +2,45 @@
 
 **Comprueba qué código recibiría la IA y qué archivos se quedarían fuera.**
 
-[English](README.md) · [Demo](#prueba-la-demo) · [Tu repositorio](#revisa-tu-último-commit) · [Guías](#uso-desde-la-raíz-del-proyecto)
+[English](README.md) · [Ubuntu](#escritorio-opcional-en-ubuntu) · [Demo](#prueba-la-demo) · [Tu repositorio](#revisa-tu-último-commit) · [Guías](#uso-desde-la-raíz-del-proyecto)
+
+### Escritorio opcional en Ubuntu
+
+[Descargas de Ubuntu](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases) · [Construir el paquete](packaging/README.md)
+
+En **Ubuntu 24.04 amd64**, busca el archivo `.deb` de CRO Desktop en los adjuntos de la versión. Los ZIP y tar.gz automáticos solo contienen las fuentes. Abre el paquete con el instalador del sistema y pulsa **Super** para buscar **Code Review Orchestrator**. El instalador puede necesitar conexión y permisos para resolver dependencias.
+
+Pulsa **Probar demo** y después **Ver informe de ejemplo**. Haz clic en la línea del hallazgo para comprobar la cita en el archivo. La demo es sintética y funciona sin cuenta.
+
+![Informe simulado del subtotal en el escritorio de CRO, con el salto a la línea 1 de la versión posterior.](docs/images/desktop-demo.png)
+
+- **Inspeccionar.** Pulsa **Elegir repositorio** y elige su raíz. Se compara el último commit con su primer padre. Quedan fuera las ediciones sin commit. Comprueba las exclusiones, marca de uno a tres archivos, escribe tu pregunta y pulsa **Preparar vista**. Puedes leer el parche, las dos versiones y los materiales antes de decidir.
+- **Guardar.** El JSON privado contiene fuentes completas. Para reabrirlo en modo lectura elige **Abrir vista**, el JSON y la raíz que conserva ambos commits. Si quieres revisar de nuevo, prepara otra vista y comprueba los identificadores.
+- **Revisar con IA** es opcional. Requiere [Codex CLI](https://developers.openai.com/codex/cli/) instalado y autenticado aparte. Solo **Autorizar y enviar una vez** permite compartir versiones completas seleccionadas, parche, criterio, instrucciones y esquema con el proveedor configurado. Puede consumir cuota. Se crea un registro privado. CRO no ejecuta el proyecto ni sus pruebas. Tú decides si la evidencia basta.
+
+Para desinstalar, retira **cro-desktop** con el gestor de aplicaciones. Los proyectos, vistas e informes de tu carpeta personal se conservan.
+
+<details>
+<summary>Desde las fuentes y acceso de usuario opcional</summary>
+
+La CLI funciona sin Qt. Para la interfaz desde un clon necesitas Python 3.12, Git y una sesión gráfica con las bibliotecas de Qt para X11, incluida `libxcb-cursor0`. La entrada de usuario tiene prioridad sobre la del sistema. Elige un solo método. Cierra la ventana para continuar con la instalación de usuario.
+
+```bash
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p -m 700 "$data/cro-desktop"
+venv=$(mktemp -d "$data/cro-desktop/runtime.XXXXXXXX")
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install 'PySide6-Essentials>=6.8,<6.11'
+"$venv/bin/python" cro gui
+sha=$(git rev-parse HEAD)
+"$venv/bin/python" tools/install_desktop.py install "$sha"
+```
+
+Conserva el entorno en su ubicación. Para retirar la copia instalada y la entrada del menú, ejecuta `python3 "$data/cro-desktop/$sha/tools/install_desktop.py" remove` con los valores de la instalación. Se conservan el entorno, los proyectos y las vistas.
+
+</details>
+
+## Desde la terminal
 
 Descarga o clona **esta revisión** y abre la carpeta de `cro`. Basta con Python 3.12 y Git. Ambas órdenes funcionan sin conexión ni credenciales.
 
@@ -42,27 +80,6 @@ Sustituye la ruta por la raíz de tu copia de trabajo Git. CRO compara el últim
 
 1. Comprueba las exclusiones. Elige de uno a tres archivos elegibles por número. Si no hay ninguno, detente.
 2. Escribe una pregunta. CRO valida el contenido y muestra un extracto. Pulsa **d** para leer el detalle, **g** para guardar un JSON privado o **s** para salir. Guardar no autoriza el envío.
-
-### Escritorio opcional en Ubuntu
-
-La interfaz gráfica pertenece a este candidato local. La descarga publicada de v2.2.0 no la incluye. La CLI funciona sin Qt. Parte de un clon Git de este candidato con Python 3.12 y una sesión gráfica (X11 requiere `libxcb-cursor0`).
-
-```bash
-data="${XDG_DATA_HOME:-$HOME/.local/share}"
-mkdir -p -m 700 "$data/cro-desktop"
-venv=$(mktemp -d "$data/cro-desktop/runtime.XXXXXXXX")
-python3 -m venv "$venv"
-"$venv/bin/python" -m pip install 'PySide6-Essentials>=6.8,<6.11'
-"$venv/bin/python" cro gui
-sha=$(git rev-parse HEAD)
-"$venv/bin/python" tools/install_desktop.py install "$sha"
-```
-
-Con el entorno activo, `./cro gui` abre la versión de las fuentes. El instalador copia los archivos del commit y añade una entrada al menú.
-
-Pulsa **Super** y busca **CRO** o **Code Review Orchestrator**. Pulsa **Elegir repositorio**, marca de uno a tres archivos y escribe una pregunta. La aplicación solo prepara vistas locales. No envía código ni ejecuta el candidato ni emite un dictamen. El JSON guardado incluye versiones completas y parches. Para reabrirlo, elige el JSON y el repositorio que conserva los commits originales.
-
-Conserva el entorno en su ubicación. Para retirar la copia instalada y la entrada del menú, ejecuta `python3 "$data/cro-desktop/$sha/tools/install_desktop.py" remove` con los valores de la instalación. Se conservan el entorno, los proyectos y las vistas.
 
 ## ¿Qué puedes comprobar con un solo archivo?
 

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Code Review Orchestrator
+Comment=Inspect local Git changes and review selected files
+Comment[es]=Inspecciona cambios de Git en local y revisa los archivos seleccionados
+Keywords=CRO;Git;Code;Diff;
+Keywords[es]=CRO;Git;Código;Diff;
+Categories=Development;
+Exec=/usr/bin/cro-desktop
+Icon=org.cro.ReviewDesktop
+Terminal=false
+StartupWMClass=cro-gui
