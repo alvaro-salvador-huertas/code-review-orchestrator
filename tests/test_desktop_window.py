@@ -1,0 +1,219 @@
+"""Recorridos de la ventana con QtTest, Git local y hogar desechable."""
+
+from importlib.util import find_spec
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from code_review_orchestrator.desktop import session
+from evals.compare_review_runs.fixtures import git_fixture
+from process_environment import base_environment
+
+
+HAS_QT = find_spec("PySide6") is not None
+if HAS_QT:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QFileDialog
+    from code_review_orchestrator.desktop.window import MainWindow
+
+
+class LauncherTests(unittest.TestCase):
+    def test_graphical_dependencies_are_optional_and_no_screen_has_a_diagnostic(self):
+        launcher = Path(__file__).resolve().parents[1] / "cro"
+        for flags, diagnostic in ((["-S"], "PySide6"), ([], "gráfica" if HAS_QT else "PySide6")):
+            proc = subprocess.run([sys.executable, *flags, launcher, "gui"], env=base_environment(),
+                                  capture_output=True, text=True, timeout=15)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn(diagnostic, proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+
+
+@unittest.skipUnless(HAS_QT, "La ventana gráfica requiere PySide6")
+class WindowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+            cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, HOME=str(self.home)))
+        self.enterContext(patch.object(session.diff, "invoke_reviewer", side_effect=AssertionError))
+        self.repo = self.home / "árbol local"
+        self.window = MainWindow()
+        self.window.show()
+        self.app.processEvents()
+
+    def tearDown(self):
+        self.window.close()
+        self.assertTrue(self.window.pool.waitForDone(10000))
+        self.app.processEvents()
+
+    def idle(self):
+        deadline = time.monotonic() + 10
+        while self.window.busy and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(.005)
+        self.assertFalse(self.window.busy)
+        self.app.processEvents()
+
+    def open_project(self, files=None):
+        bare = self.home / "git"
+        ids = git_fixture(bare, [({}, None), (files or {
+            "a.py": "dato", "b.py": "", "c.cpp": "", "d.h": "", "doc.md": "fuera"}, 1)])
+        subprocess.run(["git", "-C", bare, "worktree", "add", "-q", "--detach",
+                        self.repo, ids[2]], check=True, timeout=10)
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.repo)):
+            QTest.mouseClick(self.window.welcome.choose, Qt.LeftButton)
+        self.idle()
+        self.assertIsNotNone(self.window.source)
+
+    def click_row(self, index, select=False):
+        files = self.window.files
+        point = files.visualItemRect(files.item(index)).center()
+        point.setX(24 if select else 65)
+        QTest.mouseClick(files.viewport(), Qt.LeftButton, pos=point)
+
+    def test_mark_order_and_navigation_are_separate_and_edit_invalidates(self):
+        self.open_project()
+        w = self.window
+        self.click_row(2, True)
+        self.click_row(1)
+        self.assertEqual(w.files.chosen, ["b.py"])
+        QTest.keyClick(w.files, Qt.Key_Space)
+        self.click_row(3, True)
+        self.click_row(4, True)
+        self.assertTrue(w.notice.isVisible())
+        self.assertEqual(w.files.chosen, ["b.py", "a.py", "c.cpp"])
+        for question in ("", " ", "a\nb", "a\u00a0b", "a\u202eb", "a" * 501):
+            w.question.setPlainText(question)
+            self.assertFalse(w.prepare_btn.isEnabled())
+        w.question.setPlainText("ó" * 500)
+        QTest.keyClick(w.question, Qt.Key_Return, Qt.ControlModifier)
+        self.idle()
+        self.assertEqual([x["archivo"] for x in w.validated.materials["archivos"]], w.files.chosen)
+        self.click_row(1)
+        self.assertIn("dato", w.reader.editor.toPlainText())
+        self.click_row(4)
+        self.assertFalse(w.reader.editor.toPlainText())
+        self.click_row(1)
+        w.question.setPlainText("Otra pregunta")
+        self.assertFalse(w.reader.editor.toPlainText())
+        self.assertIsNone(w.validated)
+        self.assertFalse(w.save_btn.isVisible())
+        w.save()
+        self.assertFalse(list(self.home.glob("cro-vista-*")))
+
+    def test_cancel_save_once_interchange_and_retry_same_json(self):
+        self.open_project()
+        w = self.window
+        self.click_row(1, True)
+        QTest.keyClicks(w.question, "Pregunta")
+        QTest.mouseClick(w.prepare_btn, Qt.LeftButton)
+        self.idle()
+        original = w.validated.data
+        with patch.object(QFileDialog, "getOpenFileName", return_value=("", "")):
+            w.reopen()
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=""):
+            w.choose()
+        self.assertFalse(list(self.home.glob("cro-vista-*")))
+        QTest.mouseClick(w.save_btn, Qt.LeftButton)
+        QTest.mouseClick(w.save_btn, Qt.LeftButton)
+        w.save()
+        self.idle()
+        saved, = self.home.glob("cro-vista-*/vista.json")
+        self.assertEqual(saved.read_bytes(), original)
+        self.assertTrue(w.folder_btn.isVisible())
+        with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(saved), "")) as first,
+              patch.object(QFileDialog, "getExistingDirectory", side_effect=[str(self.home), str(self.repo)])):
+            w.reopen()
+            self.idle()
+            self.assertIsNone(w.validated)
+            self.assertFalse(w.reader.editor.toPlainText())
+            QTest.mouseClick(w.rechoose, Qt.LeftButton)
+            self.idle()
+            first.assert_called_once()
+        self.assertEqual(w.validated.origin, "history")
+        self.assertIn("dato", w.reader.editor.toPlainText())
+        self.assertFalse(w.save_btn.isVisible())
+        self.assertTrue(w.question.isReadOnly())
+
+    def test_demo_theme_and_no_save(self):
+        w = self.window
+        QTest.mouseClick(w.welcome.demo, Qt.LeftButton)
+        self.idle()
+        self.assertIn("-subtotal = 1\n+subtotal = 0", w.reader.editor.toPlainText())
+        QTest.mouseClick(w.switch, Qt.LeftButton)
+        self.assertFalse(w.dark)
+        self.assertFalse(w.save_btn.isVisible())
+        w.save()
+        self.assertFalse(list(self.home.glob("cro-vista-*")))
+
+    def test_excluded_only_is_not_selectable(self):
+        self.open_project({"fuera.md": "dato"})
+        w = self.window
+        self.assertIn("Ningún", w.title.text())
+        self.assertFalse(w.prepare_btn.isEnabled())
+        self.click_row(1, True)
+        self.assertFalse(w.files.chosen)
+
+    def test_failed_validation_cannot_restore_previous_detail(self):
+        self.open_project({"a.py": "dato", "b.py": "\x00"})
+        w = self.window
+        self.click_row(1, True)
+        w.question.setPlainText("Pregunta")
+        w.prepare()
+        self.idle()
+        self.assertIsNotNone(w.validated)
+        self.click_row(2, True)
+        w.prepare()
+        self.idle()
+        self.assertIsNone(w.validated)
+        self.assertTrue(w.notice.isVisible())
+        self.assertFalse(w.reader.editor.toPlainText())
+
+    def test_late_jobs_after_edit_project_change_or_close_are_ignored(self):
+        self.open_project()
+        w = self.window
+        self.click_row(1, True)
+        w.question.setPlainText("Pregunta")
+        ready = session.prepare(w.source, ["a.py"], "Pregunta")
+        for transition in ("edit", "switch", "close"):
+            started, release = threading.Event(), threading.Event()
+
+            def delayed(*args):
+                started.set()
+                release.wait(timeout=10)
+                return ready
+
+            with patch.object(session, "prepare", delayed):
+                w.prepare()
+                try:
+                    self.assertTrue(started.wait(timeout=5))
+                    if transition == "edit":
+                        w.question.setPlainText("Cambio")
+                    elif transition == "switch":
+                        w.start("demo", session.demo)
+                        self.idle()
+                    else:
+                        w.close()
+                finally:
+                    release.set()
+                self.assertTrue(w.pool.waitForDone(5000))
+                self.app.processEvents()
+            if transition == "switch":
+                self.assertEqual(w.validated.origin, "demo")
+                w.start("inspect", lambda: session.inspect(self.repo))
+                self.idle()
+                self.click_row(1, True)
+                w.question.setPlainText("Pregunta")
+            else:
+                self.assertIsNone(w.validated)
+                self.assertFalse(w.reader.editor.toPlainText())

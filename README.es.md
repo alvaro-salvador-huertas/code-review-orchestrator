@@ -43,6 +43,27 @@ Sustituye la ruta por la raíz de tu copia de trabajo Git. CRO compara el últim
 1. Comprueba las exclusiones. Elige de uno a tres archivos elegibles por número. Si no hay ninguno, detente.
 2. Escribe una pregunta. CRO valida el contenido y muestra un extracto. Pulsa **d** para leer el detalle, **g** para guardar un JSON privado o **s** para salir. Guardar no autoriza el envío.
 
+### Escritorio opcional en Ubuntu
+
+La interfaz gráfica pertenece a este candidato local. La descarga publicada de v2.2.0 no la incluye. La CLI funciona sin Qt. Parte de un clon Git de este candidato con Python 3.12 y una sesión gráfica (X11 requiere `libxcb-cursor0`).
+
+```bash
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p -m 700 "$data/cro-desktop"
+venv=$(mktemp -d "$data/cro-desktop/runtime.XXXXXXXX")
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install 'PySide6-Essentials>=6.8,<6.11'
+"$venv/bin/python" cro gui
+sha=$(git rev-parse HEAD)
+"$venv/bin/python" tools/install_desktop.py install "$sha"
+```
+
+Con el entorno activo, `./cro gui` abre la versión de las fuentes. El instalador copia los archivos del commit y añade una entrada al menú.
+
+Pulsa **Super** y busca **CRO** o **Code Review Orchestrator**. Pulsa **Elegir repositorio**, marca de uno a tres archivos y escribe una pregunta. La aplicación solo prepara vistas locales. No envía código ni ejecuta el candidato ni emite un dictamen. El JSON guardado incluye versiones completas y parches. Para reabrirlo, elige el JSON y el repositorio que conserva los commits originales.
+
+Conserva el entorno en su ubicación. Para retirar la copia instalada y la entrada del menú, ejecuta `python3 "$data/cro-desktop/$sha/tools/install_desktop.py" remove` con los valores de la instalación. Se conservan el entorno, los proyectos y las vistas.
+
 ## ¿Qué puedes comprobar con un solo archivo?
 
 En la [PR #85](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/85) solo uno de los cinco archivos modificados era elegible. Elige una pregunta antes de desplegar la respuesta.

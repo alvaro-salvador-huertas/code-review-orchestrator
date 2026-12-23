@@ -13,6 +13,7 @@ from . import review_diff as diff
 
 HELP = """Inspecciona un cambio en local, sin enviar código ni ejecutar el proyecto.
 
+  ./cro gui                   Abrir la interfaz gráfica opcional
   ./cro demo                  Ver un cambio de ejemplo
   ./cro demo --full           Leer los materiales completos del ejemplo
   ./cro preview ../proyecto   Examinar el último commit de tu repositorio
@@ -108,13 +109,18 @@ def choose(scope):
         print("Indica de 1 a 3 números distintos de la lista de elegibles.")
 
 
+def criterion_valid(text):
+    text = text.strip(" ")
+    return 1 <= len(text) <= 500 and text.isprintable()
+
+
 def ask_criterion():
     print("Ejemplo: ¿Se conserva el cálculo del total cuando hay un descuento?")
     while True:
         text = input("Criterio · s salir > ").strip(" ")
         if text.lower() == "s":
             return None
-        if 1 <= len(text) <= 500 and text.isprintable():
+        if criterion_valid(text):
             return text
         print("Escribe un criterio de 1 a 500 caracteres visibles.")
 
@@ -163,7 +169,7 @@ def summary(scope, preview):
         print("Comprueba si estos archivos bastan para responder al criterio.")
 
 
-def demo(full):
+def demo_preview():
     from evals.compare_review_runs.fixtures import git_fixture
 
     with tempfile.TemporaryDirectory(prefix="cro-demo-") as directory:
@@ -173,6 +179,11 @@ def demo(full):
                                      ({name: "subtotal = 0\n"}, 2)])
         scope = diff.explain_local_files(repo, commits[2], commits[3], merge_base=False)
         _, checked = validated(repo, scope, [name], "¿Cambia el valor inicial del subtotal?")
+    return scope, checked
+
+
+def demo(full):
+    scope, checked = demo_preview()
     print("Ejemplo sintético · inspección local")
     inventory(scope, show_all=True)
     summary(scope, checked[0])
@@ -182,7 +193,7 @@ def demo(full):
         print("Nada guardado. Para ver la vista completa: ./cro demo --full")
 
 
-def save(repo, data):
+def save_private(repo, data):
     home = Path.home().resolve(strict=True)
     if home.is_relative_to(repo):
         raise ValueError("La carpeta personal está dentro del proyecto. Usa la CLI avanzada.")
@@ -195,6 +206,11 @@ def save(repo, data):
         if not any(folder.iterdir()):
             folder.rmdir()
         raise
+    return path
+
+
+def save(repo, data):
+    path = save_private(repo, data)
     print("Vista privada guardada en " + diff._literal(str(path)))
     print("Conserva el JSON y ambos commits. Para reabrir desde la raíz de CRO:")
     if all(str(p).isprintable() for p in (repo, path)):
@@ -248,8 +264,12 @@ def main(argv=None):
     project = actions.add_parser("preview", allow_abbrev=False)
     project.add_argument("repo", type=Path, help="Raíz de un proyecto Git local")
     project.add_argument("--all", action="store_true", help="Mostrar todas las rutas")
+    actions.add_parser("gui", allow_abbrev=False, description="Interfaz gráfica local opcional con PySide6")
     args = parser.parse_args(argv)
     try:
+        if args.action == "gui":
+            from ..desktop import main as gui
+            return gui()
         if args.action == "demo":
             demo(args.full)
         elif args.action == "preview":

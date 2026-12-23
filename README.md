@@ -44,6 +44,27 @@ Replace the path with your Git working tree root. CRO compares the last commit w
 1. Check the exclusions. Choose one to three eligible files by number. If none qualify, stop.
 2. Enter one question. CRO validates the content and shows an excerpt. Press **d** for details, **g** to save a private JSON or **s** to stop. Saving grants no permission to share.
 
+### Optional Ubuntu desktop (Spanish)
+
+The GUI is exclusive to this local candidate. The published v2.2.0 download has no GUI. The CLI works without Qt. Start from this candidate’s Git checkout with Python 3.12 and a graphical session (X11 requires `libxcb-cursor0`).
+
+```bash
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p -m 700 "$data/cro-desktop"
+venv=$(mktemp -d "$data/cro-desktop/runtime.XXXXXXXX")
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install 'PySide6-Essentials>=6.8,<6.11'
+"$venv/bin/python" cro gui
+sha=$(git rev-parse HEAD)
+"$venv/bin/python" tools/install_desktop.py install "$sha"
+```
+
+With the environment active, `./cro gui` opens the source version. The installer copies the committed files and adds one menu entry.
+
+Press **Super** and search for **CRO** or **Code Review Orchestrator**. Choose **Elegir repositorio**, select one to three files and enter a question. The app shows local previews only. It never sends code, runs the candidate or issues a verdict. A saved JSON contains complete versions and patches. To reopen it, select the JSON and the repository containing the original commits.
+
+Keep the virtual environment in place. To remove the installed copy and menu entry, run `python3 "$data/cro-desktop/$sha/tools/install_desktop.py" remove` with the installation values above. This preserves the environment, projects and previews.
+
 ## What can you check with one file?
 
 In [PR #85](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/85), only one of five changed files was eligible. Choose a question before expanding the answer.
