@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="684" height="342" viewBox="0 0 380 190"
+     role="img" aria-labelledby="title details" xml:lang="es">
+  <title id="title">Cinco archivos, uno elegible</title>
+  <desc id="details">PR 85 de Code Review Orchestrator. El inspector es elegible. El clasificador y dos pruebas quedan fuera por tamaño. La guía queda fuera por extensión.</desc>
+  <rect width="380" height="190" rx="9" fill="#102635"/>
+  <text x="16" y="28" font-family="monospace" font-size="16" font-weight="500" fill="#BCD6DF">PR #85</text>
+  <text x="14" y="101" font-family="system-ui, sans-serif" font-size="54" font-weight="600" fill="#F1F7F9">5</text>
+  <text x="16" y="126" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#F1F7F9">archivos</text>
+  <text x="16" y="146" font-family="system-ui, sans-serif" font-size="16" font-weight="400" fill="#CFDEE4">editados</text>
+  <path d="M106 65 C126 65 133 33 150 33" stroke="#77E7C3" stroke-width="2" fill="none"/>
+  <circle cx="106" cy="65" r="3" fill="#77E7C3"/>
+  <path d="M106 80 C126 80 133 88 150 88" stroke="#F2BE7F" stroke-width="2" fill="none"/>
+  <circle cx="106" cy="80" r="3" fill="#F2BE7F"/>
+  <path d="M106 95 C126 95 133 95 150 95" stroke="#F2BE7F" stroke-width="2" fill="none"/>
+  <circle cx="106" cy="95" r="3" fill="#F2BE7F"/>
+  <path d="M106 110 C126 110 133 102 150 102" stroke="#F2BE7F" stroke-width="2" fill="none"/>
+  <circle cx="106" cy="110" r="3" fill="#F2BE7F"/>
+  <path d="M106 125 C126 125 133 157 150 157" stroke="#F2BE7F" stroke-width="2" fill="none"/>
+  <circle cx="106" cy="125" r="3" fill="#F2BE7F"/>
+  <text x="160" y="42" font-family="system-ui, sans-serif" font-size="24" font-weight="700" fill="#77E7C3">1</text>
+  <text x="185" y="31" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#F1F7F9">Elegible</text>
+  <text x="185" y="51" font-family="monospace" font-size="16" font-weight="400" fill="#CFDEE4">plan_pr_review.py</text>
+  <text x="160" y="104" font-family="system-ui, sans-serif" font-size="24" font-weight="700" fill="#F2BE7F">3</text>
+  <text x="185" y="93" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#F1F7F9">Superan 24 KiB</text>
+  <text x="185" y="113" font-family="system-ui, sans-serif" font-size="16" font-weight="400" fill="#CFDEE4">review_diff.py + 2 tests</text>
+  <text x="160" y="166" font-family="system-ui, sans-serif" font-size="24" font-weight="700" fill="#F2BE7F">1</text>
+  <text x="185" y="155" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#F1F7F9">Por extensión</text>
+  <text x="185" y="175" font-family="monospace" font-size="16" font-weight="400" fill="#CFDEE4">revision-diff.md</text>
+</svg>
