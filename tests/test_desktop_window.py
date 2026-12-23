@@ -20,7 +20,8 @@ HAS_QT = find_spec("PySide6") is not None
 if HAS_QT:
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QFileDialog
+    from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QLabel
+    from code_review_orchestrator.desktop import review
     from code_review_orchestrator.desktop.window import MainWindow
 
 
@@ -217,3 +218,127 @@ class WindowTests(unittest.TestCase):
             else:
                 self.assertIsNone(w.validated)
                 self.assertFalse(w.reader.editor.toPlainText())
+
+    def prepare_one(self):
+        self.open_project({"a.py": "dato", "extra.py": "", "README.md": "fuera"})
+        self.click_row(1, True)
+        self.window.question.setPlainText("Pregunta")
+        self.window.prepare()
+        self.idle()
+        self.assertIsNotNone(self.window.validated)
+
+    def test_confirmation_is_single_use_enter_escape_and_changes_never_send(self):
+        self.prepare_one()
+        w = self.window
+        with (patch.object(review, "locate", return_value=self.home / "codex"),
+              patch.object(review, "execute") as execute):
+            w.review_btn.click()
+            self.app.processEvents()
+            dialog = w.consent
+            scope = dialog.selection.toPlainText()
+            for item in (w.source.base, w.source.candidate, "Pregunta", "1. a.py",
+                         "Elegibles sin seleccionar (1)", "extra.py", "Excluidos (1)", "README.md"):
+                self.assertIn(item, scope)
+            for target in (dialog.cancel, dialog.send):
+                target.setFocus()
+                QTest.keyClick(target, Qt.Key_Return)
+                self.assertIs(w.consent, dialog)
+            QTest.keyClick(dialog, Qt.Key_Escape)
+            self.assertIsNone(w.consent)
+            w.confirm()
+            old = w.consent
+            w.question.setPlainText("Otro criterio")
+            self.assertIsNone(w.consent)
+            self.assertIsNone(w.validated)
+            old.accept()
+            execute.assert_not_called()
+        with patch.object(review, "locate", return_value=None):
+            w.prepare()
+            self.idle()
+            w.confirm()
+            self.assertFalse(w.consent.send.isEnabled())
+            w.consent.cancel.click()
+            self.assertTrue(w.save_btn.isEnabled())
+
+    def test_wait_for_one_delayed_result_and_follow_validated_citation(self):
+        self.prepare_one()
+        w = self.window
+        gate, entered = threading.Event(), threading.Event()
+
+        def wait(attempt, executable):
+            entered.set()
+            gate.wait(timeout=10)
+            return review.Outcome("available", summary="<b>Texto plano</b>", findings=[{
+                "archivo": "a.py", "lado": "candidato", "linea": 1, "evidencia": "dato",
+                "impacto": "Revisar", "comprobacion": "Contrastar",
+            }])
+
+        with (patch.object(review, "locate", return_value=self.home / "codex"),
+              patch.object(review, "execute", side_effect=wait) as execute):
+            w.confirm()
+            dialog = w.consent
+            dialog.send.click()
+            dialog.send.click()
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                self.assertFalse(w.close())
+                self.assertIn("envío", w.message.text())
+                self.assertFalse(w.question.isEnabled())
+                w.home()
+                w.confirm()
+                self.assertEqual(w.busy, "review")
+                self.assertIsNone(w.consent)
+            finally:
+                gate.set()
+            self.idle()
+            execute.assert_called_once()
+            self.assertIs(w.stack.currentWidget(), w.report)
+            text, = [v for v in w.report.findChildren(QLabel) if "<b>" in v.text()]
+            self.assertEqual(text.textFormat(), Qt.PlainText)
+            jump, = [b for b in w.report.findChildren(QPushButton) if "Línea" in b.text()]
+            jump.click()
+            self.assertEqual(w.reader.tabs.currentIndex(), 2)
+            self.assertEqual(w.reader.editor.textCursor().selectedText(), "dato")
+            w.show_btn.click()
+            w.report.back_btn.click()
+            self.assertEqual(w.reader.tabs.currentIndex(), 0)
+            w.confirm()
+            self.assertNotEqual(dialog.attempt.id, w.consent.attempt.id)
+            w.consent.cancel.click()
+            w.files.toggle(w.files.item(2))
+            self.assertIsNone(w.report.outcome)
+            execute.assert_called_once()
+
+    def test_close_during_save_waits_for_destination(self):
+        self.prepare_one()
+        w = self.window
+        gate = threading.Event()
+        save = session.save
+
+        def delayed(view):
+            gate.wait(timeout=10)
+            return save(view)
+
+        with patch.object(session, "save", delayed):
+            w.save()
+            try:
+                self.assertFalse(w.close())
+                self.assertIn("Guardando", w.message.text())
+            finally:
+                gate.set()
+            self.idle()
+        self.assertTrue(w.saved.exists())
+        self.assertIn(w.saved.parent.name, w.note.text())
+
+    def test_long_report_and_empty_result_stay_readable_on_small_screens(self):
+        self.prepare_one()
+        w = self.window
+        w.resize(920, 550)
+        w.present_report(review.Outcome("available", summary="a" * 1600))
+        self.app.processEvents()
+        self.assertTrue(any("Sin hallazgos" in x.text() for x in w.report.findChildren(QLabel)))
+        self.assertEqual(w.report.scroll.horizontalScrollBar().maximum(), 0)
+        self.assertGreater(w.report.scroll.verticalScrollBar().maximum(), 0)
+        for status in ("technical", "timeout", "rejected", "interrupted"):
+            w.present_report(review.Outcome(status, "Diagnóstico"))
+            self.assertNotIn("disponible", w.report.heading.text())

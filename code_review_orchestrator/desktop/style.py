@@ -97,6 +97,7 @@ def theme(window, dark):
         QLabel[kind="small"] {{ font-size:13px; }}
         QLabel[kind="tag"] {{ background:{tint}; color:{blue}; font-weight:600;
                               font-size:12px; padding:4px 9px; border-radius:6px; }}
+        QPlainTextEdit#scope {{ font:13px "DejaVu Sans Mono"; }}
         QLabel[kind="code"] {{ font:17px "DejaVu Sans Mono"; }}
         #minus {{ background:{minus}; }} #plus {{ background:{plus}; }}
         QPushButton {{ padding:8px 13px; border:1px solid {line}; background:{panel};
@@ -110,10 +111,10 @@ def theme(window, dark):
         QPushButton[role="primary"]:hover {{ background:{active}; border-color:{active}; }}
         QPushButton[role="primary"]:pressed {{ background:{on}; color:{blue}; }}
         QPushButton[role="primary"]:disabled, QPushButton:disabled {{ color:{disabled}; background:{hover}; border-color:{line}; }}
-        QLineEdit, QPlainTextEdit#question {{ border:1px solid {line}; padding:7px; background:{field};
+        QLineEdit, QPlainTextEdit#question, QPlainTextEdit#scope {{ border:1px solid {line}; padding:7px; background:{field};
                                              border-radius:7px; }}
         QListWidget {{ border:1px solid transparent; outline:0px; background:{panel}; }}
-        QPushButton:focus, QLineEdit:focus, QPlainTextEdit#question:focus, QListWidget:focus {{
+        QPushButton:focus, QLineEdit:focus, QPlainTextEdit#question:focus, QPlainTextEdit#scope:focus, QListWidget:focus {{
             border:1px solid {blue}; }}
         QPushButton[role="primary"]:focus {{ border:2px solid {ink}; padding:9px 14px; }}
         QTabBar::tab {{ padding:10px 12px; color:{soft}; border-bottom:2px solid transparent; }}

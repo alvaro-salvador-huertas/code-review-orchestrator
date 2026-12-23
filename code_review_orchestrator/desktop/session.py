@@ -22,7 +22,7 @@ class Session:
     data: bytes | None = None
     materials: dict | None = None
     text: str = ""
-    provenance: str = "Último commit"
+    provenance: str = "Comparación fijada al abrir"
 
 
 def inspect(repo: Path) -> Session:
@@ -38,7 +38,7 @@ def _validated(checked, *, origin, repo, scope=None, data=None):
     if origin == "demo":
         provenance = "Ejemplo sintético"
     elif origin == "local":
-        provenance = "Último commit"
+        provenance = "Comparación fijada al abrir"
     elif pr is not None:
         provenance = "PR de GitHub guardada"
     elif "ancestro_comun" in local:
@@ -67,8 +67,23 @@ def demo() -> Session:
     return _validated(checked, origin="demo", repo=None, scope=scope)
 
 
+def require_root(repo: Path) -> None:
+    """Verificar la carpeta ya resuelta sin depender de HEAD ni del historial actual."""
+    environment = diff.local_git_inspection_environment()
+    message = "Elige la raíz del repositorio Git que contiene los commits guardados."
+    try:
+        bare = diff.git(repo, environment, "rev-parse", "--is-bare-repository")
+        flag = "--absolute-git-dir" if bare == b"true\n" else "--show-toplevel"
+        root = diff.git(repo, environment, "rev-parse", flag).removesuffix(b"\n")
+    except diff.GitQueryError as exc:
+        raise ValueError(message) from exc
+    if not root or Path(os.fsdecode(root)).resolve(strict=True) != repo:
+        raise ValueError(message)
+
+
 def reopen(repo: Path, json_path: Path) -> Session:
     repo = repo.resolve(strict=True)
+    require_root(repo)
     # Una sola lectura del descriptor comprobado. No bloquear al elegir una tubería.
     before = json_path.lstat()
     if not stat.S_ISREG(before.st_mode):

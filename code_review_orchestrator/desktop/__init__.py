@@ -5,6 +5,8 @@ import os
 import sys
 import tempfile
 
+VERSION = "2.3.0"
+
 
 def _check_x11():
     # Comprobar la conexión antes de que Qt aborte por falta de pantalla.
@@ -39,6 +41,7 @@ def _run(private):
     app = QApplication(["cro-gui"])
     app.setDesktopFileName("org.cro.ReviewDesktop")
     app.setApplicationDisplayName("Code Review Orchestrator")
+    app.setApplicationVersion(VERSION)
     app.setStyle("Fusion")
     font = app.font()
     font.setFamilies(["Ubuntu Sans", "Noto Sans", "DejaVu Sans"])

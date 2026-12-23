@@ -85,6 +85,22 @@ class DesktopSessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.save(history)
 
+    def test_history_requires_the_worktree_or_bare_root_before_reading_materials(self):
+        self.project()
+        view = session.prepare(session.inspect(self.repo), [APP], QUESTION)
+        saved = session.save(view)
+        # El bare de la prueba no tiene HEAD que se pueda resolver a un commit.
+        for root in (self.repo, self.home / "objetos.git"):
+            with self.subTest(root=root):
+                child = root / "OTRO PROYECTO"
+                child.mkdir()
+                with patch.object(diff, "validate_preview_bytes", side_effect=AssertionError):
+                    with self.assertRaisesRegex(ValueError, "raíz"):
+                        session.reopen(child, saved)
+                history = session.reopen(root, saved)
+                self.assertEqual(history.repo, root)
+                self.assertEqual(history.materials, view.materials)
+
     def test_all_criteria_and_historical_origins_are_reconstructed_offline(self):
         self.project()
         criteria = [QUESTION, "Siguiente\ncriterio\tcon barra \\t"]

@@ -4,7 +4,7 @@ from bisect import bisect_right
 import re
 from typing import NamedTuple
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QMimeData, Qt
 from PySide6.QtGui import (
     QColor, QFont, QKeySequence, QPainter, QShortcut, QTextCursor, QTextDocument, QTextFormat,
 )
@@ -21,6 +21,23 @@ class Row(NamedTuple):
     kind: str
     base: int | None = None
     candidate: int | None = None
+
+    def physical(self, before, after):
+        # El parche de archivos modificados conserva el fragmento tras el último LF.
+        # Una fila de contexto puede ser virtual solo en uno de sus dos lados.
+        return Row(self.kind, self.base if self.base and self.base <= before else None,
+                   self.candidate if self.candidate and self.candidate <= after else None)
+
+    @property
+    def patch_labels(self):
+        return ((self.base or "fin") if self.kind in (" ", "-") else None,
+                (self.candidate or "fin") if self.kind in (" ", "+") else None)
+
+
+def source_text(text):
+    """Marcar controles sin alterar barras. Escapar también el inicio de una marca literal."""
+    return "".join(c if c == "\n" or (c.isprintable() and c != "⟦") else f"⟦U+{ord(c):04X}⟧"
+                   for c in text)
 
 
 def patch_rows(patch):
@@ -45,11 +62,13 @@ def patch_rows(patch):
 _DARK = {
     "file": ("#b4bfd2", "#171d27", "#98a8c1"), "hunk": ("#a5c9ff", "#1a2c46", "#89b4ff"),
     "+": ("#a9f3d9", "#13302c", "#77dfb6"), "-": ("#ffc4c0", "#381f29", "#ff9f99"),
+    "finding": ("#fff2c2", "#50401d", "#f6c77c"),
     " ": ("#f0f3f8", "#101319", "#8d9aad"),
 }
 _LIGHT = {
     "file": ("#465368", "#f7f9fc", "#58677e"), "hunk": ("#214e90", "#e7f0ff", "#245499"),
     "+": ("#10543c", "#e0f8ee", "#15704e"), "-": ("#79272d", "#ffe9e8", "#a13339"),
+    "finding": ("#402c00", "#ffedb5", "#895006"),
     " ": ("#192334", "#ffffff", "#57657a"),
 }
 
@@ -75,7 +94,8 @@ class Gutter(QWidget):
             if row.kind in ("+", "-"):
                 painter.fillRect(0, top, 3, height, QColor(color))
             painter.setPen(QColor(color))
-            for col, number in enumerate((row.base, row.candidate)):
+            labels = row.patch_labels if editor.patch else (row.base,)
+            for col, number in enumerate(labels):
                 if number is not None:
                     painter.drawText(col * editor.column, top, editor.column - 9, height,
                                      Qt.AlignRight | Qt.AlignVCenter, str(number))
@@ -103,6 +123,12 @@ class Code(QPlainTextEdit):
         self._visible = None
         self.updateRequest.connect(self._decorate)
 
+    def createMimeDataFromSelection(self):
+        # Qt añade HTML y otros formatos por defecto. Copiar solo la representación visible.
+        data = QMimeData()
+        data.setText(self.textCursor().selectedText().replace("\u2029", "\n"))
+        return data
+
     def set_theme(self, dark):
         self.colors = _DARK if dark else _LIGHT
         self.border = "#303847" if dark else "#d7dfea"
@@ -119,6 +145,8 @@ class Code(QPlainTextEdit):
     def display(self, text, rows, patch):
         self.setExtraSelections([])
         self.rows = []
+        self.patch = patch
+        self.highlighted = None
         largest = max((max(r.base or 0, r.candidate or 0) for r in rows), default=0)
         self.column = self.fontMetrics().horizontalAdvance(str(max(largest, 99))) + 20
         self.setViewportMargins(self.column * (2 if patch else 1) if rows else 0, 0, 0, 0)
@@ -126,6 +154,11 @@ class Code(QPlainTextEdit):
         self._fit_gutter()
         self.setPlainText(text)
         self.rows = rows
+        self._visible = None
+        self._decorate()
+
+    def highlight(self, index):
+        self.highlighted = index
         self._visible = None
         self._decorate()
 
@@ -147,7 +180,7 @@ class Code(QPlainTextEdit):
         self._visible = (start, stop)
         selections = []
         for i in range(start, stop):
-            kind = self.rows[i].kind
+            kind = "finding" if i == self.highlighted else self.rows[i].kind
             if kind not in self.colors or kind == " ":
                 continue
             foreground, background, _ = self.colors[kind]
@@ -272,6 +305,33 @@ class Reader(QWidget):
         self.path.set_path(_literal(file["archivo"]))
         self._show_patch()
 
+    def reveal(self, side: str, line: int, evidence: str) -> bool:
+        """Mostrar la línea física y seleccionar la cita validada en la versión activa."""
+        if not self.file or side not in ("base", "candidato") or not self.file[side]:
+            return False
+        lines = source_lines(self.file[side]["texto"])
+        if type(line) is not int or not 1 <= line <= len(lines) or not evidence:
+            return False
+        column = lines[line - 1].find(evidence)
+        if column < 0:
+            return False
+
+        self._close_search()
+        self.tabs.setCurrentIndex(1 if side == "base" else 2)
+        block = self.editor.document().findBlockByNumber(line - 1)
+        # QTextCursor usa unidades UTF-16. Calcularlas tras representar los controles.
+        prefix = source_text(lines[line - 1][:column])
+        start = block.position() + len(prefix.encode("utf-16-le")) // 2
+        stop = start + len(source_text(evidence).encode("utf-16-le")) // 2
+        cursor = QTextCursor(block)
+        cursor.setPosition(start)
+        cursor.setPosition(stop, QTextCursor.KeepAnchor)
+        self.editor.setTextCursor(cursor)
+        self.editor.centerCursor()
+        self.editor.ensureCursorVisible()
+        self.editor.highlight(line - 1)
+        return True
+
     def _show_patch(self):
         if self.tabs.currentIndex():
             self.tabs.setCurrentIndex(0)
@@ -285,6 +345,8 @@ class Reader(QWidget):
         text = placeholder = ""
         if self.file and tab == 3:
             text = self.full_text  # preview_text ya aplica los escapes de CRO.
+            if "\\" in text:
+                notes.append("Texto con escapes. Se copia tal como se muestra.")
         elif self.file:
             for index, (key, title) in enumerate((("base", "Base"), ("candidato", "Candidato")), 1):
                 if tab and tab != index:
@@ -297,16 +359,24 @@ class Reader(QWidget):
                 elif not source["texto"].endswith("\n"):
                     notes.append(f"{title} sin salto final")
                 if tab and source:
-                    text = source["texto"]
-                    rows = [Row(" ", i) for i, _ in enumerate(source_lines(text), 1)]
+                    text = source_text(source["texto"])
+                    rows = [Row(" ", i) for i, _ in enumerate(source_lines(source["texto"]), 1)]
+                    if text != source["texto"]:
+                        notes.append("Los caracteres especiales se muestran y copian como ⟦U+…⟧.")
             if patch:
-                text = self.file["diff"]
-                rows = list(patch_rows(text))
+                delta = self.file["diff"]
+                counts = [len(source_lines(self.file[key]["texto"])) if self.file[key] else 0
+                          for key in ("base", "candidato")]
+                rows = [row.physical(*counts) for row in patch_rows(delta)]
+                if any("fin" in row.patch_labels for row in rows):
+                    notes.append("«fin» indica el final del archivo y no cuenta como línea.")
+                text = "\n".join(map(_literal, delta.split("\n")))
+                if text != delta:
+                    notes.append("Parche con escapes. Se copia tal como se muestra.")
                 placeholder = ""
-            text = "\n".join(map(_literal, text.split("\n")))
         self.hunks = [i for i, row in enumerate(rows) if row.kind == "hunk"]
-        self.plus.setText(f"+{sum(r.kind == '+' for r in rows)}")
-        self.minus.setText(f"−{sum(r.kind == '-' for r in rows)}")
+        self.plus.setText(f"+{sum(r.candidate is not None and r.base is None for r in rows)}")
+        self.minus.setText(f"−{sum(r.base is not None and r.candidate is None for r in rows)}")
         self.plus.setVisible(patch)
         self.minus.setVisible(patch)
         for button in (self.previous, self.next):
@@ -344,9 +414,11 @@ class Reader(QWidget):
         self.editor.setFocus()
 
     def _restart_search(self):
-        cursor = self.editor.textCursor()
-        cursor.setPosition(cursor.selectionStart())
-        self.editor.setTextCursor(cursor)
+        # Al cerrar la búsqueda con Esc la coincidencia sigue lista para copiar.
+        if self.query.text():
+            cursor = self.editor.textCursor()
+            cursor.setPosition(cursor.selectionStart())
+            self.editor.setTextCursor(cursor)
         self._find()
 
     def _find(self, backward=False):

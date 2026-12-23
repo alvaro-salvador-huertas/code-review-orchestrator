@@ -1,4 +1,4 @@
-"""Inspección local. Solo el hilo de la ventana manipula widgets."""
+"""Inspección y revisión autorizada. Solo el hilo de la ventana manipula widgets."""
 
 from functools import partial
 from pathlib import Path
@@ -10,7 +10,8 @@ from PySide6.QtWidgets import (
     QStackedWidget, QWidget,
 )
 
-from . import session, style
+from . import VERSION, review, session, style
+from .report import Consent, Report
 from .reader import Reader
 from .style import button, icon, label
 from .widgets import Files, Welcome, column, frame, row
@@ -45,7 +46,7 @@ class MainWindow(QMainWindow):
         self.pool.setMaxThreadCount(2)
         self.serial = 0
         self.busy = ""
-        self.source = self.validated = self.saved = None
+        self.source = self.validated = self.saved = self.consent = None
         self.dark = True
         self.setMinimumSize(820, 550)
         screen = self.screen().availableGeometry()
@@ -80,6 +81,7 @@ class MainWindow(QMainWindow):
         self.brand.setIconSize(QSize(30, 30))
         self.brand.setAccessibleName("Inicio de Code Review Orchestrator")
         line.addWidget(self.brand)
+        line.addWidget(label(VERSION, "soft", "small"))
         line.addStretch()
         self.choose_btn = button("Elegir repositorio", self.choose, "folder", "ghost", "Elegir repositorio (Ctrl+O)")
         self.open_btn = button("Abrir vista", self.reopen, "file", "ghost", "Abrir vista guardada (Ctrl+Mayús+O)")
@@ -87,7 +89,8 @@ class MainWindow(QMainWindow):
         line.addWidget(self.open_btn)
         self.lock = label()
         line.addWidget(self.lock)
-        line.addWidget(label("Solo en este equipo", "soft", "small"))
+        self.phase = label("Inspección local", "soft", "small")
+        line.addWidget(self.phase)
         self.switch = button("", self.change_theme, role="ghost")
         line.addWidget(self.switch)
         return header
@@ -106,6 +109,7 @@ class MainWindow(QMainWindow):
         self.files.dark = self.dark
         self.files.viewport().update()
         style.theme(self, self.dark)
+        style.theme(self.report, self.dark)
         self.reader.set_theme(self.dark)
 
     def workspace(self):
@@ -117,7 +121,7 @@ class MainWindow(QMainWindow):
         self.name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         line.addWidget(self.name, 1)
         self.origin = label(tone="soft", kind="small", wrap=True)
-        self.origin.setMinimumWidth(420)
+        self.origin.setMinimumWidth(350)
         line.addWidget(self.origin)
         self.pair = button("", self.details, "branch", "oid", "Consultar identificadores Git completos")
         line.addWidget(self.pair)
@@ -150,11 +154,17 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(guide)
         self.reader = Reader()
         self.stack.addWidget(self.reader)
+        self.report = Report()
+        self.report.back.connect(self.back)
+        self.report.jump.connect(self.jump)
+        self.report.warning.connect(self.alert)
+        self.stack.addWidget(self.report)
+        self.stack.currentChanged.connect(self.update_result_button)
         self.foot = frame("foot")
         bar = row(self.foot, (16, 10, 16, 10), 12)
         self.status = label("", "blue", "strong", True)
         self.context = label("", "warn", "small", True)
-        self.status.setMinimumWidth(281)
+        self.status.setMinimumWidth(185)
         bar.addWidget(self.status)
         bar.addWidget(self.context, 1)
         area.addWidget(self.foot)
@@ -192,15 +202,17 @@ class MainWindow(QMainWindow):
         self.question.setTabChangesFocus(True)
         self.question.setAccessibleName("Pregunta de revisión")
         self.question.setPlaceholderText("¿Se sigue aplicando el descuento al total?")
-        self.question.setFixedHeight(108)
+        self.question.setFixedHeight(78)
         self.question.textChanged.connect(self.edited)
         area.addWidget(self.question)
         self.note = label("", "soft", "small", True)
         area.addWidget(self.note)
         self.prepare_btn = button("Preparar vista", self.prepare, "eye", "primary", "Preparar vista (Ctrl+Intro)")
-        self.save_btn = button("Guardar vista privada", self.save, "save", "primary", "Guardar vista privada (Ctrl+S)")
+        self.save_btn = button("Guardar vista privada", self.save, "save", "normal", "Guardar vista privada (Ctrl+S)")
         self.folder_btn = button("Abrir carpeta", self.folder, "folder")
-        for control in (self.prepare_btn, self.save_btn, self.folder_btn):
+        self.review_btn = button("Revisar con IA", self.confirm, "right", "primary")
+        self.show_btn = button("Ver informe de ejemplo", self.open_report, "file")
+        for control in (self.prepare_btn, self.save_btn, self.folder_btn, self.show_btn, self.review_btn):
             area.addWidget(control)
         layout.addWidget(lower)
         return side
@@ -233,14 +245,14 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def choose(self):
-        if self.busy == "save":
+        if self.busy in ("save", "review"):
             return
         path = QFileDialog.getExistingDirectory(self, "Elige la raíz del repositorio Git", str(Path.home()))
         if path:
             self.start("inspect", partial(session.inspect, Path(path)))
 
     def reopen(self):
-        if self.busy == "save":
+        if self.busy in ("save", "review"):
             return
         path, _ = QFileDialog.getOpenFileName(self, "1 de 2 · Abre la vista guardada", str(Path.home()),
                                               "Vista privada (*.json);;Todos los archivos (*)")
@@ -266,7 +278,7 @@ class MainWindow(QMainWindow):
                                           self.question.document().toRawText()))
 
     def save(self):
-        if self.busy or self.saved or not self.validated or not self.validated.data:
+        if self.consent or self.busy or self.saved or not self.validated or not self.validated.data:
             return
         self.start("save", partial(session.save, self.validated))
 
@@ -274,19 +286,99 @@ class MainWindow(QMainWindow):
         if self.saved and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.saved.parent))):
             self.alert("Abre la ubicación indicada desde el explorador de archivos.")
 
+    def confirm(self):
+        view = self.validated
+        if self.busy or self.consent or not view or view.origin != "local":
+            return
+        try:
+            dialog = Consent(self, review.freeze(view))
+        except ValueError as exc:
+            self.alert(session.error_message(exc))
+            return
+        self.consent = dialog
+        self.phase.setText("Pendiente de autorización")
+        dialog.finished.connect(partial(self.decide, dialog, self.serial))
+        dialog.open()
+
+    def decide(self, dialog, serial, response):
+        if self.consent is not dialog:
+            return
+        self.consent = None
+        self.phase.setText("Resultado" if self.report.outcome else "Inspección local")
+        attempt = dialog.attempt
+        if (response == QDialog.Accepted and dialog.executable and not self.busy
+                and self.serial == serial and attempt.session is self.validated
+                and attempt.paths == tuple(self.files.chosen)
+                and attempt.criterion == self.question.document().toRawText().strip(" ")):
+            self.start("review", partial(review.execute, attempt, dialog.executable))
+
+    def update_result_button(self):
+        if self.validated:
+            self.show_btn.setVisible(bool(self.report.outcome or self.validated.origin == "demo")
+                                     and self.stack.currentWidget() is not self.report)
+
+    def open_report(self):
+        if self.busy or not self.validated:
+            return
+        if self.validated.origin == "demo":
+            self.present_report(review.example(self.validated))
+        elif self.report.outcome:
+            self.stack.setCurrentWidget(self.report)
+            self.report.back_btn.setFocus()
+
+    def present_report(self, outcome):
+        demo = self.validated.origin == "demo"
+        self.phase.setText("Ejemplo simulado · sin IA · sin envío" if demo else "Resultado")
+        self.stack.setCurrentWidget(self.report)
+        self.report.show_result(outcome, demo, self.dark)
+        self.status.setText("Demo · Sin envío" if demo else
+                            "Informe · Sin pruebas" if outcome.status == "available" else "Sin informe válido")
+        if not demo:
+            self.review_btn.setText("Nueva revisión con IA")
+            self.show_btn.setText("Ver resultado")
+            self.update_result_button()
+
+    def back(self):
+        if self.validated:
+            self.focus_file(self.files.chosen[0])
+            self.reader.editor.setFocus()
+
+    def focus_file(self, path):
+        for i in range(self.files.count()):
+            item = self.files.item(i)
+            if item.data(Qt.UserRole + 2) == path:
+                if item is self.files.currentItem():
+                    self.navigate(item)
+                else:
+                    self.files.setCurrentItem(item)
+                self.files.scrollToItem(item)
+                return
+
+    def jump(self, finding):
+        if self.validated and self.stack.currentWidget() is self.report:
+            self.focus_file(finding["archivo"])
+            if not self.reader.reveal(finding["lado"], finding["linea"], finding["evidencia"]):
+                self.alert("No se pudo localizar la cita en la versión seleccionada.")
+
     def invalidate(self):
         self.serial += 1
         self.pool.clear()
         self.busy = ""
         self.validated = self.saved = None
+        if self.consent:
+            self.consent.reject()
+        self.phase.setText("Inspección local")
+        self.report.clear()
         self.reader.clear()
+        self.review_btn.hide()
+        self.show_btn.hide()
         self.foot.hide()
         self.save_btn.hide()
         self.folder_btn.hide()
         self.notice.hide()
 
     def home(self):
-        if self.busy == "save":
+        if self.busy in ("save", "review"):
             return
         self.invalidate()
         self.source = self.retry_json = None
@@ -308,6 +400,8 @@ class MainWindow(QMainWindow):
         self.welcome.choose.setFocus()
 
     def start(self, action, operation):
+        if self.busy in ("save", "review"):
+            return
         if action in ("inspect", "reopen", "demo"):
             self.home()
             self.welcome.demo.setEnabled(False)
@@ -324,6 +418,15 @@ class MainWindow(QMainWindow):
         elif action == "prepare":
             self.prepare_btn.setEnabled(False)
             self.info("Git local", "Validando el contenido…", "Se están comprobando las versiones elegidas.")
+        elif action == "review":
+            self.set_inputs(False)
+            self.notice.hide()
+            self.report.clear()
+            self.back()
+            self.phase.setText("Revisión en curso")
+            self.status.setText("Envío autorizado · Esperando el resultado…")
+            self.review_btn.setText("Revisando…")
+            self.show_btn.hide()
         elif action == "save":
             self.save_btn.setText("Guardando…")
             self.set_inputs(False)
@@ -334,7 +437,8 @@ class MainWindow(QMainWindow):
         self.pool.start(job)
 
     def set_inputs(self, enabled):
-        for widget in (self.choose_btn, self.open_btn, self.brand, self.files, self.question, self.save_btn):
+        for widget in (self.choose_btn, self.open_btn, self.brand, self.files, self.question, self.save_btn,
+                       self.review_btn, self.show_btn):
             widget.setEnabled(enabled)
 
     @Slot(int, object, str)
@@ -342,6 +446,12 @@ class MainWindow(QMainWindow):
         if serial != self.serial:
             return
         action, self.busy = self.busy, ""
+        if action == "review":
+            self.set_inputs(True)
+            self.notice.hide()
+            self.present_report(result if not error else review.Outcome(
+                "technical", "No se pudo comprobar el resultado. El envío puede haber comenzado."))
+            return
         if action == "save":
             self.set_inputs(True)
             self.save_btn.setText("Guardar vista privada")
@@ -352,7 +462,7 @@ class MainWindow(QMainWindow):
                 self.saved = result
                 self.save_btn.hide()
                 self.folder_btn.show()
-                self.note.setText("Vista privada guardada en\n~/" + session.display(result.parent.name)
+                self.note.setText("Vista privada en ~/" + session.display(result.parent.name)
                                   + "/" + result.name + "\nConserva el JSON y ambos commits.")
             return
         if error:
@@ -374,7 +484,7 @@ class MainWindow(QMainWindow):
         self.name.setText(session.display(source.repo.name) if source.repo else "Demo del subtotal")
         self.name.setAccessibleName(self.name.text())
         self.name.setToolTip(self.name.text().replace("<", r"\u003c"))
-        self.origin.setText("Último commit frente a su primer padre · cambios sin confirmar fuera"
+        self.origin.setText("Comparación fijada al abrir · sin ediciones locales"
                             if source.origin == "local" else source.provenance)
         self.pair.setText(f"{source.base[:10]} → {source.candidate[:10]}")
         self.pair.show()
@@ -414,7 +524,7 @@ class MainWindow(QMainWindow):
         self.prepare_btn.show()
         self.prepare_btn.setEnabled(bool(count and valid))
         self.note.setText("Usa de 1 a 500 caracteres visibles, sin saltos de línea." if question and not valid
-                          else "Se comprobará el contenido de tu selección. No se ejecuta ni se envía código.")
+                          else "Tu pregunta será el criterio. Se valida en local, sin enviar código ni incluir ediciones sin commit.")
         if not self.source.scope["total_elegibles_por_metadatos"]:
             self.info("Sin selección", "Ningún archivo elegible" if self.files.count() else "Sin diferencias",
                       "Consulta los motivos de exclusión antes de cambiar de proyecto." if self.files.count()
@@ -433,11 +543,15 @@ class MainWindow(QMainWindow):
         self.validated = result
         self.prepare_btn.hide()
         self.foot.show()
-        self.status.setText("Validada en local · Sin envío · Sin dictamen")
+        self.status.setText("Vista local · Sin envío")
         self.save_btn.setVisible(result.data is not None)
+        self.review_btn.setText("Revisar con IA")
+        self.review_btn.setVisible(result.origin == "local")
+        self.show_btn.setText("Ver informe de ejemplo")
+        self.show_btn.setVisible(result.origin == "demo")
         outside = []
         if result.origin == "history":
-            note = "Vista reabierta desde Git. Se conserva la selección original."
+            note = "Solo lectura. Para revisar con IA, abre el proyecto, compara los SHA y prepara una vista nueva."
             context = "Sin inventario histórico. Comprueba si la selección basta."
         else:
             missing = result.scope["total_elegibles_por_metadatos"] - len(self.files.chosen)
@@ -448,7 +562,7 @@ class MainWindow(QMainWindow):
                 outside.append(f"{missing} sin marcar")
             context = ("Contexto parcial · " + " y ".join(outside) + ". ¿Basta la selección?"
                        if outside else "Comprueba si estos archivos bastan para responder.")
-            note = ("El JSON incluirá la pregunta, las versiones completas y el parche. Se guardará en tu carpeta personal."
+            note = ("El JSON incluye los archivos completos. Revisar requiere autorización."
                     if result.data else "Ejemplo sintético. El repositorio es temporal y la vista no se guarda.")
         self.context.setProperty("tone", "warn" if result.origin == "history" or outside else "soft")
         self.context.style().unpolish(self.context)
@@ -456,8 +570,8 @@ class MainWindow(QMainWindow):
         self.context.setText(context)
         self.note.setText(note)
         current = self.files.currentItem()
-        if not current or current.text() not in self.files.chosen:
-            self.files.setCurrentItem(self.files.findItems(self.files.chosen[0], Qt.MatchExactly)[0])
+        if not current or current.data(Qt.UserRole + 2) not in self.files.chosen:
+            self.focus_file(self.files.chosen[0])
         else:
             self.navigate(current)
         self.reader.editor.setFocus()
@@ -470,6 +584,7 @@ class MainWindow(QMainWindow):
                 if file["archivo"] == item.data(Qt.UserRole + 2):
                     self.reader.show_file(file, self.validated.text)
                     self.stack.setCurrentWidget(self.reader)
+                    self.files.scrollToItem(item)
                     return
             self.reader.clear()
             reason = item.data(Qt.UserRole)[3]
@@ -477,6 +592,14 @@ class MainWindow(QMainWindow):
                       "Elige un archivo numerado para volver al parche.")
 
     def closeEvent(self, event):
+        if self.busy in ("save", "review"):
+            event.ignore()
+            self.alert("Guardando la vista privada. Espera para comprobar su ubicación."
+                       if self.busy == "save" else
+                       "Espera a que termine la revisión. El envío puede haber comenzado.")
+            return
+        if self.consent:
+            self.consent.reject()
         self.serial += 1
         self.pool.clear()
         super().closeEvent(event)

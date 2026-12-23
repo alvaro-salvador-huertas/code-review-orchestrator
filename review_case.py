@@ -386,14 +386,18 @@ def validate_codex_provider(provider):
 
 
 def invoke_reviewer(workspace, final_path, prompt, log_dir, *, on_invoke=None, timeout=None,
-                    model=None, reasoning_effort=None, timeout_diagnostics=False, provider=None):
+                    model=None, reasoning_effort=None, timeout_diagnostics=False, provider=None,
+                    codex=None):
     """Una sesión nueva de Codex: sin resume, fork ni llamada al desarrollador."""
     options = codex_model_options(model=model, reasoning_effort=reasoning_effort, provider=provider)
     validate_codex_provider(provider)
     result = {"estado": "cli_no_disponible", "codigo_salida": None, "invocaciones": 0}
+    # El escritorio fija un ejecutable y su PATH privado para las tres fases.
+    executable = CODEX_EXECUTABLE if codex is None else codex[0]
+    environment = {} if codex is None else {"search_path": codex[1]}
     for name, args in (("version", ["--version"]), ("ayuda", ["exec", "--help"])):
-        check = run_process([CODEX_EXECUTABLE] + args, workspace, log_dir / name,
-                            PREFLIGHT_TIMEOUT_SECONDS, env_policy="codex")
+        check = run_process([executable] + args, workspace, log_dir / name,
+                            PREFLIGHT_TIMEOUT_SECONDS, env_policy="codex", **environment)
         result[name] = check
         output = (log_dir / name / "stdout.txt").read_bytes()
         if name == "version":
@@ -411,7 +415,7 @@ def invoke_reviewer(workspace, final_path, prompt, log_dir, *, on_invoke=None, t
         result["estado"] = "cli_incompatible"
         return result
     command = [
-        CODEX_EXECUTABLE, "exec", "--sandbox", "read-only",
+        executable, "exec", "--sandbox", "read-only",
         "--config", 'approval_policy="never"', "--config", 'web_search="disabled"',
         "--config", "features.multi_agent=false",
         "--cd", str(workspace), "--skip-git-repo-check", "--ephemeral", "--json",
@@ -425,7 +429,7 @@ def invoke_reviewer(workspace, final_path, prompt, log_dir, *, on_invoke=None, t
         execution = run_process(command, workspace, log_dir,
                                 AGENT_TIMEOUT_SECONDS if timeout is None else timeout, prompt=prompt,
                                 stdout_name="eventos.jsonl", stderr_name="stderr.txt", env_policy="codex",
-                                **diagnostics)
+                                **diagnostics, **environment)
     except ProcessRecordError as exc:
         execution = exc.result
         execution["error_registro"] = str(exc)

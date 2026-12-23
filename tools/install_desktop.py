@@ -18,11 +18,11 @@ MANIFEST = "installed.json"
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 FILES = (
     "cro", "LICENSE", "tools/install_desktop.py", "evals/compare_review_runs/fixtures.py",
-    "case_config.py", "case_evidence.py", "evaluate_reviewer.py", "process_environment.py",
+    "case_config.py", "case_evidence.py", "evaluate_reviewer.py", "evaluate_review_diff.py", "process_environment.py",
     "repair_case.py", "review_case.py", "run_case.py", "code_review_orchestrator/__init__.py",
     *(f"code_review_orchestrator/diff_review/{name}.py"
-      for name in ("__init__", "guided", "review_diff", "reviewer_configuration")),
-    *(f"{DESKTOP}/{name}.py" for name in ("__init__", "window", "widgets", "style", "reader", "session")),
+      for name in ("__init__", "guided", "review_diff", "reviewer_configuration", "timeout_diagnostics")),
+    *(f"{DESKTOP}/{name}.py" for name in ("__init__", "window", "widgets", "style", "reader", "session", "review", "report")),
     f"{DESKTOP}/mark.png", f"{DESKTOP}/mark.svg",
 )
 
