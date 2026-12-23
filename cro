@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Inspección local desde las fuentes."""
+
+import sys
+
+sys.dont_write_bytecode = True
+
+from code_review_orchestrator.diff_review.guided import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

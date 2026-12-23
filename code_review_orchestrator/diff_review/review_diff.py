@@ -662,7 +662,12 @@ def check_pinned_history(repo, environment, pr):
 
 
 def _validated_preview(repo, path):
-    saved = parse_json(path.read_bytes())
+    return validate_preview_bytes(repo, path.read_bytes())
+
+
+def validate_preview_bytes(repo, content):
+    """Reconstruir la vista desde Git, también antes de guardarla en disco."""
+    saved = parse_json(content)
     require(isinstance(saved, dict) and saved.get("estado") == "vista_previa_sin_modelo",
             "Se requiere una vista previa de diff")
     require(("diff_local" in saved) != ("pull_request" in saved),

@@ -1,67 +1,137 @@
 # Code Review Orchestrator
 
-[English](README.md) · **Español**
+**Comprueba qué código recibiría la IA y qué archivos se quedarían fuera.**
 
-**¿Qué código vería el revisor y qué quedaría fuera?** Antes de compartir un cambio propuesto por un agente, comprueba qué archivos se excluyen y lee las versiones completas que enviarías.
+[English](README.md) · [Demo](#prueba-la-demo) · [Tu repositorio](#revisa-tu-último-commit) · [Guías](#uso-desde-la-raíz-del-proyecto)
 
-[Consultar una ejecución guardada solo con Python](#demo-sin-modelo) · [Ir a tu repositorio](#revisa-un-cambio-en-tu-propio-repositorio)
+Descarga o clona **esta revisión** y abre la carpeta de `cro`. Basta con Python 3.12 y Git. Ambas órdenes funcionan sin conexión ni credenciales.
 
 <a id="inicio-rápido-sin-credenciales"></a>
-<a id="comparar-dos-revisiones"></a>
 
-## Prueba un cambio de una línea
-
-En la raíz del [ZIP de v2.1.0 extraído](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/archive/refs/tags/v2.1.0.zip) o del clon, usa Bash, Python 3.12, Git y `mktemp`. Si usas el ZIP, sigue esta página. La guía incluida es anterior.
-
-La [demo](examples/compare_review_runs/demo.py) crea un repositorio y dos informes sintéticos en una carpeta temporal nueva. No requiere red, credenciales ni modelos. No tienes que instalar el paquete. Anota la ruta que muestra `work` y conserva la sesión. Si algo falla, detente.
+### Prueba la demo
 
 ```bash
-work=$(mktemp -d) &&
-printf 'work=%s\n' "$work" &&
-src=examples/compare_review_runs &&
-python3 -B "$src/demo.py" \
-  --seleccion --output "$work/demo"
+./cro demo
 ```
 
-Busca **Hallazgos nuevos**. La demo guarda y reabre un plan de comparación. El informe anterior (`older`) no registró hallazgos. El posterior (`later`) dice «El subtotal siempre empieza en cero». Es una observación simulada. ¿Qué cambió en el código?
+En el ejemplo sintético, el subtotal pasa de 1 a 0. Si falta el permiso de ejecución, usa `python3 cro demo`. [v2.1.0](docs/notas-v2.1.0.md) aún no incluía el lanzador.
 
-### Comprueba el alcance
+<details>
+<summary>Ver el extracto del parche</summary>
 
-Ambos informes comparaban su candidato con la misma base (`input-1`). Ahora compara **directamente** los dos candidatos, `input-2` e `input-3`.
+```text
+  | -subtotal = 1
+  | +subtotal = 0
+```
+
+Usa `./cro demo --full` para leer ambas versiones, las instrucciones y el esquema de respuesta. Nada queda guardado.
+
+</details>
+
+<a id="revisa-un-cambio-en-tu-propio-repositorio"></a>
+
+### Revisa tu último commit
+
+**La vista puede mostrar rutas y archivos privados completos.** Ninguna orden envía código, ejecuta el candidato ni llama a un modelo.
 
 ```bash
-review=(python3 -B -m
-  code_review_orchestrator
-  review-diff
-  --repo "$work/demo/repo.git")
-change=(--base input-2
-        --candidate input-3)
-"${review[@]}" "${change[@]}" \
+./cro preview "../mi proyecto"
+```
+
+Sustituye la ruta por la raíz de tu copia de trabajo Git. CRO compara el último commit con su primer padre y deja fuera los cambios sin confirmar. Necesitas ambos commits en local.
+
+1. Comprueba las exclusiones. Elige de uno a tres archivos elegibles por número. Si no hay ninguno, detente.
+2. Escribe una pregunta. CRO valida el contenido y muestra un extracto. Pulsa **d** para leer el detalle, **g** para guardar un JSON privado o **s** para salir. Guardar no autoriza el envío.
+
+## ¿Qué puedes comprobar con un solo archivo?
+
+En la [PR #85](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/pull/85) solo uno de los cinco archivos modificados era elegible. Elige una pregunta antes de desplegar la respuesta.
+
+![Cinco archivos modificados. Solo pasa plan_pr_review.py. Tres superan los 24 KiB y uno tiene una extensión no admitida.](docs/images/scope-pr85-es.svg)
+
+<details>
+<summary><strong>¿Puedo revisar cómo se muestran las exclusiones?</strong></summary>
+
+Sí, si acotas la revisión a la presentación. [El inspector](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/bd19da268e10f4b8ed9d4d4e80bef305a6ae06b3/code_review_orchestrator/planning/plan_pr_review.py#L167-L190) permite comprobar cómo distingue el informe las rutas excluidas de las elegibles sin seleccionar.
+
+</details>
+
+<details>
+<summary><strong>¿Puedo verificar si cada exclusión es correcta?</strong></summary>
+
+Detente aquí. [El clasificador](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/bd19da268e10f4b8ed9d4d4e80bef305a6ae06b3/code_review_orchestrator/diff_review/review_diff.py#L355-L446) y dos archivos de pruebas superan el límite de tamaño. Consulta esa lógica por separado o limita la pregunta a la presentación.
+
+</details>
+
+El filtro decide la elegibilidad por metadatos. Incluso una vista validada con todos los archivos elegibles puede dejar fuera la evidencia que necesitas.
+
+## Uso desde la raíz del proyecto
+
+[Leer un registro solo con Python](#demo-sin-modelo) · [Comparar dos informes simulados](#prueba-un-cambio-de-una-línea) · [Inspeccionar Booking](#revisar-un-cambio-local) · [Migración](#versiones-y-documentación) · [Investigación](#evidencia-y-límites) · [MIT](LICENSE)
+
+**Vista guiada.** Si rediriges la entrada o la salida, solo verás el inventario. Añade `--all` para ver todas las rutas o pulsa **v** al elegir en la terminal. Solo **g** guarda la vista en un directorio privado nuevo dentro de tu carpeta personal. Conserva el JSON original y ambos commits. La orden que aparece permite reabrirlo desde la raíz de CRO. En una fusión, el primer padre suele corresponder a la rama que recibió el cambio. El commit inicial no tiene padre y un clon superficial puede omitirlo.
+
+<a id="roles-y-decisiones"></a>
+<a id="planificación-y-llamadas-a-modelos"></a>
+<a id="preparar-una-tarea-desde-un-plan-sin-modelo"></a>
+
+- **Planificar una tarea.** Usar `plan` con una petición nueva puede invocar a Codex. Revisa el alcance, las preguntas y los criterios de aceptación propuestos. Puedes [preparar una tarea](docs/preparacion-tareas.md) en local a partir de un [plan guardado](docs/planificacion-proyectos.md).
+- **Evaluar cambios en Python.** Tú defines la [tarea y las pruebas](docs/tareas-configurables.md). El agente desarrollador trabaja sobre una copia, un evaluador independiente ejecuta las pruebas y el revisor examina el cambio y los resultados registrados. El [controlador](docs/orquestacion-proyectos.md) limita los intentos y conserva las evidencias. [Flujo y presupuestos](docs/funcionamiento.md)
+- **Revisar un diff.** Elige dos commits, de uno a tres archivos de Python, Java o C++ y criterios explícitos. Inspecciona la vista previa antes de autorizar al revisor a leer las fuentes y el parche. La [revisión estática](docs/revision-diff.md) archiva los hallazgos y sus ubicaciones sin ejecutar el candidato.
+- **Seguir un hallazgo.** [Compara informes guardados](docs/comparar-revisiones.md) directamente o mediante un plan. Puedes [resolver dudas de correspondencia](docs/comparar-revisiones.md#resolver-parejas-indeterminadas) con una justificación para la pareja ordenada. El [historial](docs/comparar-revisiones.md#seguir-un-historial-de-tres-o-más-revisiones) enlaza coincidencias confirmadas entre revisiones consecutivas y deja visibles los huecos de cobertura.
+
+<a id="cómo-funciona"></a>
+
+## Requisitos por flujo de trabajo
+
+<a id="preparar-el-evaluador-aislado"></a>
+
+- **Pruebas aisladas de Python.** Necesitas Linux, Podman rootless, rangos subordinados de UID/GID, cgroups v2 con delegación y una imagen fijada por digest. Prepara la imagen antes de evaluar. El evaluador comprueba los controles antes de ejecutar las pruebas sin red. El aislamiento cubre los [recorridos documentados del evaluador](docs/aislamiento-evaluador-python.md).
+
+<a id="revisar-una-pr-de-github"></a>
+<a id="revisar-un-diff-local-sin-modelo"></a>
+
+- **Vistas previas de diffs locales.** Usan Git. El límite es de 24 KiB por versión y 160 KiB para los materiales combinados. Consultar los metadatos de una PR requiere además conexión y `gh` con acceso de lectura. Para llamar a modelos necesitas autenticarte en Codex CLI y tener acceso al servicio. En una revisión estática, `--invoke-model` autoriza la llamada y `--output` indica un directorio nuevo. [Entornos y credenciales](docs/credenciales-y-entornos.md)
+
+## Demo sin modelo
+
+Desde la raíz del ZIP extraído o del clon, lee un [registro sintético incluido](examples/inspect_run/README.md). Basta Python 3.12 y su biblioteca estándar.
+
+```bash
+python3 -B -m code_review_orchestrator inspect-run \
+  --run examples/inspect_run/aprobada --format json
+```
+
+El comando termina con código **0**. En el JSON, `consulta.estado` vale `completada` porque el inspector terminó de leer el registro. `ejecucion.estado` vale `aprobada` porque ese fue el resultado archivado.
+
+```bash
+python3 -B -m code_review_orchestrator inspect-run \
+  --run examples/inspect_run/fallo_agente --format json
+```
+
+La consulta también termina con **0**. El registro indica `fallo_agente` y `ejecucion.codigo_salida` vale **3**. El inspector pudo leer la ejecución fallida.
+
+## CLI unificada
+
+Ejecuta `python3 -B -m code_review_orchestrator --help` para ver los comandos. Añade `--help` al subcomando que quieras consultar.
+
+## Revisar un cambio local
+
+**Booking, PR #25.** Para este ejemplo histórico necesitas un clon con ambos commits. El ZIP por sí solo no los contiene. Desde la raíz de ese clon, comprueba el inventario.
+
+```bash
+python3 -B -m code_review_orchestrator review-diff --repo . \
+  --base 8e6415f117d1056f560801574297890d5ead9e17 \
+  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
   --list-files --explain-exclusions
 ```
 
-Hay una ruta modificada, `src/informe final.py`, y ninguna excluida. Figura en `elegibles_por_metadatos` porque pasa el [filtro de metadatos](docs/revision-diff.md#entender-qué-rutas-quedan-fuera). `sin_propuesta` indica que el listado no consultó ninguna selección. Aún no se ha validado el contenido.
+Busca `booking_batch.py` en `elegibles_por_metadatos`. [Guarda la vista de Booking](docs/revision-diff.md#primera-revisión-el-refactor-de-booking_batch) y consulta [cuándo detenerse en la PR #85](docs/revision-diff.md#cuándo-detenerse). Solo una de sus cinco rutas pasa el filtro y falta el módulo que clasifica las exclusiones.
 
-### Lee lo que compartirías
+**¿Usas v2.0.0?** En el bloque de Booking sustituye `--explain-exclusions` por `--reviewable-only` y busca `archivos`. Reabre sin `--format` para leer el JSON. Las explicaciones de exclusiones y la vista en texto llegaron después. [Guía de v2.0.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/v2.0.0/docs/revision-diff.md)
 
-Selecciona el archivo con `--file` y fija un criterio con `--criterion`. `--save-preview` valida los materiales y guarda la vista sin imprimirla. La segunda orden abre el JSON en texto. **La vista puede contener información privada**, incluidas líneas que no han cambiado.
-
-Busca `Parche` en la terminal. Verás `-subtotal = 1` y `+subtotal = 0`. Después, en `Versiones completas`, lee ambas versiones del archivo. [Navegación opcional con `less`](docs/revision-diff.md#navegar-por-vistas-largas-con-less)
-
-```bash
-"${review[@]}" "${change[@]}" \
-  --file 'src/informe final.py' \
-  --criterion \
-  'Check the initial subtotal.' \
-  --save-preview \
-  "$work/view.json" &&
-"${review[@]}" --format text \
-  --from-preview "$work/view.json"
-```
-
-**Detente aquí.** «Vista previa validada localmente · sin dictamen» confirma la validez de los materiales. La inspección no ejecuta el candidato ni las pruebas. Tú decides si hay evidencia suficiente para solicitar una revisión aparte. [Cómo volver a abrir la comparación y la vista](#recupera-la-demo).
-
-## Revisa un cambio en tu propio repositorio
+<details>
+<summary>Resolver los commits y preparar un cambio de precio con la CLI avanzada</summary>
 
 En Bash, quédate en la raíz de Code Review Orchestrator y sustituye la ruta de `repo` por la de tu proyecto. Necesitas Python 3.12 y Git. Incluso los nombres de archivo pueden ser privados.
 
@@ -105,7 +175,70 @@ printf 'out=%s\n' "$out" &&
 
 Conserva el JSON de `--save-preview` y los objetos Git de ambas versiones. Redirigir la salida de pantalla puede perder la procedencia. La vista no autoriza el envío. [Requisitos para invocar al revisor](#requisitos-por-flujo-de-trabajo)
 
-## Recupera la demo
+</details>
+
+<a id="comparar-dos-revisiones"></a>
+
+<a id="prueba-un-cambio-de-una-línea"></a>
+
+## Compara dos informes simulados
+
+Este ejemplo independiente conserva el repositorio Git, los informes y el plan. A diferencia de `./cro demo`, compara dos **informes** sobre una base común. El hallazgo es sintético.
+
+En la raíz del [ZIP de v2.1.0 extraído](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/archive/refs/tags/v2.1.0.zip) o del clon, usa Bash, Python 3.12, Git y `mktemp`. Si usas el ZIP, sigue esta página. La guía incluida es anterior.
+
+La [demo](examples/compare_review_runs/demo.py) crea un repositorio y dos informes sintéticos en una carpeta temporal nueva. No requiere red, credenciales ni modelos. No tienes que instalar el paquete. Anota la ruta que muestra `work` y conserva la sesión. Si algo falla, detente.
+
+```bash
+work=$(mktemp -d) &&
+printf 'work=%s\n' "$work" &&
+src=examples/compare_review_runs &&
+python3 -B "$src/demo.py" \
+  --seleccion --output "$work/demo"
+```
+
+Busca **Hallazgos nuevos**. La demo guarda y reabre un plan de comparación. El informe anterior (`older`) no registró hallazgos. El posterior (`later`) dice «El subtotal siempre empieza en cero». Es una observación simulada. ¿Qué cambió en el código?
+
+<details>
+<summary>Inspeccionar input-2 e input-3 a mano y recuperar los materiales guardados</summary>
+
+### Comprueba el alcance
+
+Ambos informes comparaban su candidato con la misma base (`input-1`). Ahora compara **directamente** los dos candidatos, `input-2` e `input-3`.
+
+```bash
+review=(python3 -B -m
+  code_review_orchestrator
+  review-diff
+  --repo "$work/demo/repo.git")
+change=(--base input-2
+        --candidate input-3)
+"${review[@]}" "${change[@]}" \
+  --list-files --explain-exclusions
+```
+
+Hay una ruta modificada, `src/informe final.py`, y ninguna excluida. Figura en `elegibles_por_metadatos` porque pasa el [filtro de metadatos](docs/revision-diff.md#entender-qué-rutas-quedan-fuera). `sin_propuesta` indica que el listado no consultó ninguna selección. Aún no se ha validado el contenido.
+
+### Lee lo que compartirías
+
+Selecciona el archivo con `--file` y fija un criterio con `--criterion`. `--save-preview` valida los materiales y guarda la vista sin imprimirla. La segunda orden abre el JSON en texto. **La vista puede contener información privada**, incluidas líneas que no han cambiado.
+
+Busca `Parche` en la terminal. Verás `-subtotal = 1` y `+subtotal = 0`. Después, en `Versiones completas`, lee ambas versiones del archivo. [Navegación opcional con `less`](docs/revision-diff.md#navegar-por-vistas-largas-con-less)
+
+```bash
+"${review[@]}" "${change[@]}" \
+  --file 'src/informe final.py' \
+  --criterion \
+  'Check the initial subtotal.' \
+  --save-preview \
+  "$work/view.json" &&
+"${review[@]}" --format text \
+  --from-preview "$work/view.json"
+```
+
+**Detente aquí.** «Vista previa validada localmente · sin dictamen» confirma la validez de los materiales. La inspección no ejecuta el candidato ni las pruebas. Tú decides si hay evidencia suficiente para solicitar una revisión aparte. [Cómo volver a abrir la comparación y la vista](#recupera-la-demo).
+
+### Recupera la demo
 
 La carpeta temporal puede desaparecer al limpiar el sistema. Conserva el JSON de la vista, el repositorio y los informes en su ubicación original. El plan guarda rutas absolutas. Si cambias de terminal, vuelve a la raíz del controlador y asigna a `work` la ruta que anotaste.
 
@@ -120,46 +253,11 @@ python3 -B -m code_review_orchestrator review-diff \
 
 La primera orden comprueba las huellas de los informes y recupera la comparación. La segunda vuelve a validar la vista con el repositorio de la demo.
 
-## Revisar un cambio local
-
-**Booking, PR #25.** Para este ejemplo histórico necesitas un clon con ambos commits. El ZIP por sí solo no los contiene. Desde la raíz de ese clon, comprueba el inventario.
-
-```bash
-python3 -B -m code_review_orchestrator review-diff --repo . \
-  --base 8e6415f117d1056f560801574297890d5ead9e17 \
-  --candidate 9318c5b02c20daa7362194f40a2e4c2ee36ce38d \
-  --list-files --explain-exclusions
-```
-
-Busca `booking_batch.py` en `elegibles_por_metadatos`. [Guarda la vista de Booking](docs/revision-diff.md#primera-revisión-el-refactor-de-booking_batch) y consulta [cuándo detenerse en la PR #85](docs/revision-diff.md#cuándo-detenerse). Solo una de sus cinco rutas pasa el filtro y falta el módulo que clasifica las exclusiones.
-
-**¿Usas v2.0.0?** En el bloque de Booking sustituye `--explain-exclusions` por `--reviewable-only` y busca `archivos`. Reabre sin `--format` para leer el JSON. Las explicaciones de exclusiones y la vista en texto llegaron después. [Guía de v2.0.0](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/blob/v2.0.0/docs/revision-diff.md)
-
-## Demo sin modelo
-
-Desde la raíz del ZIP extraído o del clon, lee un [registro sintético incluido](examples/inspect_run/README.md). Basta Python 3.12 y su biblioteca estándar.
-
-```bash
-python3 -B -m code_review_orchestrator inspect-run \
-  --run examples/inspect_run/aprobada --format json
-```
-
-El comando termina con código **0**. En el JSON, `consulta.estado` vale `completada` porque el inspector terminó de leer el registro. `ejecucion.estado` vale `aprobada` porque ese fue el resultado archivado.
-
-```bash
-python3 -B -m code_review_orchestrator inspect-run \
-  --run examples/inspect_run/fallo_agente --format json
-```
-
-La consulta también termina con **0**. El registro indica `fallo_agente` y `ejecucion.codigo_salida` vale **3**. El inspector pudo leer la ejecución fallida.
-
-## CLI unificada
-
-Ejecuta `python3 -B -m code_review_orchestrator --help` para ver los comandos. Añade `--help` al subcomando que quieras consultar.
+</details>
 
 ## Guarda tu propia pareja
 
-Ejecuta primero la [demo](#prueba-un-cambio-de-una-línea) y conserva `work`. El inventario original (`inventario.json`) ordena `later` antes de `older` por nombre. Elige `older` como anterior y `later` como posterior. Este bloque crea otro inventario y otro plan una sola vez por carpeta.
+Ejecuta primero la [demo de dos informes](#prueba-un-cambio-de-una-línea) y conserva `work`. El inventario original (`inventario.json`) ordena `later` antes de `older` por nombre. Elige `older` como anterior y `later` como posterior. Este bloque crea otro inventario y otro plan una sola vez por carpeta.
 
 ```bash
 test -n "${work:-}" &&
@@ -207,30 +305,6 @@ Con v2.0.0 pudimos reabrir el plan de la demo de selección de v1.7.0 conservand
 
 Si mueves un informe, [genera otro inventario y vuelve a elegir](docs/comparar-revisiones.md#guardar-una-pareja-del-inventario-y-repetir-la-comparación). Si falta una ubicación o cambia una huella, recibirás el código **2**, un diagnóstico en stderr y stdout vacío. Las huellas detectan cambios desde la selección. Acreditar la autoría requiere pruebas independientes.
 
-## Uso desde la raíz del proyecto
-
-<a id="roles-y-decisiones"></a>
-<a id="planificación-y-llamadas-a-modelos"></a>
-<a id="preparar-una-tarea-desde-un-plan-sin-modelo"></a>
-
-- **Planificar una tarea.** Usar `plan` con una petición nueva puede invocar a Codex. Revisa el alcance, las preguntas y los criterios de aceptación propuestos. Puedes [preparar una tarea](docs/preparacion-tareas.md) en local a partir de un [plan guardado](docs/planificacion-proyectos.md).
-- **Evaluar cambios en Python.** Tú defines la [tarea y las pruebas](docs/tareas-configurables.md). El agente desarrollador trabaja sobre una copia, un evaluador independiente ejecuta las pruebas y el revisor examina el cambio y los resultados registrados. El [controlador](docs/orquestacion-proyectos.md) limita los intentos y conserva las evidencias. [Flujo y presupuestos](docs/funcionamiento.md)
-- **Revisar un diff.** Elige dos commits, de uno a tres archivos de Python, Java o C++ y criterios explícitos. Inspecciona la vista previa antes de autorizar al revisor a leer las fuentes y el parche. La [revisión estática](docs/revision-diff.md) archiva los hallazgos y sus ubicaciones sin ejecutar el candidato.
-- **Seguir un hallazgo.** [Compara informes guardados](docs/comparar-revisiones.md) directamente o mediante un plan. Puedes [resolver dudas de correspondencia](docs/comparar-revisiones.md#resolver-parejas-indeterminadas) con una justificación para la pareja ordenada. El [historial](docs/comparar-revisiones.md#seguir-un-historial-de-tres-o-más-revisiones) enlaza coincidencias confirmadas entre revisiones consecutivas y deja visibles los huecos de cobertura.
-
-<a id="cómo-funciona"></a>
-
-## Requisitos por flujo de trabajo
-
-<a id="preparar-el-evaluador-aislado"></a>
-
-- **Pruebas aisladas de Python.** Necesitas Linux, Podman rootless, rangos subordinados de UID/GID, cgroups v2 con delegación y una imagen fijada por digest. Prepara la imagen antes de evaluar. El evaluador comprueba los controles antes de ejecutar las pruebas sin red. El aislamiento cubre los [recorridos documentados del evaluador](docs/aislamiento-evaluador-python.md).
-
-<a id="revisar-una-pr-de-github"></a>
-<a id="revisar-un-diff-local-sin-modelo"></a>
-
-- **Vistas previas de diffs locales.** Usan Git. El límite es de 24 KiB por versión y 160 KiB para los materiales combinados. Consultar los metadatos de una PR requiere además conexión y `gh` con acceso de lectura. Para llamar a modelos necesitas autenticarte en Codex CLI y tener acceso al servicio. En una revisión estática, `--invoke-model` autoriza la llamada y `--output` indica un directorio nuevo. [Entornos y credenciales](docs/credenciales-y-entornos.md)
-
 ## Evidencia y límites
 
 <a id="resultados-reales-y-simulados"></a>
@@ -239,7 +313,7 @@ Si mueves un informe, [genera otro inventario y vuelve a elegir](docs/comparar-r
 
 - **Búsqueda.** El código **0** indica una consulta completa para los registros reconocibles, incluso sin coincidencias. **1** indica resultados parciales. Comprueba `incidencias` y, en el inventario, `sin_clasificar`. Puedes elegir dos informes disponibles y verificados de un inventario parcial. El plan conserva ese estado.
 - **Interpretación.** Cero hallazgos es un recuento conocido. En un intento interrumpido se desconoce el recuento (`hallazgos: null`). Si faltan los materiales archivados, también se desconoce la selección de archivos (`archivos: null`). Si un hallazgo deja de aparecer, comprueba el comportamiento antes de dar el defecto por corregido.
-- **Comparación.** El último comando `compare` de la demo devuelve **0** por defecto. Con [`--ci`](docs/comparar-revisiones.md#usar-el-resultado-en-ci), un hallazgo solo posterior en un alcance comparable produce **1**. La incertidumbre o una diferencia de alcance tienen prioridad y producen **2** con la comparación en stdout.
+- **Comparación.** El último comando `compare` de la demo de dos informes devuelve **0** por defecto. Con [`--ci`](docs/comparar-revisiones.md#usar-el-resultado-en-ci), un hallazgo solo posterior en un alcance comparable produce **1**. La incertidumbre o una diferencia de alcance tienen prioridad y producen **2** con la comparación en stdout.
 
 [Selección de alcance](evals/review_scope/README.md) permite recalcular métricas sobre predicciones sintéticas. El experimento no elige archivos para la CLI. El [estudio de rendimiento](docs/engineering/test-suite-performance/README.md) explica por qué las diferencias de comportamiento pesaron más que el ahorro local y la suite sigue en serie. Ambos estudios están en inglés.
 
