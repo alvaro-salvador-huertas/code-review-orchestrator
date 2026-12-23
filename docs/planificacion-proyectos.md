@@ -12,10 +12,19 @@ plantillas de [respuestas](#continuación-con-respuestas-explícitas) y
 [decisiones](#operaciones-actuales) o [preparar una tarea](preparacion-tareas.md).
 
 **Al ejecutar `plan` con una petición autorizas una llamada al modelo**
-con posible coste, sin otra confirmación. Necesitas Git, un clon con `HEAD`
-disponible, permiso para escribir en `runs/` y Codex CLI con autenticación y
-acceso al servicio. Cada petición o continuación abre como máximo una sesión
-de solo lectura de hasta 300 segundos, sin reintentos.
+con posible coste, sin otra confirmación. Necesitas Git, permiso para escribir
+en `runs/` y Codex CLI con autenticación y acceso al servicio. Cada
+petición o continuación abre como máximo una sesión de solo lectura de hasta
+300 segundos, sin reintentos.
+
+Para iniciar o continuar un plan, usa un clon o un worktree enlazado de CRO.
+Antes de crear el registro, el controlador comprueba que Git reconoce su
+directorio como raíz del árbol de trabajo y que `HEAD` identifica un commit
+local con un SHA de 40 caracteres. Una extracción sin `.git` dentro de otro
+repositorio se rechaza para evitar atribuirle el commit exterior.
+Si falla esta comprobación, `plan` termina con código 1 sin guardar la
+solicitud ni reservar una llamada.
+Puedes seguir exportando plantillas desde registros válidos sin consultar Git.
 
 El modelo recibe tu petición, las instrucciones, las restricciones, el
 esquema, el commit `HEAD` y un inventario de los archivos Python de la raíz
@@ -258,7 +267,8 @@ CLI ausente, incompatibilidad, fallo de proceso, timeout, interrupción, respues
 inválida, integridad y errores de controlador/registro. Los canales normales van
 a stdout; un fallo va a stderr. Una interrupción también termina con código 1.
 
-Cada ejecución crea exclusivamente `runs/<fecha>_plan_project_<id>/`:
+Tras las comprobaciones previas, cada ejecución crea un registro exclusivo
+en `runs/<fecha>_plan_project_<id>/`.
 
 - `materiales/`: solicitud, contexto, instrucciones, esquema y, si se seleccionaron,
   referencias explícitas; en continuaciones, también los datos de continuación.

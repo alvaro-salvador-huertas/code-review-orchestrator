@@ -582,6 +582,42 @@ sys.exit(options["code"])
         self.assert_failure(result, "error_controlador", 1)
         invoke.assert_called_once()
 
+    def test_rechaza_repositorio_exterior_antes_de_archivar_la_solicitud(self):
+        nested = self.root / "fuentes" / "sin metadatos"
+        nested.mkdir(parents=True)
+        with patch.object(planner, "invoke_read_only", side_effect=KeyboardInterrupt) as invoke:
+            result = planner.run_plan("Petición privada", nested)
+        self.assert_failure(result, "error_controlador", 0)
+        self.assertIn("raíz Git", result["fallo"]["mensaje"])
+        self.assertIsNone(result["registro"])
+        self.assertFalse((nested / "runs").exists())
+        invoke.assert_not_called()
+
+    def test_rechaza_head_sin_commit_antes_de_crear_runs(self):
+        empty = self.tmp / "sin commits"
+        self.git("init", "-q", str(empty))
+        with patch.object(planner, "invoke_read_only") as invoke:
+            result = planner.run_plan("Petición privada", empty)
+        self.assert_failure(result, "error_controlador", 0)
+        self.assertIn("HEAD", result["fallo"]["mensaje"])
+        self.assertIsNone(result["registro"])
+        self.assertFalse((empty / "runs").exists())
+        invoke.assert_not_called()
+
+    def test_acepta_raiz_canonica_de_worktree_enlazado_con_espacio_final(self):
+        linked = self.tmp / "árbol enlazado "
+        self.git("worktree", "add", "--detach", str(linked), self.base)
+        self.assertTrue((linked / ".git").is_file())
+        alias = self.tmp / "alias"
+        alias.symlink_to(linked, target_is_directory=True)
+        with patch.object(planner, "invoke_read_only", side_effect=KeyboardInterrupt) as invoke:
+            result = planner.run_plan("Petición sintética", alias)
+        invoke.assert_called_once()
+        self.assert_failure(result, "interrumpida", 0)
+        self.assertEqual(result["commit_controlador"], self.base)
+        self.assertEqual(result["commit_base"], self.base)
+        self.assertTrue(result["integridad"]["base_intacta"])
+
     def test_registros_exclusivos_colision_no_sobrescribe(self):
         with patch.object(planner, "uuid4", return_value=SimpleNamespace(hex="fijo")), \
                 patch.object(planner, "timestamp", return_value="2026-01-01T00:00:00Z"):

@@ -168,6 +168,21 @@ class ContinuationTests(unittest.TestCase):
         ids = [q["id"] for q in continuity.load_parent(result["registro"]).pending]
         self.assertEqual(ids, ["r0:p2", "r0:p3", "r1:p1", "r1:p2", "r1:p3"])
 
+    def test_continuacion_rechaza_raiz_anidada_sin_alterar_el_origen(self):
+        parent = self.origin()
+        answers = self.answers(parent, "Consultar")
+        nested = self.root / "exportacion"
+        nested.mkdir()
+        before = tree_state(parent)
+        with patch.object(planner, "invoke_read_only", side_effect=KeyboardInterrupt) as invoke:
+            result = planner.run_plan(None, nested, from_plan=parent, answers=answers)
+        self.assert_failure(result, "error_controlador", 0)
+        self.assertIn("raíz Git", result["fallo"]["mensaje"])
+        self.assertIsNone(result["registro"])
+        self.assertFalse((nested / "runs").exists())
+        self.assertEqual(tree_state(parent), before)
+        invoke.assert_not_called()
+
     def test_respuestas_invalidas_no_consultan_cli_ni_reservan(self):
         parent = self.origin()
         answers = self.answers(parent, "Consultar")
