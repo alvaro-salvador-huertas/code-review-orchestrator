@@ -582,6 +582,22 @@ sys.exit(options["code"])
         self.assert_failure(result, "error_controlador", 1)
         invoke.assert_called_once()
 
+    def test_cambio_de_raiz_con_mismo_commit_invalida_integridad_antes_de_reservar(self):
+        nested = self.root / "clon"
+        self.git("clone", "-q", "--no-hardlinks", str(self.root), str(nested))
+
+        def change_root(*args, on_invoke, **kwargs):
+            (nested / ".git").rename(self.tmp / "metadatos")
+            on_invoke()
+            self.fail("No debe reservar con la raíz del repositorio exterior")
+
+        with patch.object(planner, "invoke_read_only", side_effect=change_root):
+            result = planner.run_plan("Consultar", nested)
+        self.assert_failure(result, "error_controlador", 0)
+        self.assertIn("raíz Git", result["fallo"]["mensaje"])
+        saved = json.loads((Path(result["registro"]) / "resultado.json").read_bytes())
+        self.assertEqual(saved["integridad"], {})
+
     def test_rechaza_repositorio_exterior_antes_de_archivar_la_solicitud(self):
         nested = self.root / "fuentes" / "sin metadatos"
         nested.mkdir(parents=True)

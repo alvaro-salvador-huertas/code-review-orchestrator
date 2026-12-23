@@ -279,6 +279,10 @@ en `runs/<fecha>_plan_project_<id>/`.
 - `propuesta.json` y `propuesta.md` solo tras respuesta válida e integridad correcta.
 
 Se cotejan base, proyecto y materiales antes de reservar y al finalizar.
+En `resultado.json`, `integridad` queda en `{}` si la última comprobación
+no pudo completarse, por ejemplo, si `HEAD` dejó de identificar un commit.
+Si se completa y `HEAD` apunta a otro commit válido, `base_intacta` vale `false`.
+
 El inventario de conservación excluye registros y configuración privada, según
 las reglas existentes. Un temporal, un hash y la detección de modificaciones
 **no constituyen aislamiento de seguridad** ni deshacen una alteración externa.

@@ -214,15 +214,18 @@ def run_plan(request, project_root=PROJECT, *, from_plan=None, answers=None, dec
             final = Path(temporary) / "respuesta.txt"
 
             def check_integrity():
-                result["integridad"] = {
+                # Si se interrumpe el cotejo, no publicar resultados anteriores ni parciales.
+                result["integridad"] = {}
+                integrity = {
                     "proyecto_intacto": tree_state(root, filter_local=True) == before,
                     "base_intacta": planning_head(root) == controller_commit,
                     "materiales_intactos": tree_state(archive) == expected,
                     "workspace_intacto": tree_state(workspace) == expected,
                 }
                 if parent:
-                    result["integridad"]["origen_intacto"] = parent.intact()
-                if not all(result["integridad"].values()):
+                    integrity["origen_intacto"] = parent.intact()
+                result["integridad"] = integrity
+                if not all(integrity.values()):
                     raise PlanningFailure("integridad", "Cambió el proyecto, la base o los materiales")
 
             def reserve():
