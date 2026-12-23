@@ -561,7 +561,8 @@ def validate_response(raw, materials):
     return value
 
 
-def run_review(materials, output, *, model=None, provider=None, reasoning_effort=None, local=None):
+def run_review(materials, output, *, model=None, provider=None, reasoning_effort=None, local=None,
+               codex=None):
     selected = reviewer_config.selection(model=model, provider=provider, reasoning_effort=reasoning_effort)
     validate_codex_provider(provider)
     # Resolver solo el padre para que mkdir rechace también un enlace final roto.
@@ -593,9 +594,12 @@ def run_review(materials, output, *, model=None, provider=None, reasoning_effort
             for name, data in evidence.items():
                 (work / name).write_bytes(data)
             initial = snapshot_tree(work)
+            options = reviewer_config.invocation_options(selected)
+            if codex is not None:
+                options["codex"] = codex
             agent = invoke_reviewer(work, raw_response, prompt.encode("utf-8"), log,
                                     on_invoke=reserve, timeout=TIMEOUT, timeout_diagnostics=True,
-                                    **reviewer_config.invocation_options(selected))
+                                    **options)
             result["revisor"] = agent
             result["configuracion_revisor"] = reviewer_config.trace(selected, agent, log / "eventos.jsonl")
             if agent.get("invocaciones") == 1:

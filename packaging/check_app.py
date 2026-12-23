@@ -1,0 +1,141 @@
+"""Installed-app smoke test. Run only in a disposable HOME with a generated reviewer."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+
+QUESTION = ("¿Las nuevas pruebas cubren correctamente los cambios introducidos en abstention.py? "
+            "Identifica posibles regresiones, casos límite sin comprobar e inconsistencias "
+            "entre la implementación y las pruebas.")
+
+
+def fixture(home):
+    # This is the only stage that imports the test infrastructure from the source tree.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from evals.compare_review_runs.fixtures import git_fixture
+    from tests.test_reviewer_configuration import ReviewerConfigurationTests
+
+    repo = home / "proyecto"
+    storage = home / "base.git"
+    source = "def abstain(score, threshold):\n    return score < threshold\n"
+    tests = "from abstention import abstain\n\n\ndef test_low():\n    assert abstain(0.1, 0.5)\n"
+    ids = git_fixture(storage, [({"abstention.py": source}, None), ({
+        "abstention.py": source.replace("<", "<="), "test_abstention.py": tests,
+        "README.md": "Política de umbral\n"}, 1)])
+    subprocess.run(["git", "-C", storage, "worktree", "add", "-q", "--detach",
+                    repo, ids[2]], check=True, timeout=15)
+    (repo / "abstention.py").write_text("UNCOMMITTED\n")
+    (home / "bin").mkdir(mode=0o700)
+    stub = SimpleNamespace(root=home, fake=home / "bin/codex", events=home / "events.json",
+                           calls=home / "calls.jsonl")
+    stub.events.write_text("[]")
+    ReviewerConfigurationTests.configure_fake(stub, capture_inputs=True, findings=[{
+        "archivo": "test_abstention.py", "lado": "candidato", "linea": 5,
+        "evidencia": "assert abstain(0.1, 0.5)",
+        "impacto": "La prueba seguiría pasando si se deshiciera el cambio de operador.",
+        "comprobacion": "Añade un caso que compare una puntuación igual al umbral.",
+    }])
+
+
+def check(app_root):
+    sys.path.insert(0, str(app_root))
+    from PySide6 import QtCore
+    from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
+    from code_review_orchestrator.desktop import window, review, VERSION
+
+    assert Path(window.__file__).resolve().is_relative_to(app_root)
+    assert Path(QtCore.__file__).resolve().is_relative_to(app_root)
+    assert VERSION == "2.3.0"
+    home = Path.home()
+    repo = home / "proyecto"
+    stub = home / "bin/codex"
+    calls = home / "calls.jsonl"
+    assert stub.is_file() and not stub.is_symlink() and review.locate(repo) == stub
+    assert b"fixture-codex 1.0" in stub.read_bytes()
+    app = QApplication(["cro-gui"])
+    app.setStyle("Fusion")
+    w = window.MainWindow()
+    w.show()
+
+    def idle():
+        deadline = time.monotonic() + 30
+        while w.busy and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.005)
+        app.processEvents()
+        assert not w.busy
+
+    w.welcome.demo.click()
+    idle()
+    assert w.validated.origin == "demo" and not w.review_btn.isVisible()
+    w.show_btn.click()
+    assert "Ejemplo simulado" in w.report.heading.text()
+    w.report.back_btn.click()
+    assert "+subtotal = 0" in w.reader.editor.toPlainText()
+    w.home()
+
+    def prepare():
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(repo)):
+            w.welcome.choose.click()
+        idle()
+        assert w.source.scope["total_excluidas"] == 1
+        for index in (2, 1):
+            w.files.toggle(w.files.item(index))
+        w.question.setPlainText(QUESTION)
+        w.prepare_btn.click()
+        idle()
+        assert w.files.chosen == ["test_abstention.py", "abstention.py"]
+        assert "UNCOMMITTED" not in w.validated.text and w.validated.materials["criterios"] == [QUESTION]
+
+    prepare()
+    original = w.validated.data
+    w.save_btn.click()
+    idle()
+    saved = w.saved
+    assert saved.read_bytes() == original and saved.stat().st_mode & 0o077 == 0
+    with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(saved), "")),
+          patch.object(QFileDialog, "getExistingDirectory", return_value=str(repo))):
+        w.open_btn.click()
+    idle()
+    assert w.validated.origin == "history" and not w.review_btn.isVisible()
+    assert w.validated.materials == json.loads(original)["materiales"]
+    w.home()
+    prepare()
+    assert w.validated.data == original
+    w.review_btn.click()
+    app.processEvents()
+    w.consent.cancel.click()
+    assert not calls.exists() and not list(home.glob("cro-revision-*"))
+    w.review_btn.click()
+    app.processEvents()
+    assert w.consent.executable == stub and w.consent.send.isEnabled()
+    w.consent.send.click()
+    idle()
+    result = w.report.outcome
+    assert result.status == "available", result.message
+    received = json.loads((home / "recibido.json").read_bytes())
+    for key in ("esquema", "materiales", "instrucciones"):
+        assert received[key] == json.loads(original)[key]
+    assert len(list(home.glob("cro-revision-*"))) == 1
+    assert sum("--sandbox" in json.loads(line) for line in calls.read_text().splitlines()) == 1
+    link, = [b for b in w.report.findChildren(QPushButton) if "Línea 5" in b.text()]
+    link.click()
+    assert w.reader.tabs.currentIndex() == 2 and w.reader.editor.textCursor().blockNumber() == 4
+    assert w.reader.editor.textCursor().selectedText() == result.findings[0]["evidencia"]
+    assert (repo / "abstention.py").read_text() == "UNCOMMITTED\n"
+    w.close()
+    print("CRO", VERSION, "from", app_root, "Qt", QtCore.qVersion(),
+          "demo, selection, private save, reopen, cancel, one simulated review and line jump OK")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--fixture":
+        fixture(Path(sys.argv[2]).resolve(strict=True))
+    else:
+        check(Path(sys.argv[1]).resolve(strict=True))

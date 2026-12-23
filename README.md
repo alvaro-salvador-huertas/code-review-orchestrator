@@ -2,7 +2,45 @@
 
 **See what code an AI reviewer would receive and what would be missing.**
 
-[Español](README.es.md) · [Demo](#try-the-demo) · [Your repo](#review-your-last-commit) · [Guides](#choose-a-workflow)
+[Español](README.es.md) · [Ubuntu](#optional-ubuntu-desktop-spanish) · [Demo](#try-the-demo) · [Your repo](#review-your-last-commit) · [Guides](#choose-a-workflow)
+
+### Optional Ubuntu desktop (Spanish)
+
+[Ubuntu downloads](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases) · [Build the package](packaging/README.md)
+
+On **Ubuntu 24.04 amd64**, look for the CRO Desktop `.deb` in the release assets. The automatic ZIP and tar.gz downloads contain source code only. Open the package with the system installer, then press **Super** and search for **Code Review Orchestrator**. The installer may request permission and a connection to resolve dependencies.
+
+Choose **Probar demo** and **Ver informe de ejemplo**. Click the finding’s line number to inspect its evidence in the file. The interface is in Spanish. The synthetic demo works without an account.
+
+![Simulated subtotal report in CRO Desktop with a link to line 1 in the new version.](docs/images/desktop-demo.png)
+
+- **Inspect.** Use **Elegir repositorio** to open a repository root. CRO compares the latest commit with its first parent, excluding uncommitted edits. Check exclusions, select one to three files, ask a question and choose **Preparar vista**. Read the patch, both versions and the full review materials before deciding.
+- **Save.** The private JSON contains complete files. To reopen it in read-only mode, use **Abrir vista** and select the JSON and the root containing both commits. For another review, prepare a new preview and check the commit IDs.
+- **Revisar con IA** is optional. It requires a separate, authenticated [Codex CLI](https://developers.openai.com/codex/cli/) installation. Only **Autorizar y enviar una vez** authorizes sharing the selected full versions, patch, criterion, instructions and schema with the configured provider. This may consume quota. CRO creates a private record. It does not run the project or its tests. You decide whether the evidence is sufficient.
+
+To uninstall, remove **cro-desktop** in your software manager. Projects, previews and reports remain in your home folder.
+
+<details>
+<summary>From source and optional user launcher</summary>
+
+The CLI works without Qt. To run the GUI from a clone, use Python 3.12, Git and a graphical session with Qt’s X11 dependencies including `libxcb-cursor0`. The user launcher takes precedence over the system entry. Choose one method. Close the window to continue with the user installation.
+
+```bash
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p -m 700 "$data/cro-desktop"
+venv=$(mktemp -d "$data/cro-desktop/runtime.XXXXXXXX")
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install 'PySide6-Essentials>=6.8,<6.11'
+"$venv/bin/python" cro gui
+sha=$(git rev-parse HEAD)
+"$venv/bin/python" tools/install_desktop.py install "$sha"
+```
+
+Keep the virtual environment in place. To remove the installed copy and menu entry, run `python3 "$data/cro-desktop/$sha/tools/install_desktop.py" remove` with the installation values above. This preserves the environment, projects and previews.
+
+</details>
+
+## From the terminal
 
 Download or clone **this revision** and open the folder containing `cro`. Python 3.12 and Git are enough. Both commands work offline, without credentials. Output is in Spanish.
 

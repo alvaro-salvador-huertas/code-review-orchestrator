@@ -1,0 +1,18 @@
+Package: cro-desktop
+Version: 2.3.0
+Architecture: amd64
+Section: devel
+Priority: optional
+Maintainer: Code Review Orchestrator <alvaro-salvador-huertas@users.noreply.github.com>
+Homepage: https://github.com/alvaro-salvador-huertas/code-review-orchestrator
+Depends: python3 (>= 3.12), python3 (<< 3.13), git, fonts-dejavu-core, xdg-utils,
+ libc6 (>= 2.34), libegl1, libgl1, libx11-xcb1, libx11-6, libdbus-1-3,
+ libfontconfig1, libfreetype6, libgcc-s1, libglib2.0-0t64, libstdc++6,
+ libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0,
+ libxcb-render-util0, libxcb-render0, libxcb-shape0, libxcb-shm0, libxcb-sync1,
+ libxcb-util1, libxcb-xfixes0, libxcb-xkb1, libxcb1, libxkbcommon-x11-0,
+ libxkbcommon0, zlib1g, libzstd1
+Recommends: xwayland
+Description: Inspect Git changes and authorize individual code reviews
+ Explore a local demo, compare committed changes and save private previews.
+ Optional AI reviews require a separate installation of Codex CLI.

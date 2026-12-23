@@ -71,7 +71,7 @@ def stop_process(process):
 
 def run_process(command, workspace, log_dir, timeout, prompt=None,
                 stdout_name="stdout.txt", stderr_name="stderr.txt", *, env_policy="evaluation",
-                output_limits=None, monitor_command=None, timeout_diagnostics=False):
+                output_limits=None, monitor_command=None, timeout_diagnostics=False, search_path=None):
     """Registrar los canales en disco y detener el grupo al agotar el tiempo."""
     if output_limits is not None:
         from bounded_output import run_bounded
@@ -95,7 +95,7 @@ def run_process(command, workspace, log_dir, timeout, prompt=None,
                 command, cwd=workspace, shell=False,
                 stdin=subprocess.PIPE if prompt is not None else subprocess.DEVNULL,
                 stdout=stdout, stderr=stderr, start_new_session=(os.name == "posix"),
-                env=environment,
+                env=environment if search_path is None else dict(environment, PATH=search_path),
             ) as process:
                 try:
                     process.communicate(input=prompt, timeout=timeout)
