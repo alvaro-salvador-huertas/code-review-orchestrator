@@ -8,11 +8,15 @@
 
 [Ubuntu downloads](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases) · [Build the package](packaging/README.md)
 
+**[Watch the desktop demo · 38 seconds](https://alvarosalvadorhuertas.com/code-review-orchestrator/en.html#demo)**
+
+The video uses a sample repository. The simulated report at the end comes from CRO’s built-in demo.
+
+[![Watch CRO Desktop in action. The pricing.py patch shows a change to the order total.](https://alvarosalvadorhuertas.com/assets/projects/cro-desktop-demo-v2.3.0.webp)](https://alvarosalvadorhuertas.com/code-review-orchestrator/en.html#demo)
+
 On **Ubuntu 24.04 amd64**, look for the CRO Desktop `.deb` in the release assets. The automatic ZIP and tar.gz downloads contain source code only. Open the package with the system installer, then press **Super** and search for **Code Review Orchestrator**. The installer may request permission and a connection to resolve dependencies.
 
-Choose **Probar demo** and **Ver informe de ejemplo**. Click the finding’s line number to inspect its evidence in the file. The interface is in Spanish. The synthetic demo works without an account.
-
-![Simulated subtotal report in CRO Desktop with a link to line 1 in the new version.](docs/images/desktop-demo.png)
+Choose **Probar demo** and **Ver informe de ejemplo**. Click the finding’s line number to inspect its evidence in the file. The interface is in Spanish. The synthetic demo works without an account. [View the simulated report screenshot](docs/images/desktop-demo.png).
 
 - **Inspect.** Use **Elegir repositorio** to open a repository root. CRO compares the latest commit with its first parent, excluding uncommitted edits. Check exclusions, select one to three files, ask a question and choose **Preparar vista**. Read the patch, both versions and the full review materials before deciding.
 - **Save.** The private JSON contains complete files. To reopen it in read-only mode, use **Abrir vista** and select the JSON and the root containing both commits. For another review, prepare a new preview and check the commit IDs.

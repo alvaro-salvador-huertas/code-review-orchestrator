@@ -8,11 +8,15 @@
 
 [Descargas de Ubuntu](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases) · [Construir el paquete](packaging/README.md)
 
+**[Ver la demo de escritorio · 38 segundos](https://alvarosalvadorhuertas.com/code-review-orchestrator/#demo)**
+
+Preparo una revisión con un repositorio de prueba y después abro un informe simulado de la demo integrada.
+
+[![Ver el vídeo de CRO Desktop. El parche de pricing.py muestra cómo cambia el total de un pedido.](https://alvarosalvadorhuertas.com/assets/projects/cro-desktop-demo-v2.3.0.webp)](https://alvarosalvadorhuertas.com/code-review-orchestrator/#demo)
+
 En **Ubuntu 24.04 amd64**, busca el archivo `.deb` de CRO Desktop en los adjuntos de la versión. Los ZIP y tar.gz automáticos solo contienen las fuentes. Abre el paquete con el instalador del sistema y pulsa **Super** para buscar **Code Review Orchestrator**. El instalador puede necesitar conexión y permisos para resolver dependencias.
 
-Pulsa **Probar demo** y después **Ver informe de ejemplo**. Haz clic en la línea del hallazgo para comprobar la cita en el archivo. La demo es sintética y funciona sin cuenta.
-
-![Informe simulado del subtotal en el escritorio de CRO, con el salto a la línea 1 de la versión posterior.](docs/images/desktop-demo.png)
+Pulsa **Probar demo** y después **Ver informe de ejemplo**. Haz clic en la línea del hallazgo para comprobar la cita en el archivo. La demo es sintética y funciona sin cuenta. [Ver la captura del informe simulado](docs/images/desktop-demo.png).
 
 - **Inspeccionar.** Pulsa **Elegir repositorio** y elige su raíz. Se compara el último commit con su primer padre. Quedan fuera las ediciones sin commit. Comprueba las exclusiones, marca de uno a tres archivos, escribe tu pregunta y pulsa **Preparar vista**. Puedes leer el parche, las dos versiones y los materiales antes de decidir.
 - **Guardar.** El JSON privado contiene fuentes completas. Para reabrirlo en modo lectura elige **Abrir vista**, el JSON y la raíz que conserva ambos commits. Si quieres revisar de nuevo, prepara otra vista y comprueba los identificadores.
