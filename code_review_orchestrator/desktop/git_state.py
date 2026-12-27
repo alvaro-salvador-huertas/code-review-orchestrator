@@ -92,6 +92,13 @@ def _changes(repo, query, head):
              optional=True):
         raise ValueError
 
+    # Solo trasladar el booleano efectivo, incluidas las excepciones del
+    # worktree. Sin clave, Git compara el bit ejecutable por defecto.
+    mode = query("config", "--type=bool", "--get", "core.fileMode", optional=True)
+    if mode not in (b"", b"true\n", b"false\n"):
+        raise ValueError
+    file_mode = "core.fileMode=false" if mode == b"false\n" else "core.fileMode=true"
+
     def git_path(name):
         raw = query("rev-parse", "--path-format=absolute", "--git-path", name)
         return Path(os.fsdecode(raw.removesuffix(b"\n")))
@@ -115,7 +122,7 @@ def _changes(repo, query, head):
             (root / "info/exclude").write_bytes(_read(exclude, 1024 * 1024))
         isolated = dict(GIT_DIR=str(root), GIT_WORK_TREE=str(repo),
                         GIT_OBJECT_DIRECTORY=str(git_path("objects")), GIT_ATTR_NOSYSTEM="1")
-        controls = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+        controls = ("-c", file_mode, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                     "-c", "core.untrackedCache=false", "-c", "core.preloadindex=false")
         tracked = query(*controls, "ls-files", "-v", "-z", extra=isolated)
         if any(item[:1].islower() or item.startswith(b"S ") for item in tracked.split(b"\0")):

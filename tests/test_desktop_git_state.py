@@ -68,6 +68,60 @@ class GitStateTests(unittest.TestCase):
         self.assertTrue(state.untracked)
         self.assertIn("HEAD distinto", state.describe(self.source.candidate)[0])
 
+    def test_file_mode_matches_git_without_touching_index_refs_or_files(self):
+        self.git("config", "--unset-all", "core.fileMode")
+        self.file.chmod(0o755)
+        index = self.repo / ".git/index"
+
+        def snapshot():
+            return (index.read_bytes(), index.stat().st_mtime_ns, self.git("show-ref", "--head"),
+                    self.file.read_bytes(), self.file.stat().st_mode, self.file.stat().st_mtime_ns,
+                    (self.repo / ".git/config").read_bytes())
+
+        for setting, modified in ((None, True), ("true", True), ("false", False)):
+            with self.subTest(setting=setting):
+                if setting:
+                    self.git("config", "core.fileMode", setting)
+                expected = self.git("--no-optional-locks", "status", "--porcelain")
+                self.assertEqual(bool(expected), modified)
+                before = snapshot()
+                state = self.check()
+                self.assertTrue(state.known)
+                self.assertEqual(state.modified, modified)
+                self.assertEqual(before, snapshot())
+        self.git("update-index", "--chmod=+x", "a.py")
+        before = snapshot()
+        self.assertTrue(self.check().staged)
+        self.assertFalse(self.check().modified)
+        self.assertEqual(before, snapshot())
+        self.file.write_text("valor = 100")
+        before = snapshot()
+        state = self.check()
+        self.assertTrue(state.known and state.staged and state.modified)
+        self.assertEqual(before, snapshot())
+        self.git("config", "core.fileMode", "quizás")
+        self.assertFalse(self.check().known)
+
+    def test_file_mode_respects_linked_worktree_override(self):
+        linked = self.home / "otra"
+        self.git("config", "core.fileMode", "true")
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.git("worktree", "add", "-q", "--detach", linked, "HEAD")
+        self.git("-C", linked, "config", "--worktree", "core.fileMode", "no")
+        source = session.inspect(linked)
+        self.file.chmod(0o755)
+        (linked / "a.py").chmod(0o755)
+        self.assertTrue(self.check().modified)
+        self.assertEqual(self.git("-C", linked, "--no-optional-locks", "status", "--porcelain"), b"")
+        index = Path(os.fsdecode(self.git("-C", linked, "rev-parse", "--absolute-git-dir"))) / "index"
+        before = index.read_bytes(), index.stat().st_mtime_ns
+        state = git_state.check(source)
+        self.assertTrue(state.known)
+        self.assertFalse(state.modified)
+        self.assertEqual(before, (index.read_bytes(), index.stat().st_mtime_ns))
+        (linked / "a.py").write_text("otro")
+        self.assertTrue(git_state.check(source).modified)
+
     def test_no_project_helpers_index_writes_or_implicit_fetch(self):
         marker = self.home / "marker"
         script = self.home / "helper"
