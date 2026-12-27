@@ -21,8 +21,8 @@ FILES = (
     "case_config.py", "case_evidence.py", "evaluate_reviewer.py", "evaluate_review_diff.py", "process_environment.py",
     "repair_case.py", "review_case.py", "run_case.py", "code_review_orchestrator/__init__.py",
     *(f"code_review_orchestrator/diff_review/{name}.py"
-      for name in ("__init__", "guided", "review_diff", "reviewer_configuration", "timeout_diagnostics")),
-    *(f"{DESKTOP}/{name}.py" for name in ("__init__", "window", "widgets", "style", "reader", "session", "review", "report", "git_state")),
+      for name in ("__init__", "guided", "question", "review_diff", "reviewer_configuration", "timeout_diagnostics")),
+    *(f"{DESKTOP}/{name}.py" for name in ("__init__", "window", "widgets", "style", "reader", "session", "review", "report", "git_state", "question")),
     f"{DESKTOP}/mark.png", f"{DESKTOP}/mark.svg",
 )
 

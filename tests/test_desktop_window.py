@@ -18,7 +18,7 @@ from process_environment import base_environment
 
 HAS_QT = find_spec("PySide6") is not None
 if HAS_QT:
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QMimeData, QTimer, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QLabel
     from code_review_orchestrator.desktop import review
@@ -217,6 +217,57 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(w.files.chosen)
         self.assertFalse(w.question.toPlainText())
         self.assertIsNone(w.validated)
+
+    def test_mime_diagnosis_utf16_cancel_apply_undo_and_redo(self):
+        self.prepare_one()
+        w = self.window
+        q = w.question
+        q.selectAll()
+        mime = QMimeData()
+        mime.setText("  🚀e\u0301\xa0niño\u200btotal\nfin")
+        q.insertFromMimeData(mime)
+        original = q.document().toRawText()
+        self.assertIsNone(w.validated)
+        self.assertIn("posición 6", w.note.text())
+        self.assertIn("U+00A0", w.note.text())
+        self.assertIn("3 caracteres", w.note.text())
+        w.locate.click()
+        self.assertEqual(q.textCursor().selectionStart(), 6)
+        self.assertEqual(q.textCursor().selectedText(), "\xa0")
+        w.locate.click()
+        self.assertEqual(q.textCursor().selectedText(), "\u200b")
+        anchor, position = q.textCursor().anchor(), q.textCursor().position()
+        QTimer.singleShot(0, lambda: self.app.activeModalWidget().reject())
+        w.correct.click()
+        self.assertEqual(q.document().toRawText(), original)
+        QTimer.singleShot(0, lambda: self.app.activeModalWidget().accept())
+        w.correct.click()
+        final = "  🚀e\u0301 niño total fin"
+        self.assertEqual(q.document().toRawText(), final)
+        self.assertEqual((q.textCursor().anchor(), q.textCursor().position()), (anchor, position))
+        q.undo()
+        self.assertEqual(q.document().toRawText(), original)
+        self.assertFalse(w.prepare_btn.isEnabled())
+        q.redo()
+        self.assertEqual(q.document().toRawText(), final)
+        w.prepare()
+        self.idle()
+        self.assertEqual(w.validated.materials["criterios"], [final.strip(" ")])
+        self.assertEqual(review.freeze(w.validated).criterion, final.strip(" "))
+
+    def test_bom_manual_controls_and_length(self):
+        self.open_project()
+        w = self.window
+        mime = QMimeData()
+        mime.setData("text/plain", "\ufefftexto".encode())
+        w.question.insertFromMimeData(mime)
+        self.assertIn("U+FEFF", w.note.text())
+        w.question.setPlainText("a\u202eb")
+        self.assertTrue(w.locate.isVisible())
+        self.assertFalse(w.correct.isVisible())
+        w.question.setPlainText("x" * 501)
+        self.assertIn("Retira 1 carácter", w.note.text())
+        self.assertEqual(w.counter.text(), "501 / 500")
 
     def test_demo_theme_and_no_save(self):
         w = self.window

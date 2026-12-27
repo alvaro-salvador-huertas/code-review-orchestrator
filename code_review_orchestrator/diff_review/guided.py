@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from . import review_diff as diff
+from .question import diagnose
 
 
 HELP = """Inspecciona un cambio en local, sin enviar código ni ejecutar el proyecto.
@@ -110,8 +111,7 @@ def choose(scope):
 
 
 def criterion_valid(text):
-    text = text.strip(" ")
-    return 1 <= len(text) <= 500 and text.isprintable()
+    return diagnose(text).valid
 
 
 def ask_criterion():

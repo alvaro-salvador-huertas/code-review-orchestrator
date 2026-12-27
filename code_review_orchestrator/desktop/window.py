@@ -6,11 +6,13 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QObject, QTimer, QRunnable, QSize, Qt, QThreadPool, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QMainWindow, QPlainTextEdit, QSizePolicy, QSplitter,
+    QDialog, QFileDialog, QMainWindow, QSizePolicy, QSplitter,
     QStackedWidget, QWidget,
 )
 
 from . import VERSION, git_state, review, session, style
+from ..diff_review.question import diagnose
+from .question import Question
 from .report import Consent, Report
 from .reader import Reader
 from .style import button, icon, label
@@ -214,7 +216,7 @@ class MainWindow(QMainWindow):
         line.addWidget(self.prompt, 1)
         line.addWidget(self.counter)
         area.addLayout(line)
-        self.question = QPlainTextEdit()
+        self.question = Question()
         self.question.setObjectName("question")
         self.question.setTabChangesFocus(True)
         self.question.setAccessibleName("Pregunta de revisión")
@@ -224,6 +226,14 @@ class MainWindow(QMainWindow):
         area.addWidget(self.question)
         self.note = label("", "soft", "small", True)
         area.addWidget(self.note)
+        self.fixes = QWidget()
+        actions = row(self.fixes, gap=4)
+        self.locate = button("Localizar", self.question.locate, role="ghost")
+        self.correct = button("Revisar corrección", lambda: self.question.correct(self))
+        actions.addWidget(self.locate)
+        actions.addWidget(self.correct)
+        self.fixes.hide()
+        area.addWidget(self.fixes)
         self.prepare_btn = button("Preparar vista", self.prepare, "eye", "primary", "Preparar vista (Ctrl+Intro)")
         self.save_btn = button("Guardar vista privada", self.save, "save", "normal", "Guardar vista privada (Ctrl+S)")
         self.folder_btn = button("Abrir carpeta", self.folder, "folder")
@@ -666,6 +676,8 @@ class MainWindow(QMainWindow):
         self.question.setReadOnly(not editable)
         self.question.setEnabled(not editable or bool(source.scope["total_elegibles_por_metadatos"]))
         self.counter.setVisible(editable)
+        self.fixes.hide()
+        style.set_tone(self.note, "soft")
         self.prompt.setText({"local": "¿Qué quieres comprobar?", "history": "Criterios guardados",
                              "demo": "Pregunta del ejemplo"}[source.origin])
         if source.scope:
@@ -688,15 +700,19 @@ class MainWindow(QMainWindow):
         self.set_transition(False)
         self.invalidate()
         question = self.question.document().toRawText()
-        valid = session.criterion_valid(question)
+        diagnosis = diagnose(question)
+        valid = diagnosis.valid
         count = len(self.files.chosen)
         marked = "1 marcado" if count == 1 else f"{count} marcados"
         self.count.setText(marked + " · máx. 3")
-        self.counter.setText(f"{len(question.strip(' '))} / 500")
+        self.counter.setText(f"{diagnosis.length} / 500")
+        self.fixes.setVisible(bool(diagnosis.count))
+        self.correct.setVisible(diagnosis.proposal is not None)
+        style.set_tone(self.note, "warn" if question and not valid else "soft")
         self.prepare_btn.show()
         self.prepare_btn.setEnabled(bool(count and valid))
-        self.note.setText("Usa de 1 a 500 caracteres visibles, sin saltos de línea." if question and not valid
-                          else "Tu pregunta será el criterio. Se valida en local, sin enviar código ni incluir ediciones sin commit.")
+        self.note.setText(diagnosis.explanation(question) if not valid else
+                          "Tu pregunta será el criterio. Se valida en local, sin enviar código ni incluir ediciones sin commit.")
         if not self.source.scope["total_elegibles_por_metadatos"]:
             self.info("Sin selección", "Ningún archivo elegible" if self.files.count() else "Sin diferencias",
                       "Consulta los motivos de exclusión antes de cambiar de proyecto." if self.files.count()
@@ -705,7 +721,8 @@ class MainWindow(QMainWindow):
             self.info("Selección de archivos", "Marca de uno a tres archivos",
                       "Las casillas indican el orden de selección. Puedes explorar la lista sin incluir archivos.")
         elif not valid:
-            self.info("Pregunta de revisión", "Escribe qué quieres comprobar",
+            self.info("Pregunta de revisión", "Revisa la pregunta" if question else "Escribe qué quieres comprobar",
+                      "Usa una sola línea de hasta 500 caracteres imprimibles." if question else
                       "Una pregunta concreta te ayudará a decidir si falta algún archivo.")
         else:
             self.info("Selección preparada", "Comprueba el alcance",
