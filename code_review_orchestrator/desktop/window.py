@@ -237,6 +237,8 @@ class MainWindow(QMainWindow):
         self.question.textChanged.connect(self.edited)
         area.addWidget(self.question)
         self.note = label("", "soft", "small", True)
+        self.question.located.connect(self.note.setText)
+        self.question.paste_failed.connect(self.alert)
         area.addWidget(self.note)
         self.fixes = QWidget()
         actions = row(self.fixes, gap=4)
@@ -762,6 +764,7 @@ class MainWindow(QMainWindow):
         self.set_transition(False)
         self.invalidate()
         question = self.question.document().toRawText()
+        self.question.reset_location()
         diagnosis = diagnose(question)
         valid = diagnosis.valid
         count = len(self.files.chosen)

@@ -33,7 +33,7 @@ class Diagnosis:
     def valid(self):
         return 1 <= self.length <= 500 and not self.count
 
-    def explanation(self, text):
+    def explanation(self, text, *, problem=None):
         parts = []
         if not self.length:
             parts.append("Escribe una pregunta de hasta 500 caracteres.")
@@ -41,9 +41,13 @@ class Diagnosis:
             extra = self.length - 500
             parts.append(f"Retira {extra} " + ("carácter." if extra == 1 else "caracteres."))
         if self.count:
-            if self.count > 1:
-                parts.append(f"Hay {self.count} caracteres incompatibles.")
-            position = self.positions[0]
+            if problem is None:
+                position = self.positions[0]
+                if self.count > 1:
+                    parts.append(f"Hay {self.count} caracteres incompatibles.")
+            else:
+                number, position = problem
+                parts.append(f"{number} de {self.count} ·")
             char = text[position - 1]
             parts.append(f"{describe(char)} · U+{ord(char):04X} en la posición {position}.")
             if self.proposal is None:

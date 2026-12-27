@@ -373,6 +373,104 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(w.validated.materials["criterios"], [final.strip(" ")])
         self.assertEqual(review.freeze(w.validated).criterion, final.strip(" "))
 
+    def test_plain_mime_parameters_preserve_bom_selection_and_undo(self):
+        self.prepare_one()
+        w = self.window
+        q = w.question
+        text = "\ufeff¿Qué 🚀e\u0301? \ufeff"
+        for fmt in ("text/plain", "text/plain;charset=utf-8", "text/plain;charset=UTF-8",
+                    'Text/Plain; format=flowed; Charset="UTF-8"', "text/plain; charset = utf8"):
+            with self.subTest(fmt=fmt):
+                mime = QMimeData()
+                mime.setData(fmt, text.encode())
+                mime.setHtml("<b>otro</b>")
+                self.assertTrue(q.canInsertFromMimeData(mime))
+                q.selectAll()
+                q.insertFromMimeData(mime)
+                self.assertEqual(q.document().toRawText(), text)
+                self.assertIsNone(w.validated)
+                self.assertIn("posición 1", w.note.text())
+                self.assertFalse(w.prepare_btn.isEnabled())
+                q.undo()
+                self.assertEqual(q.toPlainText(), "Pregunta")
+                q.redo()
+                self.assertEqual(q.document().toRawText(), text)
+                q.undo()
+        for reverse in (True, False):
+            mime = QMimeData()
+            mime.setData("text/plain", ("Pregunta" if reverse else "\ufeffPregunta").encode())
+            mime.setData("text/plain;charset=UTF-8", ("\ufeffPregunta" if reverse else "Pregunta").encode())
+            q.selectAll()
+            q.insertFromMimeData(mime)
+            self.assertEqual(q.document().toRawText(), "\ufeffPregunta")
+        mime = QMimeData()
+        mime.setText("Niño\t🚀\u00a0e\u0301\nA\u200dB\u202e")
+        mime.setHtml("<i>otro</i>")
+        q.selectAll()
+        q.insertFromMimeData(mime)
+        self.assertEqual(q.document().toRawText(), mime.text().replace("\n", "\u2029"))
+        self.assertFalse(w.correct.isVisible())
+        q.setReadOnly(True)
+        self.assertFalse(q.canInsertFromMimeData(mime))
+        q.insertFromMimeData(mime)
+        self.assertEqual(q.document().toRawText(), mime.text().replace("\n", "\u2029"))
+
+    def test_empty_invalid_or_ambiguous_mime_does_not_replace_user_text(self):
+        self.prepare_one()
+        w = self.window
+        q = w.question
+        previous = w.validated
+        q.selectAll()
+        for fmt, raw in (("text/plain", b""), ("text/plain", b"\xff"),
+                         ("text/plain;charset=utf-8", b"\xef\xbb\xbf\x80"),
+                         ("text/plain;charset=utf-16", b"x\x00"),
+                         ("text/plain;charset=UTF-8", b"otra")):
+            mime = QMimeData()
+            if raw == b"otra":
+                mime.setText("Pregunta")
+            mime.setData(fmt, raw)
+            w.notice.hide()
+            q.insertFromMimeData(mime)
+            self.assertEqual(q.textCursor().selectedText(), "Pregunta")
+            self.assertIs(w.validated, previous)
+            if raw:
+                self.assertTrue(w.notice.isVisible())
+                self.assertIn("UTF-8", w.message.text())
+        mime = QMimeData()
+        mime.setData("text/plain;charset=ISO-8859-1", b"Ni\xf1o")
+        q.insertFromMimeData(mime)
+        self.assertEqual(q.toPlainText(), "Niño")
+
+    def test_location_matches_selection_after_edits_and_beyond_position_cache(self):
+        self.open_project()
+        w = self.window
+        q = w.question
+        q.setPlainText("A\xa0B\u202eC")
+        for number, code, name, position in ((1, "00A0", "no separable", 2),
+                                              (2, "202E", "bidireccional", 4),
+                                              (1, "00A0", "no separable", 2)):
+            w.locate.click()
+            self.assertEqual(q.textCursor().selectedText(), chr(int(code, 16)))
+            for fragment in (f"{number} de 2", f"U+{code}", name, f"posición {position}"):
+                self.assertIn(fragment, w.note.text())
+        q.insertPlainText("🚀")
+        w.locate.click()
+        self.assertIn("1 de 1", w.note.text())
+        self.assertIn("posición 4", w.note.text())
+        self.assertEqual(q.textCursor().selectionStart(), 4)
+        self.assertEqual(q.textCursor().selectedText(), "\u202e")
+        q.setPlainText("🚀" + "\u200b" * 500 + "\U000e0001")
+        for _ in range(501):
+            w.locate.click()
+        self.assertEqual(q.textCursor().selectionStart(), 502)
+        self.assertEqual(q.textCursor().selectionEnd(), 504)
+        self.assertIn("501 de 501", w.note.text())
+        self.assertIn("U+E0001", w.note.text())
+        self.assertIn("posición 502", w.note.text())
+        w.locate.click()
+        self.assertIn("1 de 501", w.note.text())
+        self.assertEqual(q.textCursor().selectionStart(), 2)
+
     def test_bom_manual_controls_and_length(self):
         self.open_project()
         w = self.window
