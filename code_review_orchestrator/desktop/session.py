@@ -22,6 +22,7 @@ class Session:
     data: bytes | None = None
     materials: dict | None = None
     text: str = ""
+    demo_title: str = ""
     identity: os.stat_result | None = None
     provenance: str = "Comparación fijada al abrir"
 
@@ -43,7 +44,7 @@ def latest(source):
     return result
 
 
-def _validated(checked, *, origin, repo, scope=None, data=None, identity=None):
+def _validated(checked, *, origin, repo, scope=None, data=None, identity=None, demo_title=""):
     preview, _, local, pr = checked
     materials = preview["materiales"]
     if origin == "demo":
@@ -58,7 +59,7 @@ def _validated(checked, *, origin, repo, scope=None, data=None, identity=None):
         provenance = "Diff local entre puntas"
     return Session(repo, scope, materials["commit_base"], materials["commit_candidato"],
                    origin=origin, identity=identity, data=data, materials=materials, text=diff.preview_text(*checked),
-                   provenance=provenance)
+                   provenance=provenance, demo_title=demo_title)
 
 
 def prepare(session: Session, paths: list[str], criterion: str) -> Session:
@@ -78,7 +79,14 @@ def prepare(session: Session, paths: list[str], criterion: str) -> Session:
 
 def demo() -> Session:
     scope, checked = guided.demo_preview()
-    return _validated(checked, origin="demo", repo=None, scope=scope)
+    return _validated(checked, origin="demo", repo=None, scope=scope, demo_title="Demo del subtotal")
+
+
+def checkout_demo():
+    from .checkout_demo import TITLE, preview
+
+    scope, checked = preview()
+    return _validated(checked, origin="demo", repo=None, scope=scope, demo_title=TITLE)
 
 
 def require_root(repo: Path) -> None:

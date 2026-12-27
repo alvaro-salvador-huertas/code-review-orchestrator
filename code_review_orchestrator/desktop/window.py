@@ -74,7 +74,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.notice)
         self.pages = QStackedWidget()
         layout.addWidget(self.pages, 1)
-        self.welcome = Welcome(self.choose, self.reopen, lambda: self.start("demo", session.demo))
+        self.welcome = Welcome(self.choose, self.reopen, lambda: self.start("demo", session.demo),
+                               lambda: self.start("demo", session.checkout_demo))
         self.pages.addWidget(self.welcome)
         self.pages.addWidget(self.workspace())
         self.set_theme()
@@ -88,6 +89,7 @@ class MainWindow(QMainWindow):
         line = row(header, (16, 8, 16, 8), 10)
         self.brand = button(" Code Review Orchestrator", self.return_home, role="ghost", tip="Volver al inicio")
         self.brand.setIcon(self.windowIcon())
+        self.brand.setMinimumWidth(42)
         self.brand.setIconSize(QSize(30, 30))
         self.brand.setAccessibleName("Inicio de Code Review Orchestrator")
         line.addWidget(self.brand)
@@ -104,6 +106,10 @@ class MainWindow(QMainWindow):
         self.switch = button("", self.change_theme, role="ghost")
         line.addWidget(self.switch)
         return header
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.brand.setText(" Code Review Orchestrator" if self.width() >= 980 else " Inicio")
 
     def change_theme(self):
         self.dark = not self.dark
@@ -404,7 +410,10 @@ class MainWindow(QMainWindow):
         if self.busy or not self.validated:
             return
         if self.validated.origin == "demo":
-            self.present_report(review.example(self.validated))
+            try:
+                self.present_report(review.example(self.validated))
+            except ValueError:
+                self.alert("No se pudo verificar la cita de este ejemplo.")
         elif self.report.outcome:
             self.stack.setCurrentWidget(self.report)
             self.report.back_btn.setFocus()
@@ -655,7 +664,7 @@ class MainWindow(QMainWindow):
     def present(self, source, selected=()):
         self.source = source
         self.phase.setText(self.current_phase())
-        self.name.setText(session.display(source.repo.name) if source.repo else "Demo del subtotal")
+        self.name.setText(session.display(source.repo.name) if source.repo else source.demo_title)
         self.name.setAccessibleName(self.name.text())
         self.name.setToolTip(self.name.text().replace("<", r"\u003c"))
         self.origin.setText(source.provenance)
@@ -732,7 +741,7 @@ class MainWindow(QMainWindow):
         self.validated = result
         self.prepare_btn.hide()
         self.foot.show()
-        self.status.setText("Vista local · Sin envío")
+        self.status.setText("Demo · Sin envío" if result.origin == "demo" else "Vista local · Sin envío")
         self.save_btn.setVisible(result.data is not None)
         self.review_btn.setText("Revisar con IA")
         self.review_btn.setVisible(result.origin == "local")

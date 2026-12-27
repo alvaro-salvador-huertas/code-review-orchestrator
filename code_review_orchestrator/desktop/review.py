@@ -246,7 +246,18 @@ def execute(attempt: Attempt, executable: Path | None) -> Outcome:
 def example(session: Session) -> Outcome:
     if session.origin != "demo" or session.repo is not None or not session.materials:
         raise ValueError("Este ejemplo solo está disponible en la demo.")
-    response = diff.validate_response(diff.json_bytes({
+    from . import checkout_demo
+
+    if session.demo_title == checkout_demo.TITLE:
+        response = checkout_demo.response(session.materials)
+    else:
+        response = _subtotal(session.materials)
+    return Outcome("available", "Ejemplo simulado · sin IA · sin envío",
+                   response["resumen"], response["hallazgos"])
+
+
+def _subtotal(materials):
+    return diff.validate_response(diff.json_bytes({
         "resumen": "El subtotal inicial pasa de 1 a 0. La selección no muestra cómo se usa después.",
         "hallazgos": [{
             "archivo": "src/informe final.py", "lado": "candidato", "linea": 1,
@@ -254,6 +265,4 @@ def example(session: Session) -> Outcome:
             "impacto": "Sin importes adicionales, el subtotal sería una unidad menor que antes.",
             "comprobacion": "Compara el resultado sin importes y confirma qué valor inicial se espera.",
         }],
-    }), session.materials)
-    return Outcome("available", "Ejemplo simulado · sin IA · sin envío",
-                   response["resumen"], response["hallazgos"])
+    }), materials)

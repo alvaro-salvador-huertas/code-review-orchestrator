@@ -33,7 +33,7 @@ def frame(name):
 
 
 class Welcome(QWidget):
-    def __init__(self, choose, reopen, demo):
+    def __init__(self, choose, reopen, demo, advanced):
         super().__init__()
         outer = column(self, (36, 18, 36, 24))
         self.dark = True
@@ -67,6 +67,8 @@ class Welcome(QWidget):
         actions.addWidget(self.open, 1)
         actions.addWidget(self.demo, 1)
         intro.addLayout(actions)
+        self.advanced = button("Demo de 3 archivos · El descuento y el envío", advanced, "play")
+        intro.addWidget(self.advanced)
 
         card = frame("card")
         code = column(card, (1, 1, 1, 1), 0)
@@ -114,6 +116,7 @@ class Welcome(QWidget):
 
     def resizeEvent(self, event):
         narrow = self.width() < 910
+        self.card.setVisible(not narrow or self.height() >= 710)
         if narrow != self.narrow:
             self.narrow = narrow
             self.columns.setDirection(QBoxLayout.TopToBottom if narrow else QBoxLayout.LeftToRight)

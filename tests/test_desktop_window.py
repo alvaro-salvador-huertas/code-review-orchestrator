@@ -280,6 +280,35 @@ class WindowTests(unittest.TestCase):
         w.save()
         self.assertFalse(list(self.home.glob("cro-vista-*")))
 
+    def test_checkout_demo_navigation_and_no_real_actions(self):
+        w = self.window
+        with (patch.object(git_state, "check", side_effect=AssertionError) as status,
+              patch.object(review, "locate", side_effect=AssertionError) as locate):
+            w.welcome.advanced.click()
+            self.idle()
+            self.assertIn("Ejemplo simulado", w.phase.text())
+            self.assertEqual(len(w.files.chosen), 3)
+            for path in w.files.chosen:
+                w.focus_file(path)
+                self.assertEqual(w.reader.file["archivo"], path)
+            w.confirm()
+            w.save()
+            self.assertIsNone(w.consent)
+            self.assertFalse(w.save_btn.isVisible())
+            self.assertFalse(w.review_btn.isVisible())
+            w.show_btn.click()
+            link, = [b for b in w.report.findChildren(QPushButton) if "Línea" in b.text()]
+            link.click()
+            self.assertEqual(w.reader.editor.textCursor().selectedText(), "shipping = shipping_fee(subtotal)")
+            self.assertEqual(w.reader.editor.textCursor().blockNumber(), 5)
+            self.assertIn("sin IA", w.phase.text())
+            w.brand.click()
+            w.welcome.demo.click()
+            self.idle()
+            self.assertIn("+subtotal = 0", w.reader.editor.toPlainText())
+            status.assert_not_called()
+            locate.assert_not_called()
+
     def test_excluded_only_is_not_selectable(self):
         self.open_project({"fuera.md": "dato"})
         w = self.window
