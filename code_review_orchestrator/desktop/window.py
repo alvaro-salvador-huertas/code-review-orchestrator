@@ -47,6 +47,7 @@ class MainWindow(QMainWindow):
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
         self.serial = 0
+        self.replacement = None
         self.checking = self.recheck = False
         self.git = None
         self.poll = QTimer(self, timeout=self.poll_git, interval=30000)
@@ -343,15 +344,31 @@ class MainWindow(QMainWindow):
         if self.source and self.source.origin == "local" and not self.busy and not self.consent:
             self.start("latest", partial(session.latest, self.source))
 
+    def begin_navigation(self):
+        # El selector y exec() procesan señales en un bucle anidado. La nueva
+        # intención retira la apertura anterior antes de entrar en ese bucle.
+        if self.replacement or self.consent or self.busy in ("save", "review"):
+            return False
+        if self.busy in ("inspect", "reopen", "demo", "latest"):
+            if self.source:
+                self.serial += 1
+                self.busy = ""
+                self.retry_json = None
+                self.set_transition(False)
+                self.phase.setText(self.current_phase())
+            else:
+                self.home()
+        return True
+
     def choose(self):
-        if self.busy in ("save", "review"):
+        if not self.begin_navigation():
             return
         path = QFileDialog.getExistingDirectory(self, "Elige la raíz del repositorio Git", str(Path.home()))
         if path:
             self.start("inspect", partial(session.inspect, Path(path)))
 
     def reopen(self):
-        if self.busy in ("save", "review"):
+        if not self.begin_navigation():
             return
         path, _ = QFileDialog.getOpenFileName(self, "1 de 2 · Abre la vista guardada", str(Path.home()),
                                               "Vista privada (*.json);;Todos los archivos (*)")
@@ -371,6 +388,8 @@ class MainWindow(QMainWindow):
             self.choose()
 
     def retry_folder(self, path=None):
+        if not self.begin_navigation():
+            return
         repo = QFileDialog.getExistingDirectory(self, "2 de 2 · Carpeta del repositorio original", str(Path.home()))
         if repo:
             path = path or self.retry_json
@@ -393,7 +412,7 @@ class MainWindow(QMainWindow):
 
     def confirm(self):
         view = self.validated
-        if self.busy or self.consent or not view or view.origin != "local":
+        if self.busy or self.consent or self.replacement or not view or view.origin != "local":
             return
         try:
             dialog = Consent(self, review.freeze(view))
@@ -489,6 +508,8 @@ class MainWindow(QMainWindow):
         self.notice.hide()
 
     def replace_allowed(self, target):
+        if self.replacement:
+            return False
         if not self.source or self.source.origin != "local":
             return True
         if not self.report.outcome and (self.saved or not (
@@ -513,11 +534,16 @@ class MainWindow(QMainWindow):
         box.addLayout(actions)
         style.theme(dialog, self.dark)
         keep.setFocus()
-        accepted = dialog.exec() == QDialog.Accepted
-        dialog.deleteLater()
-        return accepted
+        self.replacement = dialog
+        try:
+            return dialog.exec() == QDialog.Accepted
+        finally:
+            self.replacement = None
+            dialog.deleteLater()
 
     def return_home(self):
+        if not self.begin_navigation():
+            return
         serial = self.serial
         if self.replace_allowed("Volver al inicio") and serial == self.serial:
             self.home()
@@ -555,7 +581,7 @@ class MainWindow(QMainWindow):
         self.latest_btn.setEnabled(not pending)
 
     def start(self, action, operation, *, retry_json=None):
-        if self.busy in ("save", "review"):
+        if self.replacement or self.busy in ("save", "review"):
             return
         if action in ("inspect", "reopen", "demo", "latest"):
             if self.consent:
@@ -824,6 +850,10 @@ class MainWindow(QMainWindow):
         if self.consent:
             self.consent.reject()
         self.serial += 1
+        if self.replacement:
+            self.replacement.reject()
+        self.busy = ""
+        self.set_transition(False)
         self.poll.stop()
         self.focus_timer.stop()
         self.pool.clear()

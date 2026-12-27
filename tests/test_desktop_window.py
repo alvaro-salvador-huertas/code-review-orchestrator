@@ -20,7 +20,7 @@ HAS_QT = find_spec("PySide6") is not None
 if HAS_QT:
     from PySide6.QtCore import QEvent, QMimeData, QTimer, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QLabel
+    from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QPushButton, QLabel
     from code_review_orchestrator.desktop import review
     from code_review_orchestrator.desktop.window import MainWindow
 
@@ -248,6 +248,93 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(w.files.chosen)
         self.assertFalse(w.question.toPlainText())
         self.assertIsNone(w.validated)
+
+    def test_home_owns_the_only_decision_even_if_open_finishes_in_modal_loop(self):
+        self.open_project()
+        w = self.window
+        self.click_row(2, True)
+        self.click_row(1, True)
+        QTest.keyClicks(w.question, "Borrador")
+        w.prepare()
+        self.idle()
+        original = w.validated
+        selected = w.files.chosen.copy()
+        w.reader.tabs.setCurrentIndex(2)
+        other = self.home / "otra"
+        subprocess.run(["git", "-C", self.home / "git", "worktree", "add", "-q",
+                        "--detach", other, w.source.candidate], check=True, timeout=10)
+        inspected = session.inspect(other)
+        saved = session.save(original)
+        history = session.reopen(self.repo, saved)
+        for action, result, accept in (("inspect", inspected, False), ("reopen", history, False),
+                                       ("latest", inspected, False), ("inspect", None, False),
+                                       ("inspect", inspected, True)):
+            with self.subTest(action=action, accept=accept):
+                if action == "reopen":
+                    w.present_report(review.Outcome("available", summary="Anterior"))
+                entered, gate = threading.Event(), threading.Event()
+                observations = []
+
+                def delayed():
+                    entered.set()
+                    gate.wait(5)
+                    if result is None:
+                        raise PermissionError
+                    return result
+
+                def resolve():
+                    dialogs = [d for d in self.app.topLevelWidgets() if isinstance(d, QDialog)
+                               and d.isVisible() and d.windowTitle() == "Cambiar de revisión"]
+                    observations.append(len(dialogs))
+                    for dialog in dialogs:
+                        dialog.accept() if accept else dialog.reject()
+
+                def finish_in_modal():
+                    w.return_home()  # Ignorar una segunda orden durante la decisión.
+                    gate.set()
+                    observations.append(w.pool.waitForDone(5000))
+                    QTimer.singleShot(0, resolve)
+
+                w.start(action, delayed)
+                self.assertTrue(entered.wait(5))
+                QTimer.singleShot(0, finish_in_modal)
+                w.return_home()
+                self.idle()
+                self.assertEqual(observations, [True, 1])
+                self.assertIsNone(self.app.activeModalWidget())
+                self.assertIsNone(w.replacement)
+                self.assertTrue(w.split.isEnabled())
+                if accept:
+                    self.assertIsNone(w.source)
+                    self.assertEqual(w.pages.currentIndex(), 0)
+                else:
+                    self.assertIs(w.validated, original)
+                    self.assertEqual(w.files.chosen, selected)
+                    self.assertEqual(w.question.toPlainText(), "Borrador")
+                    self.assertTrue(w.question.document().isUndoAvailable())
+                    if action == "inspect" and result:
+                        self.assertEqual(w.reader.tabs.currentIndex(), 2)
+                    else:
+                        self.assertIs(w.stack.currentWidget(), w.report)
+
+    def test_close_rejects_replacement_and_cancelled_picker_supersedes_open(self):
+        self.prepare_one()
+        w = self.window
+        original = w.validated
+        for picker in (w.choose, w.reopen):
+            w.start("inspect", lambda: session.inspect(self.repo))
+            with (patch.object(QFileDialog, "getExistingDirectory", return_value=""),
+                  patch.object(QFileDialog, "getOpenFileName", return_value=("", ""))):
+                picker()
+            self.assertTrue(w.pool.waitForDone(5000))
+            self.idle()
+            self.assertIs(w.validated, original)
+            self.assertTrue(w.review_btn.isEnabled())
+        QTimer.singleShot(0, w.close)
+        w.return_home()
+        self.assertIsNone(w.replacement)
+        self.assertIsNone(self.app.activeModalWidget())
+        self.assertFalse(w.isVisible())
 
     def test_mime_diagnosis_utf16_cancel_apply_undo_and_redo(self):
         self.prepare_one()
