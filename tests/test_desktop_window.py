@@ -18,7 +18,7 @@ from process_environment import base_environment
 
 HAS_QT = find_spec("PySide6") is not None
 if HAS_QT:
-    from PySide6.QtCore import QMimeData, QTimer, Qt
+    from PySide6.QtCore import QEvent, QMimeData, QTimer, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QLabel
     from code_review_orchestrator.desktop import review
@@ -516,11 +516,127 @@ class WindowTests(unittest.TestCase):
             self.assertIn("sin commit", dialog.git.text())
             self.assertIn("de nuevo", dialog.git.text())
             self.assertIs(w.validated, original)
+            self.assertFalse(dialog.send.isEnabled())
             dialog.send.click()
+            self.idle()
+            execute.assert_not_called()
+            old_id = dialog.attempt.id
+            dialog.cancel.click()
+            w.confirm()
+            self.idle()
+            self.assertNotEqual(w.consent.attempt.id, old_id)
+            self.assertIn("sin commit", w.consent.git.text())
+            w.consent.send.click()
             self.idle()
             execute.assert_called_once()
             self.assertEqual(execute.call_args.args[0].data, original.data)
             self.assertIn("sin commit", w.git_note.text())
+
+    def test_gesture_after_fast_recheck_cannot_authorize(self):
+        self.prepare_one()
+        w = self.window
+        with (patch.object(review, "locate", return_value=self.home / "codex"),
+              patch.object(review, "execute") as execute):
+            for double in (True, False):
+                (self.repo / "a.py").write_text("dato")
+                w.confirm()
+                self.idle()
+                dialog = w.consent
+                target = dialog.windowHandle()
+                point = dialog.send.mapTo(dialog, dialog.send.rect().center())
+                (self.repo / "a.py").write_text("edición local")
+                QTest.mouseClick(target, Qt.LeftButton, pos=point)
+                self.idle()  # La primera comprobación ya ha terminado.
+                self.assertTrue(dialog.expired)
+                if double:
+                    QTest.mouseDClick(dialog.send, Qt.LeftButton)
+                    QTest.mouseRelease(dialog.send, Qt.LeftButton)
+                else:
+                    QTest.mouseClick(target, Qt.LeftButton, pos=point)
+                QTest.mouseClick(target, Qt.LeftButton, pos=point)
+                QTest.keyClick(dialog.send, Qt.Key_Space)
+                QTest.keyClick(dialog, Qt.Key_Return)
+                self.idle()
+                execute.assert_not_called()
+                dialog.cancel.click()
+
+    def test_change_during_consent_permanently_retires_attempt(self):
+        self.prepare_one()
+        w = self.window
+        clean = git_state.State(known=True, head=w.source.candidate)
+        unknown = git_state.State()
+        with (patch.object(review, "locate", return_value=self.home / "codex"),
+              patch.object(review, "execute") as execute,
+              patch.object(git_state, "check", return_value=clean) as check):
+            for field, value in (("head", "a" * 40), ("branch", b"otra"), ("staged", True),
+                                 ("modified", True), ("untracked", True), ("unknown", None),
+                                 ("recovery", None)):
+                with self.subTest(field=field):
+                    initial = unknown if field == "recovery" else clean
+                    check.return_value = initial
+                    w.confirm()
+                    self.idle()
+                    dialog = w.consent
+                    if field in ("unknown", "recovery"):
+                        check.return_value = unknown if field == "unknown" else clean
+                    else:
+                        check.return_value = git_state.State(**{**vars(clean), field: value})
+                    if field == "branch":
+                        self.app.sendEvent(dialog, QEvent(QEvent.WindowDeactivate))
+                        self.app.sendEvent(dialog, QEvent(QEvent.WindowActivate))
+                    elif field == "staged":
+                        w.refresh_git()
+                    else:
+                        dialog.send.click()
+                    self.idle()
+                    self.assertTrue(dialog.expired)
+                    self.assertIsNone(dialog.authorized_executable)
+                    check.return_value = initial
+                    w.refresh_git()
+                    self.idle()
+                    self.assertFalse(dialog.send.isEnabled())
+                    dialog.verify()
+                    dialog.accept()
+                    self.idle()
+                    execute.assert_not_called()
+
+    def test_inflight_poll_can_veto_but_cannot_approve_or_affect_a_new_dialog(self):
+        self.prepare_one()
+        w = self.window
+        initial = w.git
+        changed = git_state.State(known=True, head=initial.head, staged=True)
+        with (patch.object(review, "locate", return_value=self.home / "codex"),
+              patch.object(review, "execute") as execute):
+            for cancel in (False, True):
+                w.confirm()
+                self.idle()
+                old = w.consent
+                entered, release = threading.Event(), threading.Event()
+
+                def delayed(source):
+                    if not entered.is_set():
+                        entered.set()
+                        release.wait(5)
+                        return changed
+                    return initial
+
+                with patch.object(git_state, "check", delayed):
+                    w.refresh_git()
+                    try:
+                        self.assertTrue(entered.wait(5))
+                        old.send.click()
+                        self.assertTrue(w.recheck)
+                        if cancel:
+                            old.cancel.click()
+                            w.confirm()
+                    finally:
+                        release.set()
+                    self.idle()
+                    self.assertEqual(w.consent.expired, not cancel)
+                    self.assertEqual(w.consent.send.isEnabled(), cancel)
+                    self.assertEqual(w.consent.checked, initial)
+                    w.consent.cancel.click()
+                    execute.assert_not_called()
 
     def test_update_is_explicit_and_never_substitutes_a_different_path(self):
         self.prepare_one()

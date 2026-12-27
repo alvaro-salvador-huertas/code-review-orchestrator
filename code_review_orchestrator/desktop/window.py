@@ -310,6 +310,7 @@ class MainWindow(QMainWindow):
         self.check_btn.setEnabled(False)
         self.check_btn.setText("Comprobando…")
         self.check_source = self.source
+        self.check_attempt = self.consent.attempt.id if self.consent else None
         job = Job(0, partial(git_state.check, self.source))
         job.signal.done.connect(self.git_finished, Qt.QueuedConnection)
         self.pool.start(job)
@@ -320,18 +321,23 @@ class MainWindow(QMainWindow):
         self.check_btn.setText("Comprobar Git")
         self.check_btn.setEnabled(True)
         source, self.check_source = self.check_source, None
+        state = state if not error else git_state.State()
+        current = source is self.source and self.isVisible()
+        dialog = self.consent
         if self.recheck:
             self.recheck = False
+            if current and dialog and self.check_attempt == dialog.attempt.id:
+                dialog.observed(state, superseded=True)
             self.refresh_git()
             return
-        if source is not self.source or not self.isVisible():
+        if not current:
             return
-        self.git = state if not error else git_state.State()
+        self.git = state
         message, tone = self.git.describe(source.candidate, source.branch)
         self.git_note.setText(message)
         style.set_tone(self.git_note, tone)
-        if self.consent:
-            self.consent.observed(self.git)
+        if dialog and self.check_attempt == dialog.attempt.id:
+            dialog.observed(self.git)
 
     def update_comparison(self):
         if self.source and self.source.origin == "local" and not self.busy and not self.consent:
@@ -408,7 +414,7 @@ class MainWindow(QMainWindow):
         self.poll.setInterval(30000)
         self.phase.setText("Resultado" if self.report.outcome else "Inspección local")
         attempt = dialog.attempt
-        if (response == QDialog.Accepted and dialog.approved and not self.busy
+        if (response == QDialog.Accepted and dialog.approved and not dialog.expired and not self.busy
                 and dialog.executable == dialog.authorized_executable
                 and self.serial == serial and attempt.session is self.validated
                 and attempt.paths == tuple(self.files.chosen)

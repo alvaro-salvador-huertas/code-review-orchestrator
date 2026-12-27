@@ -140,6 +140,16 @@ def check(app_root):
     w.consent.send.click()
     idle()
     assert w.consent and "archivos nuevos" in w.consent.git.text() and not calls.exists()
+    expired = w.consent.attempt.id
+    assert w.consent.expired and not w.consent.send.isEnabled()
+    w.consent.send.click()
+    idle()
+    assert not calls.exists() and w.validated.data == original
+    w.consent.cancel.click()
+    w.review_btn.click()
+    idle()
+    assert w.consent.attempt.id != expired and w.consent.executable == stub
+    assert "archivos nuevos" in w.consent.git.text() and w.consent.send.isEnabled()
     w.consent.send.click()
     idle()
     result = w.report.outcome

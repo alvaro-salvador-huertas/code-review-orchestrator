@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QWidget,
@@ -54,6 +54,7 @@ class Consent(QDialog):
                             "seleccionadas, el parche, tu criterio, las instrucciones y el esquema de respuesta. "
                             "Solo se revisará esta selección.", wrap=True))
         self.checked = None
+        self.expired = False
         self.approved = False
         self.authorized_executable = None
         self.pending = False
@@ -93,16 +94,28 @@ class Consent(QDialog):
         style.theme(self, parent.dark)
         self.cancel.setFocus()
 
+    def event(self, event):
+        if event.type() == QEvent.WindowActivate and getattr(self, "checked", None) is not None:
+            self.parent().refresh_git()
+        return super().event(event)
+
     def verify(self):
-        if self.checked is not None and not self.pending and self.executable:
+        if not self.expired and self.checked is not None and not self.pending and self.executable:
             self.authorized_executable = self.executable
             self.pending = True
             self.refresh()
             self.parent().refresh_git()
 
-    def observed(self, state):
+    def observed(self, state, *, superseded=False):
         changed = self.checked is not None and self.checked != state
-        if self.pending and not changed and self.executable == self.authorized_executable:
+        # Un sondeo anterior al clic puede invalidar, nunca autorizar.
+        if superseded and not changed:
+            return
+        if changed or (self.pending and self.executable != self.authorized_executable):
+            self.expired = True
+            self.cancel.setText("Volver a la vista")
+            self.cancel.setFocus()
+        if self.pending and not self.expired:
             self.approved = True
             self.accept()
             return
@@ -111,24 +124,24 @@ class Consent(QDialog):
         self.checked = state
         view = self.attempt.session
         message, tone = state.describe(view.candidate, view.branch)
-        prefix = "Git ha cambiado. Revisa de nuevo. " if changed else ""
-        self.git.setText(f"{prefix}Se enviará la comparación fijada {view.base[:10]} → "
-                         f"{view.candidate[:10]}. {message}")
-        style.set_tone(self.git, "warn" if changed else tone)
+        prefix = ("Autorización anulada por un cambio. No se ha enviado nada. "
+                  "Vuelve a la vista y solicita de nuevo la revisión.\nComparación fijada"
+                  if self.expired else "Se enviará la comparación fijada")
+        self.git.setText(f"{prefix} {view.base[:10]} → {view.candidate[:10]}. {message}")
+        style.set_tone(self.git, "warn" if self.expired else tone)
         self.refresh()
-        if changed:
-            self.cancel.setFocus()
 
     def refresh(self):
         self.path.setText("Ejecutable · " + display(str(self.executable)) if self.executable else
                           "No se encontró un Codex CLI de confianza. Instálalo y configúralo aparte o "
                           "elige su ejecutable fuera del proyecto.")
-        self.browse_btn.setEnabled(not self.pending)
-        self.send.setEnabled(bool(self.executable) and self.checked is not None and not self.pending)
+        active = not self.pending and not self.expired
+        self.browse_btn.setEnabled(active)
+        self.send.setEnabled(active and bool(self.executable) and self.checked is not None)
         self.send.setText("Comprobando Git…" if self.pending else "Autorizar y enviar una vez")
 
     def browse(self):
-        if self.pending:
+        if self.pending or self.expired:
             return
         path, _ = QFileDialog.getOpenFileName(self, "Elige tu instalación de Codex CLI",
                                               str(Path.home()), "Codex CLI (codex)",
