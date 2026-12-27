@@ -10,6 +10,7 @@ import tempfile
 import time
 
 from ..diff_review import review_diff as diff
+from .session import same_project
 
 
 @dataclass(frozen=True)
@@ -21,21 +22,23 @@ class State:
     modified: bool = False
     untracked: bool = False
 
-    def describe(self, candidate):
+    def describe(self, candidate, branch=None):
         parts = []
         different = self.head and self.head != candidate
         if different:
             parts.append(f"HEAD distinto · {self.head[:10]}")
         if self.head and not self.branch:
             parts.append("HEAD separado")
+        elif self.head and branch is not None and branch != self.branch:
+            parts.append("Cambio de rama")
         changes = [name for flag, name in ((self.staged, "índice"), (self.modified, "ediciones"),
                                            (self.untracked, "archivos nuevos")) if flag]
         if changes:
-            parts.append("Fuera de la vista, sin commit · " + ", ".join(changes))
+            parts.append("Cambios sin commit fuera de la vista · " + ", ".join(changes))
         if not self.known:
             parts.append("Estado desconocido · no se pudo comprobar Git")
         elif not changes and not different:
-            parts.insert(0, "HEAD coincide · sin cambios locales")
+            parts.insert(0, "HEAD coincide · sin cambios detectados (submódulos aparte)")
         tone = "bad" if not self.known else "warn" if different or changes else "soft"
         return "  ·  ".join(parts), tone
 
@@ -143,7 +146,7 @@ def check(source):
         return _query(repo, env if not extra else {**env, **extra}, deadline, *args, optional=optional)
 
     def reference():
-        if not os.path.samestat(source.identity, repo.stat()):
+        if not same_project(source, query):
             raise ValueError
         head = query("rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
         if not diff.OID.fullmatch(head):

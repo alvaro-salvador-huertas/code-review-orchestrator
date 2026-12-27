@@ -167,6 +167,7 @@ class WindowTests(unittest.TestCase):
                     w.reader.editor.verticalScrollBar().value(), w.report.outcome, w.dark)
 
         previous = state()
+        (self.repo / "sub").mkdir()
         broken = self.home / "alterado.json"
         broken.write_text("{}")
         with patch.object(QFileDialog, "getExistingDirectory", return_value=""):
@@ -194,6 +195,36 @@ class WindowTests(unittest.TestCase):
     @staticmethod
     def fail_permission():
         raise PermissionError()
+
+    def test_empty_corrupt_and_initial_commit_cannot_displace_draft(self):
+        self.open_project()
+        w = self.window
+        self.click_row(1, True)
+        w.question.setPlainText("Borrador")
+        original = w.source
+        other = self.home / "otro"
+        env = dict(base_environment(), HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1")
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Fixture", "-c",
+                            "user.email=fixture@example.invalid", *args], env=env, check=True, timeout=10)
+
+        def rejected():
+            w.start("inspect", lambda: session.inspect(other))
+            self.idle()
+            self.assertIs(w.source, original)
+            self.assertEqual(w.question.toPlainText(), "Borrador")
+            self.assertEqual(w.files.chosen, ["a.py"])
+            self.assertTrue(w.prepare_btn.isEnabled())
+
+        git("init", "-q", "-b", "inicio", other)
+        rejected()
+        git("-C", other, "commit", "-qm", "inicial", "--allow-empty")
+        rejected()
+        (other / ".git/HEAD").write_text("corrupto")
+        rejected()
+        other.rename(self.home / "movido")
+        rejected()
 
     def test_replacement_is_validated_first_and_only_latest_wins(self):
         self.prepare_one()
@@ -476,6 +507,10 @@ class WindowTests(unittest.TestCase):
             self.assertTrue(dialog.send.isEnabled())
             (self.repo / "a.py").write_text("sin confirmar")
             dialog.send.click()
+            with patch.object(QFileDialog, "getOpenFileName") as browse:
+                self.assertFalse(dialog.browse_btn.isEnabled())
+                dialog.browse()
+                browse.assert_not_called()
             self.idle()
             execute.assert_not_called()
             self.assertIn("sin commit", dialog.git.text())

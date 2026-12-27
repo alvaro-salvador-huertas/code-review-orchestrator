@@ -110,6 +110,10 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.brand.setText(" Code Review Orchestrator" if self.width() >= 980 else " Inicio")
+        compact = self.height() < 660
+        self.question.setFixedHeight(56 if compact else 78)
+        self.question_area.setSpacing(5 if compact else 10)
+        self.question_area.setContentsMargins(16, 6 if compact else 14, 16, 6 if compact else 16)
 
     def change_theme(self):
         self.dark = not self.dark
@@ -173,7 +177,7 @@ class MainWindow(QMainWindow):
         for text in (self.title, self.description):
             text.setAlignment(Qt.AlignCenter)
             hint.addWidget(text)
-        self.rechoose = button("Elegir otro repositorio", self.recover, "folder", "primary")
+        self.rechoose = button("Elegir otro repositorio", self.choose_or_retry, "folder", "primary")
         hint.addWidget(self.rechoose, alignment=Qt.AlignHCenter)
         hint.addStretch()
         self.stack.addWidget(guide)
@@ -210,12 +214,13 @@ class MainWindow(QMainWindow):
         header.addWidget(self.count)
         layout.addLayout(header)
         self.files = Files()
+        self.files.setMinimumHeight(78)
         self.files.edited.connect(self.edited)
         self.files.limit.connect(lambda: self.alert("Puedes elegir hasta tres archivos. Desmarca uno para cambiarlo."))
         self.files.currentItemChanged.connect(self.navigate)
         layout.addWidget(self.files, 1)
         lower = frame("foot")
-        area = column(lower, (16, 14, 16, 16), 10)
+        self.question_area = area = column(lower, (16, 14, 16, 16), 10)
         line = row()
         self.prompt = label("¿Qué quieres comprobar?", kind="strong")
         self.counter = label("", "soft", "small")
@@ -254,6 +259,8 @@ class MainWindow(QMainWindow):
         self.retry_btn.setVisible(recover)
         self.dismiss.setText("Volver a la revisión" if recover else "")
         self.dismiss.setAccessibleName(self.dismiss.text() or "Cerrar aviso")
+        self.message.setToolTip("")
+        self.message.setAccessibleName(message)
         self.message.setText(message)
         self.notice.show()
 
@@ -263,7 +270,7 @@ class MainWindow(QMainWindow):
         self.title.setText(title)
         self.description.setText(detail)
         self.rechoose.setVisible(choose)
-        self.rechoose.setText("Reintentar con otra carpeta" if self.retry_json else "Elegir otro repositorio")
+        self.rechoose.setText("Reintentar con otra carpeta" if self.retry_json and not self.source else "Elegir otro repositorio")
 
     def details(self):
         if not self.source:
@@ -320,7 +327,7 @@ class MainWindow(QMainWindow):
         if source is not self.source or not self.isVisible():
             return
         self.git = state if not error else git_state.State()
-        message, tone = self.git.describe(source.candidate)
+        message, tone = self.git.describe(source.candidate, source.branch)
         self.git_note.setText(message)
         style.set_tone(self.git_note, tone)
         if self.consent:
@@ -344,6 +351,12 @@ class MainWindow(QMainWindow):
                                               "Vista privada (*.json);;Todos los archivos (*)")
         if path:
             self.retry_folder(Path(path))
+
+    def choose_or_retry(self):
+        if self.source:
+            self.choose()
+        else:
+            self.recover()
 
     def recover(self):
         if self.retry_json:
@@ -395,11 +408,12 @@ class MainWindow(QMainWindow):
         self.poll.setInterval(30000)
         self.phase.setText("Resultado" if self.report.outcome else "Inspección local")
         attempt = dialog.attempt
-        if (response == QDialog.Accepted and dialog.approved and dialog.executable and not self.busy
+        if (response == QDialog.Accepted and dialog.approved and not self.busy
+                and dialog.executable == dialog.authorized_executable
                 and self.serial == serial and attempt.session is self.validated
                 and attempt.paths == tuple(self.files.chosen)
                 and attempt.criterion == self.question.document().toRawText().strip(" ")):
-            self.start("review", partial(review.execute, attempt, dialog.executable))
+            self.start("review", partial(review.execute, attempt, dialog.authorized_executable))
 
     def update_result_button(self):
         if self.validated:
@@ -493,7 +507,9 @@ class MainWindow(QMainWindow):
         box.addLayout(actions)
         style.theme(dialog, self.dark)
         keep.setFocus()
-        return dialog.exec() == QDialog.Accepted
+        accepted = dialog.exec() == QDialog.Accepted
+        dialog.deleteLater()
+        return accepted
 
     def return_home(self):
         serial = self.serial
@@ -518,6 +534,7 @@ class MainWindow(QMainWindow):
         self.message.clear()
         self.question.clear()
         self.welcome.demo.setEnabled(True)
+        self.origin.clear()
         self.pages.setCurrentIndex(0)
         self.note.clear()
         self.choose_btn.hide()
@@ -543,7 +560,7 @@ class MainWindow(QMainWindow):
             self.notice.hide()
             if self.source:
                 self.set_transition(True)
-                self.phase.setText("Comprobando apertura…")
+                self.phase.setText("Comprobando apertura…" if self.source.origin != "demo" else self.current_phase())
             else:
                 self.welcome.demo.setEnabled(False)
                 self.pages.setCurrentIndex(1)
@@ -649,8 +666,12 @@ class MainWindow(QMainWindow):
             self.present(result, selected)
             removed = [path for path in selected if path not in self.files.chosen]
             if removed:
-                self.alert("Ya no se pueden marcar en este cambio: " +
-                           ", ".join(session.display(path) for path in removed))
+                names = [session.display(path) for path in removed]
+                short = [self.message.fontMetrics().elidedText(name, Qt.ElideMiddle, 182) for name in names]
+                prefix = "Ya no se pueden marcar en este cambio: "
+                self.alert(prefix + ", ".join(short))
+                self.message.setAccessibleName(prefix + ", ".join(names))
+                self.message.setToolTip("\n".join(names).replace("<", r"\u003c"))
         else:
             self.refresh_git()
         if result.materials:

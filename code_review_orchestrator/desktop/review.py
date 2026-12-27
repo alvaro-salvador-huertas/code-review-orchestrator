@@ -14,7 +14,7 @@ from uuid import uuid4
 from case_evidence import parse_json, read_regular, require
 from evaluate_review_diff import read_record
 from ..diff_review import review_diff as diff, reviewer_configuration as config
-from .session import Session, criterion_valid, require_root
+from .session import Session, criterion_valid, require_root, same_project
 
 
 _REJECTED = ("No se pudo verificar la vista. Comprueba la raíz del proyecto y los dos commits, "
@@ -86,6 +86,7 @@ def _rebuild(attempt):
     view = attempt.session
     repo = view.repo
     require(os.path.samestat(repo.stat(), attempt.identity), _REJECTED)
+    require(same_project(view), _REJECTED)
     require_root(repo)
     preview, selected, local, pr = diff.validate_preview_bytes(repo, attempt.data)
     scope = diff.explain_local_files(repo, view.base, view.candidate, merge_base=False)

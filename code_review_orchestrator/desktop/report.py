@@ -55,6 +55,7 @@ class Consent(QDialog):
                             "Solo se revisará esta selección.", wrap=True))
         self.checked = None
         self.approved = False
+        self.authorized_executable = None
         self.pending = False
         self.git = label("Comprobando Git…", "soft", wrap=True)
         box.addWidget(self.git)
@@ -70,7 +71,8 @@ class Consent(QDialog):
         self.path.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         chooser = row()
         chooser.addWidget(self.path, 1)
-        chooser.addWidget(button("Localizar Codex", self.browse, "folder"))
+        self.browse_btn = button("Localizar Codex", self.browse, "folder")
+        chooser.addWidget(self.browse_btn)
         box.addLayout(chooser)
         box.addWidget(label("Configuración solicitada · " + (options(attempt.requested) or
                             "valores predeterminados del CLI"), "soft", "small", True))
@@ -93,20 +95,22 @@ class Consent(QDialog):
 
     def verify(self):
         if self.checked is not None and not self.pending and self.executable:
+            self.authorized_executable = self.executable
             self.pending = True
             self.refresh()
             self.parent().refresh_git()
 
     def observed(self, state):
         changed = self.checked is not None and self.checked != state
-        if self.pending and not changed:
+        if self.pending and not changed and self.executable == self.authorized_executable:
             self.approved = True
             self.accept()
             return
         self.pending = False
+        self.authorized_executable = None
         self.checked = state
         view = self.attempt.session
-        message, tone = state.describe(view.candidate)
+        message, tone = state.describe(view.candidate, view.branch)
         prefix = "Git ha cambiado. Revisa de nuevo. " if changed else ""
         self.git.setText(f"{prefix}Se enviará la comparación fijada {view.base[:10]} → "
                          f"{view.candidate[:10]}. {message}")
@@ -119,10 +123,13 @@ class Consent(QDialog):
         self.path.setText("Ejecutable · " + display(str(self.executable)) if self.executable else
                           "No se encontró un Codex CLI de confianza. Instálalo y configúralo aparte o "
                           "elige su ejecutable fuera del proyecto.")
+        self.browse_btn.setEnabled(not self.pending)
         self.send.setEnabled(bool(self.executable) and self.checked is not None and not self.pending)
         self.send.setText("Comprobando Git…" if self.pending else "Autorizar y enviar una vez")
 
     def browse(self):
+        if self.pending:
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Elige tu instalación de Codex CLI",
                                               str(Path.home()), "Codex CLI (codex)",
                                               options=QFileDialog.DontResolveSymlinks)

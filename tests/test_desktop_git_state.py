@@ -59,6 +59,7 @@ class GitStateTests(unittest.TestCase):
         branch = self.check()
         self.assertEqual(branch.head, self.source.candidate)
         self.assertEqual(branch.branch, b"refs/heads/otra")
+        self.assertIn("Cambio de rama", branch.describe(branch.head, self.source.branch)[0])
         self.git("switch", "-q", "--detach", self.source.base)
         self.file.touch()
         state = self.check()
@@ -86,6 +87,18 @@ class GitStateTests(unittest.TestCase):
         self.assertEqual(before, (index.read_bytes(), index.stat().st_mtime_ns))
         for key, value in session.diff.LOCAL_GIT_CONTROLS.items():
             self.assertEqual(session.diff.local_git_inspection_environment()[key], value)
+
+    def test_replaced_git_directory_does_not_inherit_the_project(self):
+        import shutil
+
+        original = self.repo / ".git"
+        original.rename(self.home / "apartado")
+        shutil.copytree(self.home / "apartado", original)
+        self.assertFalse(self.check().known)
+        with self.assertRaises(ValueError):
+            session.latest(self.source)
+        with self.assertRaises(ValueError):
+            session.prepare(self.source, ["a.py"], "Pregunta")
 
     def test_unknown_on_lost_root_corrupt_index_or_git_failure(self):
         with patch.object(subprocess, "Popen", side_effect=FileNotFoundError):
