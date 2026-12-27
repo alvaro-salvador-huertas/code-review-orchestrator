@@ -296,6 +296,8 @@ class WindowTests(unittest.TestCase):
                     QTimer.singleShot(0, resolve)
 
                 w.start(action, delayed)
+                self.assertFalse(w.pair.isEnabled())
+                w.pair.click()
                 self.assertTrue(entered.wait(5))
                 QTimer.singleShot(0, finish_in_modal)
                 w.return_home()
@@ -304,6 +306,7 @@ class WindowTests(unittest.TestCase):
                 self.assertIsNone(self.app.activeModalWidget())
                 self.assertIsNone(w.replacement)
                 self.assertTrue(w.split.isEnabled())
+                self.assertTrue(w.pair.isEnabled())
                 if accept:
                     self.assertIsNone(w.source)
                     self.assertEqual(w.pages.currentIndex(), 0)
@@ -335,6 +338,24 @@ class WindowTests(unittest.TestCase):
         self.assertIsNone(w.replacement)
         self.assertIsNone(self.app.activeModalWidget())
         self.assertFalse(w.isVisible())
+
+    def test_picker_returning_after_close_cannot_start_another_open(self):
+        w = self.window
+
+        def pick(*args):
+            w.close()
+            return str(self.repo)
+
+        with (patch.object(QFileDialog, "getExistingDirectory", side_effect=pick) as directory,
+              patch.object(QFileDialog, "getOpenFileName", side_effect=lambda *a: (pick(), "")),
+              patch.object(w, "start") as start):
+            w.choose()
+            w.show()
+            w.reopen()
+            directory.assert_called_once()
+            w.show()
+            w.retry_folder(self.home / "vista.json")
+            start.assert_not_called()
 
     def test_mime_diagnosis_utf16_cancel_apply_undo_and_redo(self):
         self.prepare_one()
@@ -421,7 +442,9 @@ class WindowTests(unittest.TestCase):
         q = w.question
         previous = w.validated
         q.selectAll()
-        for fmt, raw in (("text/plain", b""), ("text/plain", b"\xff"),
+        self.assertFalse(q.canInsertFromMimeData(None))
+        for fmt, raw in (("text/plain;charset*=utf-8;charset*0=utf-8", b"Pregunta"),
+                         ("text/plain", b""), ("text/plain", b"\xff"),
                          ("text/plain;charset=utf-8", b"\xef\xbb\xbf\x80"),
                          ("text/plain;charset=utf-16", b"x\x00"),
                          ("text/plain;charset=UTF-8", b"otra")):
@@ -436,6 +459,15 @@ class WindowTests(unittest.TestCase):
             if raw:
                 self.assertTrue(w.notice.isVisible())
                 self.assertIn("UTF-8", w.message.text())
+        for order in ((0, 1, 2), (2, 1, 0)):
+            mime = QMimeData()
+            for n in order:
+                mime.setData(f"text/plain;version={n}", ("\ufeff" * n + "Pregunta").encode())
+            w.notice.hide()
+            q.insertFromMimeData(mime)
+            self.assertTrue(w.notice.isVisible())
+            self.assertEqual(q.textCursor().selectedText(), "Pregunta")
+            self.assertIs(w.validated, previous)
         mime = QMimeData()
         mime.setData("text/plain;charset=ISO-8859-1", b"Ni\xf1o")
         q.insertFromMimeData(mime)

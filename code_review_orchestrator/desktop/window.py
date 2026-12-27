@@ -276,7 +276,7 @@ class MainWindow(QMainWindow):
         self.rechoose.setText("Reintentar con otra carpeta" if self.retry_json and not self.source else "Elegir otro repositorio")
 
     def details(self):
-        if not self.source:
+        if not self.source or self.replacement or not self.pair.isEnabled():
             return
         dialog = QDialog(self)
         dialog.setWindowTitle("Referencias Git")
@@ -366,7 +366,7 @@ class MainWindow(QMainWindow):
         if not self.begin_navigation():
             return
         path = QFileDialog.getExistingDirectory(self, "Elige la raíz del repositorio Git", str(Path.home()))
-        if path:
+        if path and self.isVisible():
             self.start("inspect", partial(session.inspect, Path(path)))
 
     def reopen(self):
@@ -374,7 +374,7 @@ class MainWindow(QMainWindow):
             return
         path, _ = QFileDialog.getOpenFileName(self, "1 de 2 · Abre la vista guardada", str(Path.home()),
                                               "Vista privada (*.json);;Todos los archivos (*)")
-        if path:
+        if path and self.isVisible():
             self.retry_folder(Path(path))
 
     def choose_or_retry(self):
@@ -393,7 +393,7 @@ class MainWindow(QMainWindow):
         if not self.begin_navigation():
             return
         repo = QFileDialog.getExistingDirectory(self, "2 de 2 · Carpeta del repositorio original", str(Path.home()))
-        if repo:
+        if repo and self.isVisible():
             path = path or self.retry_json
             self.start("reopen", partial(session.reopen, Path(repo), path), retry_json=path)
 
@@ -580,6 +580,7 @@ class MainWindow(QMainWindow):
     def set_transition(self, pending):
         # Keep the existing widgets, selections and undo history in place.
         self.split.setEnabled(not pending)
+        self.pair.setEnabled(not pending)
         self.latest_btn.setEnabled(not pending)
 
     def start(self, action, operation, *, retry_json=None):

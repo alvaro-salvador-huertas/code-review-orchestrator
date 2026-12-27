@@ -20,7 +20,7 @@ def plain_formats(source):
 
 def plain_text(source):
     """No dejar que la conversión a QString consuma una marca de los bytes."""
-    result = ""
+    variants = set()
     for fmt in plain_formats(source):
         header = Message()
         header["Content-Type"] = fmt
@@ -33,13 +33,16 @@ def plain_text(source):
         if charset not in ("utf-8", "utf8", "us-ascii", "iso-8859-1"):
             raise ValueError
         text = bytes(source.data(fmt)).decode(charset)
-        if not text or text == result:
-            continue
-        if not result or text == "\ufeff" + result:
-            result = text
-        elif result != "\ufeff" + text:
+        if text:
+            variants.add(text)
+        if len(variants) > 2:
             raise ValueError
-    return result
+    if len(variants) < 2:
+        return next(iter(variants), "")
+    short, long = sorted(variants, key=len)
+    if long != "\ufeff" + short:
+        raise ValueError
+    return long
 
 
 def problems(text):
@@ -67,14 +70,14 @@ class Question(QPlainTextEdit):
         self._problems = None
 
     def canInsertFromMimeData(self, source):
-        return not self.isReadOnly() and any(plain_formats(source))
+        return source is not None and not self.isReadOnly() and any(plain_formats(source))
 
     def insertFromMimeData(self, source):
         if not self.canInsertFromMimeData(source):
             return
         try:
             text = plain_text(source)
-        except ValueError:
+        except (ValueError, TypeError):
             self.paste_failed.emit("No se pudo interpretar el texto sin alterarlo. "
                                    "Copia la pregunta como texto plano UTF-8.")
             return
