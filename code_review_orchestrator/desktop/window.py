@@ -60,7 +60,11 @@ class MainWindow(QMainWindow):
         line = row(self.notice, (18, 8, 18, 8))
         self.message = label("", "bad", wrap=True)
         line.addWidget(self.message, 1)
-        line.addWidget(button("", self.notice.hide, "x", "ghost", "Cerrar aviso"))
+        self.retry_btn = button("Elegir otra carpeta", self.recover, "folder")
+        self.retry_btn.hide()
+        line.addWidget(self.retry_btn)
+        self.dismiss = button("", self.notice.hide, "x", "ghost", "Cerrar aviso")
+        line.addWidget(self.dismiss)
         layout.addWidget(self.notice)
         self.pages = QStackedWidget()
         layout.addWidget(self.pages, 1)
@@ -76,7 +80,7 @@ class MainWindow(QMainWindow):
     def header(self):
         header = frame("header")
         line = row(header, (16, 8, 16, 8), 10)
-        self.brand = button(" Code Review Orchestrator", self.home, role="ghost", tip="Volver al inicio")
+        self.brand = button(" Code Review Orchestrator", self.return_home, role="ghost", tip="Volver al inicio")
         self.brand.setIcon(self.windowIcon())
         self.brand.setIconSize(QSize(30, 30))
         self.brand.setAccessibleName("Inicio de Code Review Orchestrator")
@@ -217,7 +221,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(lower)
         return side
 
-    def alert(self, message):
+    def alert(self, message, *, recover=False):
+        self.retry_btn.setVisible(recover)
+        self.dismiss.setText("Volver a la revisión" if recover else "")
+        self.dismiss.setAccessibleName(self.dismiss.text() or "Cerrar aviso")
         self.message.setText(message)
         self.notice.show()
 
@@ -269,11 +276,10 @@ class MainWindow(QMainWindow):
         repo = QFileDialog.getExistingDirectory(self, "2 de 2 · Carpeta del repositorio original", str(Path.home()))
         if repo:
             path = path or self.retry_json
-            self.start("reopen", partial(session.reopen, Path(repo), path))
-            self.retry_json = path
+            self.start("reopen", partial(session.reopen, Path(repo), path), retry_json=path)
 
     def prepare(self):
-        if self.source and not self.busy and self.prepare_btn.isVisible() and self.prepare_btn.isEnabled():
+        if self.source and not self.busy and not self.consent and self.prepare_btn.isVisible() and self.prepare_btn.isEnabled():
             self.start("prepare", partial(session.prepare, self.source, self.files.chosen.copy(),
                                           self.question.document().toRawText()))
 
@@ -377,11 +383,40 @@ class MainWindow(QMainWindow):
         self.folder_btn.hide()
         self.notice.hide()
 
+    def replace_allowed(self, target):
+        if not self.source or self.source.origin != "local":
+            return True
+        if not self.report.outcome and (self.saved or not (
+                self.files.chosen or self.question.document().toRawText())):
+            return True
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Cambiar de revisión")
+        box = column(dialog, (22, 18, 22, 18), 14)
+        box.addWidget(label("¿Dejar la revisión actual?", kind="title"))
+        box.addWidget(label("Se cerrarán la selección, la pregunta y cualquier resultado abierto. "
+                            "Las vistas guardadas seguirán en disco.", wrap=True))
+        actions = row()
+        keep = button("Conservar esta revisión", dialog.reject)
+        actions.addWidget(keep)
+        proceed = button(target, dialog.accept, role="primary")
+        proceed.setAutoDefault(False)
+        actions.addWidget(proceed)
+        box.addLayout(actions)
+        style.theme(dialog, self.dark)
+        keep.setFocus()
+        return dialog.exec() == QDialog.Accepted
+
+    def return_home(self):
+        serial = self.serial
+        if self.replace_allowed("Volver al inicio") and serial == self.serial:
+            self.home()
+
     def home(self):
         if self.busy in ("save", "review"):
             return
         self.invalidate()
         self.source = self.retry_json = None
+        self.set_transition(False)
         self.files.clear()
         self.files.chosen.clear()
         self.name.clear()
@@ -399,22 +434,37 @@ class MainWindow(QMainWindow):
         self.brand.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.welcome.choose.setFocus()
 
-    def start(self, action, operation):
+    def set_transition(self, pending):
+        # Keep the existing widgets, selections and undo history in place.
+        self.split.setEnabled(not pending)
+
+    def start(self, action, operation, *, retry_json=None):
         if self.busy in ("save", "review"):
             return
         if action in ("inspect", "reopen", "demo"):
-            self.home()
-            self.welcome.demo.setEnabled(False)
-            self.pages.setCurrentIndex(1)
-            self.choose_btn.show()
-            self.open_btn.show()
-            self.brand.setFocusPolicy(Qt.StrongFocus)
-            self.brand.setAttribute(Qt.WA_TransparentForMouseEvents, False)
-            self.name.setText("Preparando inspección…")
-            self.origin.clear()
-            self.pair.hide()
-            self.split.widget(0).hide()
-            self.info("Git local", "Comprobando los materiales…", "Puedes elegir otro repositorio en cualquier momento.")
+            if self.consent:
+                self.consent.reject()
+            if self.busy == "prepare":
+                self.edited()
+            self.pool.clear()
+            self.retry_json = retry_json
+            self.notice.hide()
+            if self.source:
+                self.set_transition(True)
+                self.phase.setText("Comprobando apertura…")
+            else:
+                self.welcome.demo.setEnabled(False)
+                self.pages.setCurrentIndex(1)
+                self.choose_btn.show()
+                self.open_btn.show()
+                self.brand.setFocusPolicy(Qt.StrongFocus)
+                self.brand.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+                self.name.setText("Preparando inspección…")
+                self.origin.clear()
+                self.pair.hide()
+                self.split.widget(0).hide()
+                self.info("Git local", "Comprobando los materiales…",
+                          "Puedes elegir otro repositorio en cualquier momento.")
         elif action == "prepare":
             self.prepare_btn.setEnabled(False)
             self.info("Git local", "Validando el contenido…", "Se están comprobando las versiones elegidas.")
@@ -465,6 +515,21 @@ class MainWindow(QMainWindow):
                 self.note.setText("Vista privada en ~/" + session.display(result.parent.name)
                                   + "/" + result.name + "\nConserva el JSON y ambos commits.")
             return
+        if action != "prepare" and self.source:
+            self.phase.setText(self.current_phase())
+            if not error:
+                self.busy = action
+                accepted = self.replace_allowed("Abrir nueva revisión")
+                if self.serial != serial:
+                    return
+                self.busy = ""
+                if not accepted:
+                    self.set_transition(False)
+                    return
+            self.set_transition(False)
+            if error:
+                self.alert(error + " Tu revisión anterior se conserva.", recover=True)
+                return
         if error:
             if action == "prepare":
                 self.edited()
@@ -475,12 +540,22 @@ class MainWindow(QMainWindow):
                 self.name.setText("Inspección detenida")
             return
         if action != "prepare":
+            self.invalidate()
+            self.source = None
+            self.question.clear()
+            self.prepare_btn.hide()
             self.present(result)
         if result.materials:
             self.show_valid(result)
 
+    def current_phase(self):
+        if self.source and self.source.origin == "demo":
+            return "Ejemplo simulado · sin IA · sin envío"
+        return "Resultado" if self.report.outcome else "Inspección local"
+
     def present(self, source):
         self.source = source
+        self.phase.setText(self.current_phase())
         self.name.setText(session.display(source.repo.name) if source.repo else "Demo del subtotal")
         self.name.setAccessibleName(self.name.text())
         self.name.setToolTip(self.name.text().replace("<", r"\u003c"))
@@ -514,6 +589,7 @@ class MainWindow(QMainWindow):
     def edited(self):
         if not self.source or self.source.origin != "local":
             return
+        self.set_transition(False)
         self.invalidate()
         question = self.question.document().toRawText()
         valid = session.criterion_valid(question)

@@ -136,15 +136,87 @@ class WindowTests(unittest.TestCase):
               patch.object(QFileDialog, "getExistingDirectory", side_effect=[str(self.home), str(self.repo)])):
             w.reopen()
             self.idle()
-            self.assertIsNone(w.validated)
-            self.assertFalse(w.reader.editor.toPlainText())
-            QTest.mouseClick(w.rechoose, Qt.LeftButton)
+            self.assertEqual(w.validated.data, original)
+            self.assertEqual(w.saved, saved)
+            self.assertIn("dato", w.reader.editor.toPlainText())
+            self.assertIn("se conserva", w.message.text())
+            QTest.mouseClick(w.retry_btn, Qt.LeftButton)
             self.idle()
             first.assert_called_once()
         self.assertEqual(w.validated.origin, "history")
         self.assertIn("dato", w.reader.editor.toPlainText())
         self.assertFalse(w.save_btn.isVisible())
         self.assertTrue(w.question.isReadOnly())
+
+    def test_invalid_open_preserves_reader_selection_report_and_save(self):
+        self.prepare_one()
+        w = self.window
+        w.save()
+        self.idle()
+        w.present_report(review.Outcome("available", summary="Informe anterior"))
+        w.back()
+        w.reader.tabs.setCurrentIndex(3)
+        w.question.selectAll()
+        w.reader.editor.verticalScrollBar().setValue(3)
+        w.change_theme()
+
+        def state():
+            return (w.source, w.validated, w.saved, w.name.text(), w.files.chosen.copy(),
+                    w.files.currentRow(), w.question.textCursor().selectedText(),
+                    w.reader.tabs.currentIndex(), w.reader.editor.toPlainText(),
+                    w.reader.editor.verticalScrollBar().value(), w.report.outcome, w.dark)
+
+        previous = state()
+        broken = self.home / "alterado.json"
+        broken.write_text("{}")
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=""):
+            w.retry_folder(w.saved)
+        for action, operation in (
+                ("inspect", lambda: session.inspect(self.home)),
+                ("inspect", lambda: session.inspect(self.home / "missing")),
+                ("inspect", lambda: session.inspect(self.repo / "sub")),
+                ("inspect", lambda: self.fail_permission()),
+                ("reopen", lambda: session.reopen(self.repo, broken)),
+                ("reopen", lambda: session.reopen(self.repo, self.home / "missing.json"))):
+            w.start(action, operation)
+            self.assertFalse(w.review_btn.isEnabled())
+            self.idle()
+            self.assertEqual(previous, state())
+            self.assertTrue(w.notice.isVisible())
+            self.assertTrue(w.review_btn.isEnabled())
+            w.dismiss.click()
+        w.show_btn.click()
+        self.assertIs(w.stack.currentWidget(), w.report)
+        w.start("inspect", lambda: session.inspect(self.home))
+        self.idle()
+        self.assertIs(w.stack.currentWidget(), w.report)
+
+    @staticmethod
+    def fail_permission():
+        raise PermissionError()
+
+    def test_replacement_is_validated_first_and_only_latest_wins(self):
+        self.prepare_one()
+        w = self.window
+        previous = w.validated
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        w.start("demo", lambda: (gate.wait(5), session.demo())[1])
+        w.start("inspect", lambda: session.inspect(self.home))
+        self.idle()
+        gate.set()
+        self.assertTrue(w.pool.waitForDone(5000))
+        self.app.processEvents()
+        self.assertIs(w.validated, previous)
+        with patch.object(w, "replace_allowed", side_effect=[False, True]):
+            w.start("inspect", lambda: session.inspect(self.repo))
+            self.idle()
+            self.assertIs(w.validated, previous)
+            w.start("inspect", lambda: session.inspect(self.repo))
+            self.idle()
+        self.assertFalse(w.files.chosen)
+        self.assertFalse(w.question.toPlainText())
+        self.assertIsNone(w.validated)
 
     def test_demo_theme_and_no_save(self):
         w = self.window
@@ -194,7 +266,7 @@ class WindowTests(unittest.TestCase):
                 release.wait(timeout=10)
                 return ready
 
-            with patch.object(session, "prepare", delayed):
+            with patch.object(session, "prepare", delayed), patch.object(w, "replace_allowed", return_value=True):
                 w.prepare()
                 try:
                     self.assertTrue(started.wait(timeout=5))
