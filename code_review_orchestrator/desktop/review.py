@@ -63,6 +63,7 @@ def freeze(session: Session) -> Attempt:
             or session.scope is None or session.materials is None):
         raise ValueError("Prepara una vista nueva del proyecto y comprueba ambos SHA.")
     try:
+        require(os.path.samestat(session.repo.stat(), session.identity), _REJECTED)
         selected = _selection(session.data)
         local = {"base": session.base, "candidato": session.candidate}
         materials = session.materials
@@ -76,7 +77,7 @@ def freeze(session: Session) -> Attempt:
                 and criterion_valid(criterion) and diff.json_bytes(expected) == session.data
                 and diff.preview_text(expected, selected, local, None) == session.text, _REJECTED)
         return Attempt(session, session.data, diff.json_bytes(session.scope),
-                       session.repo.stat(), paths, criterion)
+                       session.identity, paths, criterion)
     except _INVALID:
         raise ValueError(_REJECTED) from None
 

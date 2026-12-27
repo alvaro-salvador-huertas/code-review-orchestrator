@@ -65,11 +65,11 @@ def check(app_root):
 
     def idle():
         deadline = time.monotonic() + 30
-        while w.busy and time.monotonic() < deadline:
+        while (w.busy or w.checking) and time.monotonic() < deadline:
             app.processEvents()
             time.sleep(.005)
         app.processEvents()
-        assert not w.busy
+        assert not w.busy and not w.checking
 
     w.welcome.demo.click()
     idle()
@@ -109,11 +109,11 @@ def check(app_root):
     prepare()
     assert w.validated.data == original
     w.review_btn.click()
-    app.processEvents()
+    idle()
     w.consent.cancel.click()
     assert not calls.exists() and not list(home.glob("cro-revision-*"))
     w.review_btn.click()
-    app.processEvents()
+    idle()
     assert w.consent.executable == stub and w.consent.send.isEnabled()
     w.consent.send.click()
     idle()

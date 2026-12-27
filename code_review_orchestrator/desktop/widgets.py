@@ -186,7 +186,7 @@ class Files(QListWidget):
         self.setMouseTracking(True)
         self.setAccessibleName("Cambios. Usa las flechas para navegar y espacio para marcar un archivo.")
 
-    def populate(self, session):
+    def populate(self, session, selected=()):
         self.clear()
         self.editable = session.origin == "local"
         self.chosen = []
@@ -217,6 +217,9 @@ class Files(QListWidget):
                 item.setData(Qt.UserRole, (name, directory, state, reason))
                 item.setData(Qt.UserRole + 2, path)
                 item.setSizeHint(QSize(0, 76 if reason else 56))
+        if selected:
+            available = {entry["ruta"] for entry in eligible}
+            self.chosen = [path for path in selected if path in available]
         if session.materials:
             self.chosen = [f["archivo"] for f in session.materials["archivos"]]
         self._number()

@@ -22,17 +22,28 @@ class Session:
     data: bytes | None = None
     materials: dict | None = None
     text: str = ""
+    identity: os.stat_result | None = None
     provenance: str = "Comparación fijada al abrir"
 
 
 def inspect(repo: Path) -> Session:
     repo = repo.resolve(strict=True)
+    identity = repo.stat()
     base, head = guided.last_change(repo)
     scope = diff.explain_local_files(repo, base, head, merge_base=False)
-    return Session(repo, scope, base, head)
+    if not os.path.samestat(identity, repo.stat()):
+        raise ValueError("La carpeta ha cambiado durante la inspección.")
+    return Session(repo, scope, base, head, identity=identity)
 
 
-def _validated(checked, *, origin, repo, scope=None, data=None):
+def latest(source):
+    result = inspect(source.repo)
+    if not os.path.samestat(source.identity, result.identity):
+        raise ValueError("La carpeta ha cambiado. Abre el proyecto de nuevo.")
+    return result
+
+
+def _validated(checked, *, origin, repo, scope=None, data=None, identity=None):
     preview, _, local, pr = checked
     materials = preview["materiales"]
     if origin == "demo":
@@ -46,7 +57,7 @@ def _validated(checked, *, origin, repo, scope=None, data=None):
     else:
         provenance = "Diff local entre puntas"
     return Session(repo, scope, materials["commit_base"], materials["commit_candidato"],
-                   origin=origin, data=data, materials=materials, text=diff.preview_text(*checked),
+                   origin=origin, identity=identity, data=data, materials=materials, text=diff.preview_text(*checked),
                    provenance=provenance)
 
 
@@ -58,8 +69,11 @@ def prepare(session: Session, paths: list[str], criterion: str) -> Session:
     eligible = {entry["ruta"] for entry in session.scope["elegibles_por_metadatos"]}
     if not eligible.issuperset(paths):
         raise ValueError("Elige solo archivos del inventario de elegibles.")
+    if not os.path.samestat(session.identity, session.repo.stat()):
+        raise ValueError("La carpeta ha cambiado. Abre el proyecto de nuevo.")
     data, checked = guided.validated(session.repo, session.scope, paths, criterion.strip(" "))
-    return _validated(checked, origin="local", repo=session.repo, scope=session.scope, data=data)
+    return _validated(checked, origin="local", repo=session.repo, scope=session.scope,
+                      data=data, identity=session.identity)
 
 
 def demo() -> Session:

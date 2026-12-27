@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from code_review_orchestrator.desktop import session
+from code_review_orchestrator.desktop import git_state, session
 from evals.compare_review_runs.fixtures import git_fixture
 from process_environment import base_environment
 
@@ -59,10 +59,10 @@ class WindowTests(unittest.TestCase):
 
     def idle(self):
         deadline = time.monotonic() + 10
-        while self.window.busy and time.monotonic() < deadline:
+        while (self.window.busy or self.window.checking) and time.monotonic() < deadline:
             self.app.processEvents()
             time.sleep(.005)
-        self.assertFalse(self.window.busy)
+        self.assertFalse(self.window.busy or self.window.checking)
         self.app.processEvents()
 
     def open_project(self, files=None):
@@ -349,9 +349,12 @@ class WindowTests(unittest.TestCase):
               patch.object(review, "execute", side_effect=wait) as execute):
             w.confirm()
             dialog = w.consent
+            self.idle()
             dialog.send.click()
             dialog.send.click()
             try:
+                while not entered.wait(.01) and w.checking:
+                    self.app.processEvents()
                 self.assertTrue(entered.wait(timeout=5))
                 self.assertFalse(w.close())
                 self.assertIn("envío", w.message.text())
@@ -380,6 +383,75 @@ class WindowTests(unittest.TestCase):
             w.files.toggle(w.files.item(2))
             self.assertIsNone(w.report.outcome)
             execute.assert_called_once()
+
+    def test_pinned_view_rechecks_at_consent_and_requires_a_new_decision(self):
+        self.prepare_one()
+        w = self.window
+        original = w.validated
+        with (patch.object(review, "locate", return_value=self.home / "codex"),
+              patch.object(review, "execute", return_value=review.Outcome("available")) as execute):
+            w.confirm()
+            self.idle()
+            dialog = w.consent
+            self.assertTrue(dialog.send.isEnabled())
+            (self.repo / "a.py").write_text("sin confirmar")
+            dialog.send.click()
+            self.idle()
+            execute.assert_not_called()
+            self.assertIn("sin commit", dialog.git.text())
+            self.assertIn("de nuevo", dialog.git.text())
+            self.assertIs(w.validated, original)
+            dialog.send.click()
+            self.idle()
+            execute.assert_called_once()
+            self.assertEqual(execute.call_args.args[0].data, original.data)
+            self.assertIn("sin commit", w.git_note.text())
+
+    def test_update_is_explicit_and_never_substitutes_a_different_path(self):
+        self.prepare_one()
+        w = self.window
+        original = w.validated
+        w.latest_btn.click()
+        self.idle()
+        self.assertIs(w.validated, original)
+        (self.repo / "extra.py").write_text("cambio")
+        subprocess.run(["git", "-C", self.repo, "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-qam", "nuevo"],
+                       env=dict(base_environment(), HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1"),
+                       check=True, timeout=10)
+        w.check_btn.click()
+        self.idle()
+        self.assertIn("HEAD distinto", w.git_note.text())
+        self.assertIs(w.validated, original)
+        with patch.object(w, "replace_allowed", return_value=True):
+            w.latest_btn.click()
+            self.idle()
+        self.assertEqual(w.source.base, original.candidate)
+        self.assertEqual(w.question.toPlainText(), "Pregunta")
+        self.assertFalse(w.files.chosen)
+        self.assertIn("a.py", w.message.text())
+        self.assertIsNone(w.validated)
+        self.assertFalse(w.review_btn.isVisible())
+
+    def test_slow_state_cannot_leak_into_demo(self):
+        self.prepare_one()
+        w = self.window
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        with patch.object(git_state, "check", side_effect=lambda s: (gate.wait(5), git_state.State())[1]), \
+                patch.object(w, "replace_allowed", return_value=True):
+            w.refresh_git()
+            w.start("demo", session.demo)
+            deadline = time.monotonic() + 3
+            while w.busy and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(.005)
+            self.assertTrue(w.checking)
+            self.assertEqual(w.source.origin, "demo")
+            gate.set()
+            self.idle()
+            self.assertIsNone(w.git)
+            self.assertFalse(w.git_bar.isVisible())
 
     def test_close_during_save_waits_for_destination(self):
         self.prepare_one()
