@@ -99,6 +99,13 @@ def check(app_root):
         for index in (2, 1):
             w.files.toggle(w.files.item(index))
         assert w.git.modified and "sin commit" in w.git_note.text()
+        mime = QtCore.QMimeData()
+        mime.setData("text/plain;charset=UTF-8", "\ufeffA\u202eB".encode())
+        w.question.insertFromMimeData(mime)
+        assert not w.prepare_btn.isEnabled() and "U+FEFF" in w.note.text()
+        w.locate.click()
+        w.locate.click()
+        assert "U+202E" in w.note.text() and w.question.textCursor().selectedText() == "\u202e"
         w.question.setPlainText(QUESTION.replace(" ", "\u00a0", 1))
         assert not w.prepare_btn.isEnabled() and "U+00A0" in w.note.text()
         QtCore.QTimer.singleShot(0, lambda: app.activeModalWidget().accept())
