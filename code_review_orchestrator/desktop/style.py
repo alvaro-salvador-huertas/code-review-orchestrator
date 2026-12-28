@@ -53,6 +53,12 @@ def label(text="", tone="ink", kind="body", wrap=False):
     return result
 
 
+def set_tone(widget, tone):
+    widget.setProperty("tone", tone)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
 def button(text, callback, glyph="", role="normal", tip=""):
     result = QPushButton(text)
     result.setProperty("role", role)

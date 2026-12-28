@@ -22,6 +22,16 @@ Choose **Probar demo** and **Ver informe de ejemplo**. Click the finding’s lin
 - **Save.** The private JSON contains complete files. To reopen it in read-only mode, use **Abrir vista** and select the JSON and the root containing both commits. For another review, prepare a new preview and check the commit IDs.
 - **Revisar con IA** is optional. It requires a separate, authenticated [Codex CLI](https://developers.openai.com/codex/cli/) installation. Only **Autorizar y enviar una vez** authorizes sharing the selected full versions, patch, criterion, instructions and schema with the configured provider. This may consume quota. CRO creates a private record. It does not run the project or its tests. You decide whether the evidence is sufficient.
 
+#### Try the candidate branch
+
+The published **v2.3.0** installer and video show the earlier interface. To try these changes, run the desktop app from this branch using the source instructions below.
+
+- **Two demos without an account.** Choose **Probar demo** for the subtotal or **Demo de 3 archivos** to trace a discount through checkout, shipping policy and tests. Open **Ver informe de ejemplo** and click the cited line. CRO checks the citation in a prewritten report. Neither demo uses AI, sends data or runs tests.
+- **Switching folders.** Cancelling or failing to open a project or saved preview keeps your current review intact. You can retry the folder with the same JSON. Editing the question or selection invalidates the preview. Choosing **Inicio** cancels a pending opening. If you then keep your review, the pending project stays closed.
+- **Comprobar Git** refreshes the status while keeping the inspected commits pinned. Staged edits, unstaged edits and new files stay out. The check skips submodules. If CRO cannot check safely, it displays **Estado desconocido**. **Actualizar comparación** loads the latest commit and its first parent. When the commits change, CRO keeps your draft question and any selected paths still eligible. Prepare a fresh preview and check the commit IDs before authorizing. Reopened previews remain read-only.
+- **Review authorization.** If the Git status shown in the dialog changes, the attempt expires. Return to the preview and request a new review. Check both commit IDs and the warning before authorizing the pinned selection.
+- **Pasted questions.** Each click on **Localizar** selects the next incompatible character and shows its position and Unicode code point. CRO treats an initial UTF-8 byte order mark as part of the question when the clipboard still exposes it. Ambiguous or undecodable text leaves the question unchanged. When available, **Revisar corrección** lets you compare the proposed text before applying it. Undo with Ctrl+Z. Edit direction controls and other sensitive characters by hand.
+
 To uninstall, remove **cro-desktop** in your software manager. Projects, previews and reports remain in your home folder.
 
 <details>

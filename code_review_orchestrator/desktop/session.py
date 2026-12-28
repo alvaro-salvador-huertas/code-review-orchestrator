@@ -22,17 +22,48 @@ class Session:
     data: bytes | None = None
     materials: dict | None = None
     text: str = ""
+    demo_title: str = ""
+    identity: os.stat_result | None = None
+    git_directory: os.stat_result | None = None
+    branch: bytes = b""
     provenance: str = "Comparación fijada al abrir"
+
+
+def git_directory(repo, query=None):
+    if query is None:
+        raw = diff.git(repo, diff.local_git_inspection_environment(), "rev-parse", "--absolute-git-dir")
+    else:
+        raw = query("rev-parse", "--absolute-git-dir")
+    return Path(os.fsdecode(raw.removesuffix(b"\n"))).stat()
+
+
+def same_project(source, query=None):
+    return (os.path.samestat(source.identity, source.repo.stat())
+            and os.path.samestat(source.git_directory, git_directory(source.repo, query)))
 
 
 def inspect(repo: Path) -> Session:
     repo = repo.resolve(strict=True)
+    identity = repo.stat()
     base, head = guided.last_change(repo)
+    directory = git_directory(repo)
+    branch = diff.git(repo, diff.local_git_inspection_environment(), "symbolic-ref", "-q", "HEAD",
+                      empty_status=1).strip()
     scope = diff.explain_local_files(repo, base, head, merge_base=False)
-    return Session(repo, scope, base, head)
+    result = Session(repo, scope, base, head, identity=identity, git_directory=directory, branch=branch)
+    if not same_project(result):
+        raise ValueError("La carpeta ha cambiado durante la inspección.")
+    return result
 
 
-def _validated(checked, *, origin, repo, scope=None, data=None):
+def latest(source):
+    result = inspect(source.repo)
+    if not same_project(source):
+        raise ValueError("La carpeta ha cambiado. Abre el proyecto de nuevo.")
+    return result
+
+
+def _validated(checked, *, origin, repo, scope=None, data=None, source=None, demo_title=""):
     preview, _, local, pr = checked
     materials = preview["materiales"]
     if origin == "demo":
@@ -47,7 +78,10 @@ def _validated(checked, *, origin, repo, scope=None, data=None):
         provenance = "Diff local entre puntas"
     return Session(repo, scope, materials["commit_base"], materials["commit_candidato"],
                    origin=origin, data=data, materials=materials, text=diff.preview_text(*checked),
-                   provenance=provenance)
+                   identity=source.identity if source else None,
+                   git_directory=source.git_directory if source else None,
+                   branch=source.branch if source else b"",
+                   provenance=provenance, demo_title=demo_title)
 
 
 def prepare(session: Session, paths: list[str], criterion: str) -> Session:
@@ -58,13 +92,23 @@ def prepare(session: Session, paths: list[str], criterion: str) -> Session:
     eligible = {entry["ruta"] for entry in session.scope["elegibles_por_metadatos"]}
     if not eligible.issuperset(paths):
         raise ValueError("Elige solo archivos del inventario de elegibles.")
+    if not same_project(session):
+        raise ValueError("La carpeta ha cambiado. Abre el proyecto de nuevo.")
     data, checked = guided.validated(session.repo, session.scope, paths, criterion.strip(" "))
-    return _validated(checked, origin="local", repo=session.repo, scope=session.scope, data=data)
+    return _validated(checked, origin="local", repo=session.repo, scope=session.scope,
+                      data=data, source=session)
 
 
 def demo() -> Session:
     scope, checked = guided.demo_preview()
-    return _validated(checked, origin="demo", repo=None, scope=scope)
+    return _validated(checked, origin="demo", repo=None, scope=scope, demo_title="Demo del subtotal")
+
+
+def checkout_demo():
+    from .checkout_demo import TITLE, preview
+
+    scope, checked = preview()
+    return _validated(checked, origin="demo", repo=None, scope=scope, demo_title=TITLE)
 
 
 def require_root(repo: Path) -> None:

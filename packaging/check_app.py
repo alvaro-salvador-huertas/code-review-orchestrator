@@ -65,11 +65,11 @@ def check(app_root):
 
     def idle():
         deadline = time.monotonic() + 30
-        while w.busy and time.monotonic() < deadline:
+        while (w.busy or w.checking) and time.monotonic() < deadline:
             app.processEvents()
             time.sleep(.005)
         app.processEvents()
-        assert not w.busy
+        assert not w.busy and not w.checking
 
     w.welcome.demo.click()
     idle()
@@ -79,6 +79,17 @@ def check(app_root):
     w.report.back_btn.click()
     assert "+subtotal = 0" in w.reader.editor.toPlainText()
     w.home()
+    w.welcome.advanced.click()
+    idle()
+    assert len(w.files.chosen) == 3 and not w.git_bar.isVisible()
+    w.show_btn.click()
+    jump, = [b for b in w.report.findChildren(QPushButton) if "Línea 6" in b.text()]
+    jump.click()
+    assert w.reader.editor.textCursor().selectedText() == "shipping = shipping_fee(subtotal)"
+    w.confirm()
+    w.save()
+    assert not w.consent and not w.saved and not calls.exists()
+    w.home()
 
     def prepare():
         with patch.object(QFileDialog, "getExistingDirectory", return_value=str(repo)):
@@ -87,7 +98,19 @@ def check(app_root):
         assert w.source.scope["total_excluidas"] == 1
         for index in (2, 1):
             w.files.toggle(w.files.item(index))
-        w.question.setPlainText(QUESTION)
+        assert w.git.modified and "sin commit" in w.git_note.text()
+        mime = QtCore.QMimeData()
+        mime.setData("text/plain;charset=UTF-8", "\ufeffA\u202eB".encode())
+        w.question.insertFromMimeData(mime)
+        assert not w.prepare_btn.isEnabled() and "U+FEFF" in w.note.text()
+        w.locate.click()
+        w.locate.click()
+        assert "U+202E" in w.note.text() and w.question.textCursor().selectedText() == "\u202e"
+        w.question.setPlainText(QUESTION.replace(" ", "\u00a0", 1))
+        assert not w.prepare_btn.isEnabled() and "U+00A0" in w.note.text()
+        QtCore.QTimer.singleShot(0, lambda: app.activeModalWidget().accept())
+        w.correct.click()
+        assert w.question.document().toRawText() == QUESTION
         w.prepare_btn.click()
         idle()
         assert w.files.chosen == ["test_abstention.py", "abstention.py"]
@@ -95,6 +118,11 @@ def check(app_root):
 
     prepare()
     original = w.validated.data
+    with patch.object(QFileDialog, "getExistingDirectory", return_value=str(home)):
+        w.choose_btn.click()
+    idle()
+    assert w.validated.data == original and w.notice.isVisible()
+    w.dismiss.click()
     w.save_btn.click()
     idle()
     saved = w.saved
@@ -109,12 +137,26 @@ def check(app_root):
     prepare()
     assert w.validated.data == original
     w.review_btn.click()
-    app.processEvents()
+    idle()
     w.consent.cancel.click()
     assert not calls.exists() and not list(home.glob("cro-revision-*"))
     w.review_btn.click()
-    app.processEvents()
+    idle()
     assert w.consent.executable == stub and w.consent.send.isEnabled()
+    (repo / "nuevo.py").touch()
+    w.consent.send.click()
+    idle()
+    assert w.consent and "archivos nuevos" in w.consent.git.text() and not calls.exists()
+    expired = w.consent.attempt.id
+    assert w.consent.expired and not w.consent.send.isEnabled()
+    w.consent.send.click()
+    idle()
+    assert not calls.exists() and w.validated.data == original
+    w.consent.cancel.click()
+    w.review_btn.click()
+    idle()
+    assert w.consent.attempt.id != expired and w.consent.executable == stub
+    assert "archivos nuevos" in w.consent.git.text() and w.consent.send.isEnabled()
     w.consent.send.click()
     idle()
     result = w.report.outcome
@@ -131,7 +173,7 @@ def check(app_root):
     assert (repo / "abstention.py").read_text() == "UNCOMMITTED\n"
     w.close()
     print("CRO", VERSION, "from", app_root, "Qt", QtCore.qVersion(),
-          "demo, selection, private save, reopen, cancel, one simulated review and line jump OK")
+          "both demos, correction, Git status, failed open, save, reopen, consent, fake review and jumps OK")
 
 
 if __name__ == "__main__":

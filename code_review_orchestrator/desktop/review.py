@@ -14,7 +14,7 @@ from uuid import uuid4
 from case_evidence import parse_json, read_regular, require
 from evaluate_review_diff import read_record
 from ..diff_review import review_diff as diff, reviewer_configuration as config
-from .session import Session, criterion_valid, require_root
+from .session import Session, criterion_valid, require_root, same_project
 
 
 _REJECTED = ("No se pudo verificar la vista. Comprueba la raíz del proyecto y los dos commits, "
@@ -63,6 +63,7 @@ def freeze(session: Session) -> Attempt:
             or session.scope is None or session.materials is None):
         raise ValueError("Prepara una vista nueva del proyecto y comprueba ambos SHA.")
     try:
+        require(os.path.samestat(session.repo.stat(), session.identity), _REJECTED)
         selected = _selection(session.data)
         local = {"base": session.base, "candidato": session.candidate}
         materials = session.materials
@@ -76,7 +77,7 @@ def freeze(session: Session) -> Attempt:
                 and criterion_valid(criterion) and diff.json_bytes(expected) == session.data
                 and diff.preview_text(expected, selected, local, None) == session.text, _REJECTED)
         return Attempt(session, session.data, diff.json_bytes(session.scope),
-                       session.repo.stat(), paths, criterion)
+                       session.identity, paths, criterion)
     except _INVALID:
         raise ValueError(_REJECTED) from None
 
@@ -85,6 +86,7 @@ def _rebuild(attempt):
     view = attempt.session
     repo = view.repo
     require(os.path.samestat(repo.stat(), attempt.identity), _REJECTED)
+    require(same_project(view), _REJECTED)
     require_root(repo)
     preview, selected, local, pr = diff.validate_preview_bytes(repo, attempt.data)
     scope = diff.explain_local_files(repo, view.base, view.candidate, merge_base=False)
@@ -245,7 +247,18 @@ def execute(attempt: Attempt, executable: Path | None) -> Outcome:
 def example(session: Session) -> Outcome:
     if session.origin != "demo" or session.repo is not None or not session.materials:
         raise ValueError("Este ejemplo solo está disponible en la demo.")
-    response = diff.validate_response(diff.json_bytes({
+    from . import checkout_demo
+
+    if session.demo_title == checkout_demo.TITLE:
+        response = checkout_demo.response(session.materials)
+    else:
+        response = _subtotal(session.materials)
+    return Outcome("available", "Ejemplo simulado · sin IA · sin envío",
+                   response["resumen"], response["hallazgos"])
+
+
+def _subtotal(materials):
+    return diff.validate_response(diff.json_bytes({
         "resumen": "El subtotal inicial pasa de 1 a 0. La selección no muestra cómo se usa después.",
         "hallazgos": [{
             "archivo": "src/informe final.py", "lado": "candidato", "linea": 1,
@@ -253,6 +266,4 @@ def example(session: Session) -> Outcome:
             "impacto": "Sin importes adicionales, el subtotal sería una unidad menor que antes.",
             "comprobacion": "Compara el resultado sin importes y confirma qué valor inicial se espera.",
         }],
-    }), session.materials)
-    return Outcome("available", "Ejemplo simulado · sin IA · sin envío",
-                   response["resumen"], response["hallazgos"])
+    }), materials)

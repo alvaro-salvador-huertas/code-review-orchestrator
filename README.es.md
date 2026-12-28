@@ -22,6 +22,16 @@ Pulsa **Probar demo** y después **Ver informe de ejemplo**. Haz clic en la lín
 - **Guardar.** El JSON privado contiene fuentes completas. Para reabrirlo en modo lectura elige **Abrir vista**, el JSON y la raíz que conserva ambos commits. Si quieres revisar de nuevo, prepara otra vista y comprueba los identificadores.
 - **Revisar con IA** es opcional. Requiere [Codex CLI](https://developers.openai.com/codex/cli/) instalado y autenticado aparte. Solo **Autorizar y enviar una vez** permite compartir versiones completas seleccionadas, parche, criterio, instrucciones y esquema con el proveedor configurado. Puede consumir cuota. Se crea un registro privado. CRO no ejecuta el proyecto ni sus pruebas. Tú decides si la evidencia basta.
 
+#### Para probar desde esta rama candidata
+
+El instalador publicado de **v2.3.0** y el vídeo muestran la experiencia anterior. Para probar estos cambios, ejecuta la interfaz desde las fuentes de esta rama como se indica más abajo.
+
+- **Dos demos sin cuenta.** Usa **Probar demo** para ver el subtotal o **Demo de 3 archivos** para seguir un descuento desde la caja hasta la regla de envío y sus pruebas. Abre **Ver informe de ejemplo** y pulsa la línea citada. El informe está escrito de antemano y CRO verifica la cita. Ninguna demo usa IA, envía datos ni ejecuta las pruebas.
+- **Cambiar de carpeta.** Si cancelas o falla la apertura, sigues en la revisión anterior. Si elegiste un JSON, puedes volver a intentar la apertura con otra carpeta. Editar la pregunta o la selección sí invalida la vista preparada. **Inicio** cancela la apertura pendiente. Si después decides conservar tu revisión, el otro proyecto queda cerrado.
+- **Comprobar Git** actualiza el aviso sin cambiar los commits fijados. Las ediciones, el índice y los archivos nuevos quedan fuera. La comprobación omite los submódulos. Si CRO no puede comprobarlos de forma segura, muestra «Estado desconocido». **Actualizar comparación** carga el último commit y su primer padre. Al cambiar los commits conserva la pregunta y las rutas aún elegibles. Prepara otra vista y comprueba los SHA antes de autorizar. Una vista guardada sigue siendo de solo lectura.
+- **Autorización de revisión.** Si cambia el estado de Git que muestra el diálogo, ese intento queda anulado. Vuelve a la vista y solicita otra revisión. Comprueba los dos identificadores y el aviso antes de autorizar la selección fijada.
+- **Preguntas pegadas.** Cada pulsación de **Localizar** selecciona el siguiente carácter incompatible y muestra su posición y código Unicode. CRO trata la marca inicial de UTF-8 como parte de la pregunta si el portapapeles aún la conserva. Si el texto es ambiguo o no se puede descodificar, la pregunta se mantiene intacta. Si aparece **Revisar corrección**, compara la propuesta y decide si quieres aplicarla. Puedes deshacer con Ctrl+Z. Edita a mano las marcas de dirección y otros caracteres sensibles.
+
 Para desinstalar, retira **cro-desktop** con el gestor de aplicaciones. Los proyectos, vistas e informes de tu carpeta personal se conservan.
 
 <details>

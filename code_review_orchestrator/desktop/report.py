@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QWidget,
@@ -53,6 +53,13 @@ class Consent(QDialog):
         box.addWidget(label("Codex CLI usará el proveedor configurado. Recibirá las versiones completas "
                             "seleccionadas, el parche, tu criterio, las instrucciones y el esquema de respuesta. "
                             "Solo se revisará esta selección.", wrap=True))
+        self.checked = None
+        self.expired = False
+        self.approved = False
+        self.authorized_executable = None
+        self.pending = False
+        self.git = label("Comprobando Git…", "soft", wrap=True)
+        box.addWidget(self.git)
         self.selection = QPlainTextEdit()
         self.selection.setObjectName("scope")
         self.selection.setAccessibleName("Proyecto, comparación fijada y alcance del envío")
@@ -65,7 +72,8 @@ class Consent(QDialog):
         self.path.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         chooser = row()
         chooser.addWidget(self.path, 1)
-        chooser.addWidget(button("Localizar Codex", self.browse, "folder"))
+        self.browse_btn = button("Localizar Codex", self.browse, "folder")
+        chooser.addWidget(self.browse_btn)
         box.addLayout(chooser)
         box.addWidget(label("Configuración solicitada · " + (options(attempt.requested) or
                             "valores predeterminados del CLI"), "soft", "small", True))
@@ -76,7 +84,7 @@ class Consent(QDialog):
         self.cancel = button("Cancelar y volver a la vista", self.reject)
         actions.addWidget(self.cancel)
         actions.addStretch()
-        self.send = button("Autorizar y enviar una vez", self.accept, "right", "primary")
+        self.send = button("Autorizar y enviar una vez", self.verify, "right", "primary")
         actions.addWidget(self.send)
         box.addLayout(actions)
         self.refresh()
@@ -86,13 +94,55 @@ class Consent(QDialog):
         style.theme(self, parent.dark)
         self.cancel.setFocus()
 
+    def event(self, event):
+        if event.type() == QEvent.WindowActivate and getattr(self, "checked", None) is not None:
+            self.parent().refresh_git()
+        return super().event(event)
+
+    def verify(self):
+        if not self.expired and self.checked is not None and not self.pending and self.executable:
+            self.authorized_executable = self.executable
+            self.pending = True
+            self.refresh()
+            self.parent().refresh_git()
+
+    def observed(self, state, *, superseded=False):
+        changed = self.checked is not None and self.checked != state
+        # Un sondeo anterior al clic puede invalidar, nunca autorizar.
+        if superseded and not changed:
+            return
+        if changed or (self.pending and self.executable != self.authorized_executable):
+            self.expired = True
+            self.cancel.setText("Volver a la vista")
+            self.cancel.setFocus()
+        if self.pending and not self.expired:
+            self.approved = True
+            self.accept()
+            return
+        self.pending = False
+        self.authorized_executable = None
+        self.checked = state
+        view = self.attempt.session
+        message, tone = state.describe(view.candidate, view.branch)
+        prefix = ("Autorización anulada por un cambio. No se ha enviado nada. "
+                  "Vuelve a la vista y solicita de nuevo la revisión.\nComparación fijada"
+                  if self.expired else "Se enviará la comparación fijada")
+        self.git.setText(f"{prefix} {view.base[:10]} → {view.candidate[:10]}. {message}")
+        style.set_tone(self.git, "warn" if self.expired else tone)
+        self.refresh()
+
     def refresh(self):
         self.path.setText("Ejecutable · " + display(str(self.executable)) if self.executable else
                           "No se encontró un Codex CLI de confianza. Instálalo y configúralo aparte o "
                           "elige su ejecutable fuera del proyecto.")
-        self.send.setEnabled(bool(self.executable))
+        active = not self.pending and not self.expired
+        self.browse_btn.setEnabled(active)
+        self.send.setEnabled(active and bool(self.executable) and self.checked is not None)
+        self.send.setText("Comprobando Git…" if self.pending else "Autorizar y enviar una vez")
 
     def browse(self):
+        if self.pending or self.expired:
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Elige tu instalación de Codex CLI",
                                               str(Path.home()), "Codex CLI (codex)",
                                               options=QFileDialog.DontResolveSymlinks)

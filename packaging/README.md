@@ -72,6 +72,8 @@ it back restores the previous selection.
 Ubuntu runner. It checks installation, the user launcher conflict, package
 hashes, library resolution and a graphical launch, then exercises
 [the installed application](check_app.py) in a temporary home with a synthetic
-repository and a fake reviewer. It also checks that reinstalling and removing
+repository and a fake reviewer. The smoke test opens both demos, follows
+a verified citation, corrects a pasted question, retries after an invalid
+folder and checks that a Git change during consent disables sending until the user returns to the preview and opens a new authorization dialog. It also checks that reinstalling and removing
 the package preserve the user's files. Compare the logged installer SHA-256
 with the one in `SHA256SUMS` before distributing that build.
