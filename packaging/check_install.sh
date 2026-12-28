@@ -51,6 +51,7 @@ mv "$work/source" "$work/archived"
 
 verify_install() {
     dpkg-query -W cro-desktop
+    [[ $(dpkg-query -W -f='${Version}' cro-desktop) == 2.4.0 ]]
     desktop-file-validate "$desktop"
     sha256sum --quiet --check "$work/shadow.sha256"
     /usr/bin/python3 -ISB - "$work/deb/build.json" <<'PYTHON'
@@ -80,15 +81,21 @@ while IFS= read -r -d '' library; do
 done < <(find /usr/lib/cro-desktop -type f -name '*.so*' -print0)
 sudo apt-get install --yes --no-install-recommends xvfb xauth openbox xdotool wmctrl \
     libgtk-3-bin libglib2.0-bin dbus-daemon
-"${clean[@]}" timeout 180s xvfb-run -a -s '-screen 0 1366x768x24' dbus-run-session -- bash -euo pipefail <<'DISPLAY'
+exercise_desktop() {
+    "${clean[@]}" timeout 180s xvfb-run -a -s '-screen 0 1366x768x24' dbus-run-session -- bash -euo pipefail -s -- "$@" <<'DISPLAY'
 openbox --sm-disable &
 wm=$!
 trap 'kill "$wm" 2>/dev/null || true' EXIT
 timeout 15s bash -c 'until wmctrl -m >/dev/null 2>&1; do sleep 0.1; done'
 # La entrada de usuario gana por ID. GIO permite probar la del sistema por su ruta.
-gtk-launch org.cro.ReviewDesktop
-timeout 15s bash -c 'until [[ -f user-entry-launched ]]; do sleep 0.1; done'
-gio launch /usr/share/applications/org.cro.ReviewDesktop.desktop
+if (( $# )); then
+    # Tras actualizar, comprobar también el acceso por ID sin una entrada de usuario.
+    XDG_DATA_HOME="$HOME/system-only" gtk-launch org.cro.ReviewDesktop
+else
+    gtk-launch org.cro.ReviewDesktop
+    timeout 15s bash -c 'until [[ -f user-entry-launched ]]; do sleep 0.1; done'
+    gio launch /usr/share/applications/org.cro.ReviewDesktop.desktop
+fi
 window=$(timeout 30s xdotool search --sync --onlyvisible --limit 1 --name '^Code Review Orchestrator')
 pid=$(xdotool getwindowpid "$window")
 mapfile -d '' -t args < "/proc/$pid/cmdline"
@@ -101,18 +108,42 @@ timeout 15s tail --pid="$pid" -f /dev/null
 if command -v codex >/dev/null; then exit 1; fi
 export PATH="$HOME/bin:/usr/bin:/bin"
 [[ $(command -v codex) == "$HOME/bin/codex" ]]
-/usr/bin/python3 -ISB check_app.py /usr/lib/cro-desktop
+/usr/bin/python3 -ISB check_app.py /usr/lib/cro-desktop "$@"
 DISPLAY
+}
+exercise_desktop
 
 test -d proyecto
 views=(cro-vista-*/vista.json)
 reports=(cro-revision-*/registro/resultado.json)
 [[ ${#views[@]} -eq 1 && -s ${views[0]} && ${#reports[@]} -eq 1 && -s ${reports[0]} ]]
 find proyecto base.git cro-vista-* cro-revision-* "$shadow" -type f -print0 | xargs -0 sha256sum > "$work/private.sha256"
-sudo apt-get install --yes --no-install-recommends --reinstall "$deb"
+reinstall_and_remove() {
+    sudo apt-get install --yes --no-install-recommends --reinstall "$deb"
+    verify_install
+    sha256sum --quiet --check "$work/private.sha256"
+    sudo apt-get purge --yes cro-desktop
+    [[ ! -e /usr/bin/cro-desktop && ! -e /usr/lib/cro-desktop && ! -e $desktop ]]
+    sha256sum --quiet --check "$work/private.sha256"
+    echo "La reinstalación y la retirada conservaron el proyecto, la vista, el registro y la entrada de usuario."
+}
+reinstall_and_remove
+
+# Actualización real desde la publicación anterior, solo en este runner desechable.
+old="$pool/cro-desktop_2.3.0_amd64.deb"
+curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --retry 3 --max-time 120 --output "$old" \
+    https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/download/v2.3.0/cro-desktop_2.3.0_amd64.deb
+echo "8233355c56544abc944a49672c9e8c3a63da08dd381e1ec04626c4f3cd67e26a  $old" | sha256sum --strict --check -
+dpkg --compare-versions "$(dpkg-deb -f "$deb" Version)" gt "$(dpkg-deb -f "$old" Version)"
+sudo apt-get install --yes --no-install-recommends "$old"
+[[ $(dpkg-query -W -f='${Version}' cro-desktop) == 2.3.0 ]]
+previous=$("${clean[@]}" /usr/bin/python3 -ISB check_app.py --save-previous /usr/lib/cro-desktop)
+[[ -s $previous && $previous != "$home/${views[0]}" ]]
+sha256sum "$previous" calls.jsonl >> "$work/private.sha256"
+sudo apt-get install --yes --no-install-recommends "$deb"
 verify_install
 sha256sum --quiet --check "$work/private.sha256"
-sudo apt-get purge --yes cro-desktop
-[[ ! -e /usr/bin/cro-desktop && ! -e /usr/lib/cro-desktop && ! -e $desktop ]]
+exercise_desktop "$previous"
 sha256sum --quiet --check "$work/private.sha256"
-echo "La reinstalación y la retirada conservaron el proyecto, la vista, el registro y la entrada de usuario."
+reinstall_and_remove
