@@ -5,7 +5,7 @@ import os
 import sys
 import tempfile
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 
 def _check_x11():

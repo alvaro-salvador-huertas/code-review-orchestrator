@@ -6,31 +6,31 @@
 
 ### Optional Ubuntu desktop (Spanish)
 
-[Ubuntu downloads](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases) · [Build the package](packaging/README.md)
+[Download CRO Desktop for Ubuntu](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/latest) · [Build the package](packaging/README.md)
+
+**Ubuntu 24.04 amd64 · Spanish interface.** Under **Assets**, choose `cro-desktop_2.4.0_amd64.deb`. The ZIP and tar.gz contain source code. If you’re reading on a phone, open the download link on your Ubuntu computer.
+
+To install or update from the v2.3.0 Debian package, close CRO and open the new `.deb` with Ubuntu’s installer. You can also run `sudo apt install ./cro-desktop_2.4.0_amd64.deb` in the download folder. Ubuntu may need a connection to resolve dependencies. Press **Super** and search for **Code Review Orchestrator**. Your saved previews stay in your home folder.
+
+#### Try both demos without an account
+
+Choose **Demo de 3 archivos** to see how a discount can break free shipping. A €55 order falls to €45 after a €10 discount. Should shipping still be free? Compare checkout, the shipping rule and the tests. Select **Ver informe de ejemplo** and click **Después · Línea 6** to see which amount checkout passes to the shipping rule.
+
+For a quick example, select **Probar demo** to inspect a subtotal that changes from 1 to 0. [View the simulated report](docs/images/desktop-demo.png). Both reports are prewritten. CRO checks their citations against the selected files. Neither demo sends data, calls a model or runs the example code.
 
 **[Watch the desktop demo · 38 seconds](https://alvarosalvadorhuertas.com/code-review-orchestrator/en.html#demo)**
 
-The video uses a sample repository. The simulated report at the end comes from CRO’s built-in demo.
+The video shows the earlier v2.3.0 interface, a sample repository and the subtotal demo.
 
 [![Watch CRO Desktop in action. The pricing.py patch shows a change to the order total.](https://alvarosalvadorhuertas.com/assets/projects/cro-desktop-demo-v2.3.0.webp)](https://alvarosalvadorhuertas.com/code-review-orchestrator/en.html#demo)
 
-On **Ubuntu 24.04 amd64**, look for the CRO Desktop `.deb` in the release assets. The automatic ZIP and tar.gz downloads contain source code only. Open the package with the system installer, then press **Super** and search for **Code Review Orchestrator**. The installer may request permission and a connection to resolve dependencies.
+#### Inspect your own change
 
-Choose **Probar demo** and **Ver informe de ejemplo**. Click the finding’s line number to inspect its evidence in the file. The interface is in Spanish. The synthetic demo works without an account. [View the simulated report screenshot](docs/images/desktop-demo.png).
-
-- **Inspect.** Use **Elegir repositorio** to open a repository root. CRO compares the latest commit with its first parent, excluding uncommitted edits. Check exclusions, select one to three files, ask a question and choose **Preparar vista**. Read the patch, both versions and the full review materials before deciding.
-- **Save.** The private JSON contains complete files. To reopen it in read-only mode, use **Abrir vista** and select the JSON and the root containing both commits. For another review, prepare a new preview and check the commit IDs.
-- **Revisar con IA** is optional. It requires a separate, authenticated [Codex CLI](https://developers.openai.com/codex/cli/) installation. Only **Autorizar y enviar una vez** authorizes sharing the selected full versions, patch, criterion, instructions and schema with the configured provider. This may consume quota. CRO creates a private record. It does not run the project or its tests. You decide whether the evidence is sufficient.
-
-#### Try the candidate branch
-
-The published **v2.3.0** installer and video show the earlier interface. To try these changes, run the desktop app from this branch using the source instructions below.
-
-- **Two demos without an account.** Choose **Probar demo** for the subtotal or **Demo de 3 archivos** to trace a discount through checkout, shipping policy and tests. Open **Ver informe de ejemplo** and click the cited line. CRO checks the citation in a prewritten report. Neither demo uses AI, sends data or runs tests.
-- **Switching folders.** Cancelling or failing to open a project or saved preview keeps your current review intact. You can retry the folder with the same JSON. Editing the question or selection invalidates the preview. Choosing **Inicio** cancels a pending opening. If you then keep your review, the pending project stays closed.
-- **Comprobar Git** refreshes the status while keeping the inspected commits pinned. Staged edits, unstaged edits and new files stay out. The check skips submodules. If CRO cannot check safely, it displays **Estado desconocido**. **Actualizar comparación** loads the latest commit and its first parent. When the commits change, CRO keeps your draft question and any selected paths still eligible. Prepare a fresh preview and check the commit IDs before authorizing. Reopened previews remain read-only.
-- **Review authorization.** If the Git status shown in the dialog changes, the attempt expires. Return to the preview and request a new review. Check both commit IDs and the warning before authorizing the pinned selection.
-- **Pasted questions.** Each click on **Localizar** selects the next incompatible character and shows its position and Unicode code point. CRO treats an initial UTF-8 byte order mark as part of the question when the clipboard still exposes it. Ambiguous or undecodable text leaves the question unchanged. When available, **Revisar corrección** lets you compare the proposed text before applying it. Undo with Ctrl+Z. Edit direction controls and other sensitive characters by hand.
+- **Open a project.** Choose **Elegir repositorio** and select the repository root. Cancelling or choosing an invalid folder keeps your current review intact. If you opened a saved JSON, you can retry the folder with the same file.
+- **Check the comparison.** CRO pins the latest commit and its first parent. **Comprobar Git** refreshes the status without changing either commit. Staged changes, local edits and new files stay out. The check skips submodules and shows **Estado desconocido** if it cannot safely check Git. **Actualizar comparación** loads the latest commit, keeping your draft and any selected paths still eligible. Prepare and inspect the new preview.
+- **Prepare a preview.** Check exclusions and select one to three files. The limits are 24 KiB per version and 160 KiB for the combined materials. Paste or type your question. **Localizar** shows each incompatible character and its position. If **Revisar corrección** is available, compare the proposed text before applying it. Ctrl+Z undoes the correction. Edit direction controls by hand. Choose **Preparar vista** to inspect the patch, both versions and the full materials. Editing your question or selection invalidates the preview.
+- **Save privately.** The JSON contains complete files. Use **Abrir vista** with the JSON and the repository containing both commits to reopen it in read-only mode.
+- **Revisar con IA** requires a separately installed and authenticated [Codex CLI](https://developers.openai.com/codex/cli/). Check both commit IDs. Only **Autorizar y enviar una vez** allows CRO to share the selected full versions, patch, criterion, instructions and schema with the configured provider. If the Git status shown during authorization changes, the attempt expires. Return to the preview and open a fresh authorization. Usage may consume quota. CRO creates a private record containing source code. It does not execute the project or its tests.
 
 To uninstall, remove **cro-desktop** in your software manager. Projects, previews and reports remain in your home folder.
 

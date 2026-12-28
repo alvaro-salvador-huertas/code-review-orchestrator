@@ -17,8 +17,8 @@ python3 -ISB "$work/src/packaging/build_deb.py" "$work/out" \
     --commit "$commit" --tree "$tree"
 cd "$work/out"
 sha256sum --strict --check SHA256SUMS
-dpkg-deb --info cro-desktop_2.3.0_amd64.deb
-dpkg-deb --contents cro-desktop_2.3.0_amd64.deb
+dpkg-deb --info cro-desktop_2.4.0_amd64.deb
+dpkg-deb --contents cro-desktop_2.4.0_amd64.deb
 pwd
 ```
 
@@ -74,6 +74,13 @@ hashes, library resolution and a graphical launch, then exercises
 [the installed application](check_app.py) in a temporary home with a synthetic
 repository and a fake reviewer. The smoke test opens both demos, follows
 a verified citation, corrects a pasted question, retries after an invalid
-folder and checks that a Git change during consent disables sending until the user returns to the preview and opens a new authorization dialog. It also checks that reinstalling and removing
-the package preserve the user's files. Compare the logged installer SHA-256
-with the one in `SHA256SUMS` before distributing that build.
+folder and verifies that a change in Git status invalidates the current
+authorization. The user must return to the preview and start a fresh attempt.
+
+After the clean install, reinstall and purge, the runner downloads the
+official v2.3.0 installer and checks its pinned SHA-256 before installation.
+It saves a synthetic preview using that version and upgrades to 2.4.0 with
+APT. It launches the system menu entry by ID, checks both demos and reopens
+the old preview in read-only mode. The runner compares file hashes across
+the upgrade, reinstallation and removal. Compare the logged installer
+SHA-256 with the one in `SHA256SUMS` before distributing that build.

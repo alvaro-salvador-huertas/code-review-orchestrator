@@ -43,15 +43,27 @@ def fixture(home):
     }])
 
 
-def check(app_root):
+def save_previous(app_root):
+    """Create the private preview with the installed v2.3.0 code."""
+    sys.path.insert(0, str(app_root))
+    from code_review_orchestrator.desktop import VERSION, session
+
+    assert VERSION == "2.3.0" and Path(session.__file__).resolve().is_relative_to(app_root)
+    view = session.prepare(session.inspect(Path.home() / "proyecto"), ["abstention.py"], QUESTION)
+    path = session.save(view)
+    assert path.read_bytes() == view.data and path.stat().st_mode & 0o077 == 0
+    print(path)
+
+
+def check(app_root, previous=None):
     sys.path.insert(0, str(app_root))
     from PySide6 import QtCore
-    from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
+    from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QPushButton
     from code_review_orchestrator.desktop import window, review, VERSION
 
     assert Path(window.__file__).resolve().is_relative_to(app_root)
     assert Path(QtCore.__file__).resolve().is_relative_to(app_root)
-    assert VERSION == "2.3.0"
+    assert VERSION == "2.4.0"
     home = Path.home()
     repo = home / "proyecto"
     stub = home / "bin/codex"
@@ -62,6 +74,7 @@ def check(app_root):
     app.setStyle("Fusion")
     w = window.MainWindow()
     w.show()
+    assert any(label.isVisible() and label.text() == VERSION for label in w.findChildren(QLabel))
 
     def idle():
         deadline = time.monotonic() + 30
@@ -88,8 +101,22 @@ def check(app_root):
     assert w.reader.editor.textCursor().selectedText() == "shipping = shipping_fee(subtotal)"
     w.confirm()
     w.save()
-    assert not w.consent and not w.saved and not calls.exists()
+    assert not w.consent and not w.saved
     w.home()
+
+    if previous:
+        with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(previous), "")),
+              patch.object(QFileDialog, "getExistingDirectory", return_value=str(repo))):
+            w.welcome.open.click()
+        idle()
+        assert w.validated.origin == "history" and not w.review_btn.isVisible()
+        assert w.validated.materials == json.loads(previous.read_bytes())["materiales"]
+        assert w.files.chosen == ["abstention.py"] and w.question.isReadOnly()
+        w.close()
+        print("CRO_UPGRADE 2.3.0 -> 2.4.0: both demos and read-only preview with original materials OK")
+        return
+
+    assert not calls.exists()
 
     def prepare():
         with patch.object(QFileDialog, "getExistingDirectory", return_value=str(repo)):
@@ -179,5 +206,7 @@ def check(app_root):
 if __name__ == "__main__":
     if sys.argv[1] == "--fixture":
         fixture(Path(sys.argv[2]).resolve(strict=True))
+    elif sys.argv[1] == "--save-previous":
+        save_previous(Path(sys.argv[2]).resolve(strict=True))
     else:
-        check(Path(sys.argv[1]).resolve(strict=True))
+        check(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]) if len(sys.argv) == 3 else None)

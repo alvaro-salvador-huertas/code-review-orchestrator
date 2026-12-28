@@ -6,31 +6,31 @@
 
 ### Escritorio opcional en Ubuntu
 
-[Descargas de Ubuntu](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases) · [Construir el paquete](packaging/README.md)
+[Descargar CRO Desktop para Ubuntu](https://github.com/alvaro-salvador-huertas/code-review-orchestrator/releases/latest) · [Construir el paquete](packaging/README.md)
+
+**Ubuntu 24.04 amd64 · Interfaz en español.** En **Assets**, elige `cro-desktop_2.4.0_amd64.deb`. El ZIP y el tar.gz contienen las fuentes. Si estás leyendo desde el móvil, abre el enlace de descarga en tu equipo con Ubuntu.
+
+Para instalar o actualizar desde el paquete Debian de v2.3.0, cierra CRO y abre el nuevo `.deb` con el instalador de Ubuntu. También puedes ejecutar `sudo apt install ./cro-desktop_2.4.0_amd64.deb` desde la carpeta de descarga. Ubuntu puede necesitar conexión para resolver dependencias. Pulsa **Super** y busca **Code Review Orchestrator**. Tus vistas guardadas permanecen en tu carpeta personal.
+
+#### Prueba las dos demos sin cuenta
+
+Elige **Demo de 3 archivos** para ver cómo un descuento puede alterar el envío gratuito. Un pedido de 55 € baja a 45 € al descontar 10 €. ¿Sigue correspondiendo el envío gratuito? Compara el cálculo del pedido, la regla de envío y las pruebas. Abre **Ver informe de ejemplo** y pulsa **Después · Línea 6** para descubrir qué importe recibe la función de envío.
+
+Para un ejemplo rápido, elige **Probar demo** y examina el subtotal que pasa de 1 a 0. [Ver la captura del informe simulado](docs/images/desktop-demo.png). Los dos informes están preparados de antemano. CRO comprueba las citas contra los archivos seleccionados. Ninguna demo envía datos, llama a un modelo ni ejecuta el código del ejemplo.
 
 **[Ver la demo de escritorio · 38 segundos](https://alvarosalvadorhuertas.com/code-review-orchestrator/#demo)**
 
-Preparo una revisión con un repositorio de prueba y después abro un informe simulado de la demo integrada.
+El vídeo muestra la interfaz anterior de v2.3.0, un repositorio de prueba y la demo del subtotal.
 
 [![Ver el vídeo de CRO Desktop. El parche de pricing.py muestra cómo cambia el total de un pedido.](https://alvarosalvadorhuertas.com/assets/projects/cro-desktop-demo-v2.3.0.webp)](https://alvarosalvadorhuertas.com/code-review-orchestrator/#demo)
 
-En **Ubuntu 24.04 amd64**, busca el archivo `.deb` de CRO Desktop en los adjuntos de la versión. Los ZIP y tar.gz automáticos solo contienen las fuentes. Abre el paquete con el instalador del sistema y pulsa **Super** para buscar **Code Review Orchestrator**. El instalador puede necesitar conexión y permisos para resolver dependencias.
+#### Inspecciona un cambio de tu proyecto
 
-Pulsa **Probar demo** y después **Ver informe de ejemplo**. Haz clic en la línea del hallazgo para comprobar la cita en el archivo. La demo es sintética y funciona sin cuenta. [Ver la captura del informe simulado](docs/images/desktop-demo.png).
-
-- **Inspeccionar.** Pulsa **Elegir repositorio** y elige su raíz. Se compara el último commit con su primer padre. Quedan fuera las ediciones sin commit. Comprueba las exclusiones, marca de uno a tres archivos, escribe tu pregunta y pulsa **Preparar vista**. Puedes leer el parche, las dos versiones y los materiales antes de decidir.
-- **Guardar.** El JSON privado contiene fuentes completas. Para reabrirlo en modo lectura elige **Abrir vista**, el JSON y la raíz que conserva ambos commits. Si quieres revisar de nuevo, prepara otra vista y comprueba los identificadores.
-- **Revisar con IA** es opcional. Requiere [Codex CLI](https://developers.openai.com/codex/cli/) instalado y autenticado aparte. Solo **Autorizar y enviar una vez** permite compartir versiones completas seleccionadas, parche, criterio, instrucciones y esquema con el proveedor configurado. Puede consumir cuota. Se crea un registro privado. CRO no ejecuta el proyecto ni sus pruebas. Tú decides si la evidencia basta.
-
-#### Para probar desde esta rama candidata
-
-El instalador publicado de **v2.3.0** y el vídeo muestran la experiencia anterior. Para probar estos cambios, ejecuta la interfaz desde las fuentes de esta rama como se indica más abajo.
-
-- **Dos demos sin cuenta.** Usa **Probar demo** para ver el subtotal o **Demo de 3 archivos** para seguir un descuento desde la caja hasta la regla de envío y sus pruebas. Abre **Ver informe de ejemplo** y pulsa la línea citada. El informe está escrito de antemano y CRO verifica la cita. Ninguna demo usa IA, envía datos ni ejecuta las pruebas.
-- **Cambiar de carpeta.** Si cancelas o falla la apertura, sigues en la revisión anterior. Si elegiste un JSON, puedes volver a intentar la apertura con otra carpeta. Editar la pregunta o la selección sí invalida la vista preparada. **Inicio** cancela la apertura pendiente. Si después decides conservar tu revisión, el otro proyecto queda cerrado.
-- **Comprobar Git** actualiza el aviso sin cambiar los commits fijados. Las ediciones, el índice y los archivos nuevos quedan fuera. La comprobación omite los submódulos. Si CRO no puede comprobarlos de forma segura, muestra «Estado desconocido». **Actualizar comparación** carga el último commit y su primer padre. Al cambiar los commits conserva la pregunta y las rutas aún elegibles. Prepara otra vista y comprueba los SHA antes de autorizar. Una vista guardada sigue siendo de solo lectura.
-- **Autorización de revisión.** Si cambia el estado de Git que muestra el diálogo, ese intento queda anulado. Vuelve a la vista y solicita otra revisión. Comprueba los dos identificadores y el aviso antes de autorizar la selección fijada.
-- **Preguntas pegadas.** Cada pulsación de **Localizar** selecciona el siguiente carácter incompatible y muestra su posición y código Unicode. CRO trata la marca inicial de UTF-8 como parte de la pregunta si el portapapeles aún la conserva. Si el texto es ambiguo o no se puede descodificar, la pregunta se mantiene intacta. Si aparece **Revisar corrección**, compara la propuesta y decide si quieres aplicarla. Puedes deshacer con Ctrl+Z. Edita a mano las marcas de dirección y otros caracteres sensibles.
+- **Abrir un proyecto.** Pulsa **Elegir repositorio** y elige su raíz. Si cancelas o eliges una carpeta inválida, se conserva tu revisión. Si abriste un JSON, puedes volver a elegir la carpeta sin seleccionar otra vez el archivo.
+- **Revisar los commits.** CRO fija el último commit y su primer padre. **Comprobar Git** actualiza el aviso sin cambiar los commits. Quedan fuera los cambios del índice, las ediciones locales y los archivos nuevos. La consulta omite los submódulos y muestra «Estado desconocido» si no puede comprobar Git de forma segura. **Actualizar comparación** carga el último commit y conserva el borrador y las rutas marcadas que sigan siendo elegibles. Prepara y comprueba la nueva vista.
+- **Preparar una vista.** Comprueba las exclusiones y marca de uno a tres archivos. Los límites son 24 KiB por versión y 160 KiB para los materiales combinados. Escribe o pega tu pregunta. **Localizar** indica cada carácter incompatible y su posición. Si aparece **Revisar corrección**, compara la propuesta antes de aplicarla. Puedes deshacer con Ctrl+Z. Edita a mano las marcas de dirección. Pulsa **Preparar vista** para leer el parche, ambas versiones y los materiales completos. Editar la pregunta o la selección invalida la vista.
+- **Guardar en privado.** El JSON contiene archivos completos. Para reabrirlo en modo de solo lectura, pulsa **Abrir vista** y elige el JSON y la raíz que conserva ambos commits.
+- **Revisar con IA** requiere instalar y autenticar [Codex CLI](https://developers.openai.com/codex/cli/) aparte. Comprueba los dos identificadores. Solo **Autorizar y enviar una vez** permite compartir las versiones completas seleccionadas, el parche, el criterio, las instrucciones y el esquema con el proveedor configurado. Si el estado de Git mostrado durante la autorización cambia, el intento queda anulado. Vuelve a la vista y solicita otra revisión. El uso puede consumir cuota. CRO crea un registro privado con las fuentes. No ejecuta el proyecto ni sus pruebas.
 
 Para desinstalar, retira **cro-desktop** con el gestor de aplicaciones. Los proyectos, vistas e informes de tu carpeta personal se conservan.
 
